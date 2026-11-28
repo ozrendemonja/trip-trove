@@ -57,6 +57,15 @@ export default meta;
 
 type Story = StoryObj<typeof EditTripDetails>;
 
+const findOpenDialog = async (
+  body: ReturnType<typeof within>
+): Promise<ReturnType<typeof within>> => {
+  const dialog = await body.findByRole("dialog");
+  // The dialog fades in from opacity 0; slow runners may not have painted its first frame yet.
+  await waitFor(() => expect(dialog).toBeVisible());
+  return within(dialog);
+};
+
 const InteractiveEditTripDetails = (
   props: ComponentProps<typeof EditTripDetails>
 ) => {
@@ -130,7 +139,7 @@ export const ReviewsTripDatesBeforeSaving: Story = {
   play: async ({ canvasElement, args }) => {
     const body = within(canvasElement.ownerDocument.body);
     const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
-    const modal = within(await body.findByRole("dialog"));
+    const modal = await findOpenDialog(body);
     const start = modal.getByLabelText("Start date");
     const end = modal.getByLabelText("End date");
     fireEvent.change(start, { target: { value: "" } });
@@ -176,7 +185,7 @@ export const CancelsWithoutSavingThePreview: Story = {
   play: async ({ canvasElement, args }) => {
     const body = within(canvasElement.ownerDocument.body);
     const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
-    const modal = within(await body.findByRole("dialog"));
+    const modal = await findOpenDialog(body);
     fireEvent.change(modal.getByLabelText("End date"), {
       target: { value: "2026-06-25" }
     });
@@ -217,7 +226,7 @@ export const NamesTheOvernightBlockerAndDoesNotOfferToSave: Story = {
   play: async ({ canvasElement, args }) => {
     const body = within(canvasElement.ownerDocument.body);
     const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
-    const modal = within(await body.findByRole("dialog"));
+    const modal = await findOpenDialog(body);
     fireEvent.change(modal.getByLabelText("End date"), {
       target: { value: "2026-06-23" }
     });
@@ -254,7 +263,7 @@ export const ExplainsWhyAShiftWithRetainedContentCannotBeSaved: Story = {
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
-    const modal = within(await body.findByRole("dialog"));
+    const modal = await findOpenDialog(body);
     fireEvent.change(modal.getByLabelText("Start date"), {
       target: { value: "2026-06-11" }
     });
@@ -304,7 +313,7 @@ export const InspectsSavedDatesAfterAnUnconfirmedSave: Story = {
   play: async ({ canvasElement, args }) => {
     const body = within(canvasElement.ownerDocument.body);
     const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
-    const modal = within(await body.findByRole("dialog"));
+    const modal = await findOpenDialog(body);
     fireEvent.change(modal.getByLabelText("End date"), {
       target: { value: "2026-06-25" }
     });
@@ -372,7 +381,7 @@ export const KeepsDetailsAfterFailedDateSaveWithoutResendingTheSavedName: Story 
     play: async ({ canvasElement, args }) => {
       const body = within(canvasElement.ownerDocument.body);
       const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
-      const modal = within(await body.findByRole("dialog"));
+      const modal = await findOpenDialog(body);
       await user.clear(modal.getByLabelText("Trip name"));
       await user.type(modal.getByLabelText("Trip name"), "Italy summer");
       fireEvent.change(modal.getByLabelText("Start date"), {

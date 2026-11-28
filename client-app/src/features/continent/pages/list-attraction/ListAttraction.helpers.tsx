@@ -1,11 +1,9 @@
-import { Decorator } from "@storybook/react";
+import type { Meta } from "@storybook/react";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { MemoryRouter } from "react-router";
 import makeServer from "../../../../ServerSetup";
 
 import { SOLID_STORY_BACKGROUND_STYLES as styleOverrides } from "../../../../shared/storybook/StoryStyles";
-
-let server: ReturnType<typeof makeServer>;
 
 const seedAdditionalAttractions = (
   targetServer: ReturnType<typeof makeServer>,
@@ -30,34 +28,35 @@ const seedAdditionalAttractions = (
   }
 };
 
-// Tear down the previous story's Mirage server before starting a new one;
-// otherwise multiple Pretender instances stack up and corrupt paginated
-// reloads (sort/delete) when the runner plays stories back to back.
-export const withFreshServer: Decorator = (Story, context) => {
-  const closedAttractionId = context.parameters
-    .permanentlyClosedAttractionId as number | undefined;
-  const updateAttractionStatus = context.parameters.updateAttractionStatus as
-    number | undefined;
-  const additionalAttractionCount = context.parameters
-    .additionalAttractionCount as number | undefined;
-  const listAttractionTiming = context.parameters.listAttractionTiming as
-    number | undefined;
-  server?.shutdown();
-  server = makeServer({
-    permanentlyClosedAttractionId: closedAttractionId,
-    updateAttractionStatus,
-    listAttractionTiming
-  });
-  seedAdditionalAttractions(server, additionalAttractionCount ?? 0);
-  return (
-    <>
-      <MemoryRouter initialEntries={["/"]}>
-        <Story />
-      </MemoryRouter>
-      <style>{styleOverrides}</style>
-    </>
-  );
-};
+export const attractionListStorySetup = {
+  beforeEach: ({ parameters }) => {
+    const closedAttractionId = parameters.permanentlyClosedAttractionId as
+      number | undefined;
+    const updateAttractionStatus = parameters.updateAttractionStatus as
+      number | undefined;
+    const additionalAttractionCount = parameters.additionalAttractionCount as
+      number | undefined;
+    const listAttractionTiming = parameters.listAttractionTiming as
+      number | undefined;
+    const server = makeServer({
+      permanentlyClosedAttractionId: closedAttractionId,
+      updateAttractionStatus,
+      listAttractionTiming: listAttractionTiming ?? 0
+    });
+    seedAdditionalAttractions(server, additionalAttractionCount ?? 0);
+    return () => server.shutdown();
+  },
+  decorators: [
+    (Story) => (
+      <>
+        <MemoryRouter initialEntries={["/"]}>
+          <Story />
+        </MemoryRouter>
+        <style>{styleOverrides}</style>
+      </>
+    )
+  ]
+} satisfies Pick<Meta, "beforeEach" | "decorators">;
 
 export type User = ReturnType<typeof userEvent.setup>;
 
@@ -114,22 +113,26 @@ export const waitForAllAttractionsToLoad = (
   );
 
 export const scrollUntilAttractionIsRendered = async (
-  canvasElement: HTMLElement,
   viewport: HTMLElement,
   attractionName: string
-): Promise<HTMLElement | null> => {
-  let attraction: HTMLElement | null = null;
+): Promise<HTMLElement> => {
+  const table = within(viewport);
+  const label = { name: `Change attraction details from ${attractionName}` };
 
-  for (let attempt = 0; attempt < 12 && !attraction; attempt += 1) {
-    viewport.scrollTop = viewport.scrollHeight;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const previousHeight = viewport.scrollHeight;
+    viewport.scrollTop = previousHeight;
     fireEvent.scroll(viewport);
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    attraction = within(canvasElement).queryByRole("button", {
-      name: `Change attraction details from ${attractionName}`
+    const attraction = await waitFor(() => {
+      const current = table.queryByRole("button", label);
+      if (current) return current;
+      expect(viewport.scrollHeight).toBeGreaterThan(previousHeight);
+      return null;
     });
+    if (attraction) return attraction;
   }
 
-  return attraction;
+  return table.getByRole("button", label);
 };
 
 export const expectRenderedRowsWithinBuffer = async (

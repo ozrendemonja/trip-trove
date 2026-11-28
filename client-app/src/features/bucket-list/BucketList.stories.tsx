@@ -212,6 +212,7 @@ export const Primary: Story = {
     await expect(
       within(paraglidingRow).queryByText(/Would.*do again|Repeat: not answered/)
     ).not.toBeInTheDocument();
+    await canvas.findByRole("tablist", { busy: false });
     await expect(canvas.getByRole("tab", { name: "To do (1)" })).toBeVisible();
     await expect(
       canvas.getByRole("tab", { name: "Completed (1)" })
@@ -247,6 +248,7 @@ export const FindsCompletedItemBeyondDownloadedItems: Story = {
       await canvas.findByText("Hidden completed experience")
     ).toBeVisible();
     await expect(canvas.queryByText("Paragliding")).not.toBeInTheDocument();
+    await canvas.findByRole("tablist", { busy: false });
     await expect(canvas.getByRole("tab", { name: "All (3)" })).toBeVisible();
     await expect(canvas.getByRole("tab", { name: "To do (1)" })).toBeVisible();
     await expect(
@@ -324,6 +326,7 @@ export const KeepsCurrentErrorsAfterObsoleteSuccesses: Story = {
     const canvas = within(canvasElement);
     const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
     await canvas.findByText("Paragliding");
+    await canvas.findByRole("tab", { name: "All (2)" });
 
     const obsoleteContent = holdBucketListRead();
     const obsoleteCounts = holdBucketListRead("/bucket-list/items/counts");
@@ -690,6 +693,7 @@ export const CompletingTheLastTodoEmptiesTheListAndUpdatesCounts: Story = {
 
     await expect(await canvas.findByText("No to-do items yet.")).toBeVisible();
     await expect(canvas.queryByText("Paragliding")).not.toBeInTheDocument();
+    await canvas.findByRole("tablist", { busy: false });
     await expect(canvas.getByRole("tab", { name: "All (2)" })).toBeVisible();
     await expect(canvas.getByRole("tab", { name: "To do (0)" })).toBeVisible();
     await expect(
@@ -771,6 +775,7 @@ export const RetriesFailedContentAndCountersSeparately: Story = {
     const canvas = within(canvasElement);
     const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
     await canvas.findByText("Paragliding");
+    await canvas.findByRole("tab", { name: "All (2)" });
 
     server?.get("/bucket-list/items", () => new MirageResponse(500), {
       timing: 0
@@ -1157,6 +1162,7 @@ export const CanCompleteItemOnTripDateAndResetIt: Story = {
     expect(resetItem?.tripId).toBeNull();
     expect(resetItem?.tripName).toBeNull();
     expect(resetItem?.wouldRepeat).toBeNull();
+    await canvas.findByRole("tablist", { busy: false });
     await expect(canvas.getByRole("tab", { name: "All (2)" })).toBeVisible();
     await expect(canvas.getByRole("tab", { name: "To do (1)" })).toBeVisible();
     await expect(
@@ -1421,6 +1427,7 @@ export const KeepsNewFilterMembershipAfterAnOlderEditRefresh: Story = {
     await expect(canvas.queryByText("Paragliding")).not.toBeInTheDocument();
     await expect(canvas.getAllByText("Zorbing")).toHaveLength(1);
     await expect(canvas.getAllByRole("row")).toHaveLength(2);
+    await canvas.findByRole("tablist", { busy: false });
     await expect(
       canvas.getByRole("tab", { name: "Completed (1)" })
     ).toHaveAttribute("aria-selected", "true");
@@ -1643,6 +1650,7 @@ export const CanCreateItem: Story = {
       expect(canvas.getByText("Skydiving")).toBeInTheDocument()
     );
     await waitForCanvasToBecomeAccessible(canvasElement);
+    await canvas.findByRole("tablist", { busy: false });
     await expect(canvas.getByRole("tab", { name: "All (3)" })).toBeVisible();
     await expect(canvas.getByRole("tab", { name: "To do (2)" })).toBeVisible();
     await expect(
@@ -1668,6 +1676,7 @@ export const CanDeleteItemAndReconcileGlobalCounts: Story = {
       expect(canvas.queryByText("Paragliding")).not.toBeInTheDocument()
     );
     await waitForCanvasToBecomeAccessible(canvasElement);
+    await canvas.findByRole("tablist", { busy: false });
     await expect(canvas.getByRole("tab", { name: "All (1)" })).toBeVisible();
     await expect(canvas.getByRole("tab", { name: "To do (0)" })).toBeVisible();
     await expect(

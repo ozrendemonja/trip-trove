@@ -3107,8 +3107,10 @@ export const AcceptsTwoWarningsOnOneEntryWithoutClearingThem: Story = {
       details.getByRole("tabpanel", { name: "Warnings (2)" })
     );
     await expect(warningPanel.getAllByRole("listitem")).toHaveLength(2);
-    await expect(warningPanel.getByText(closure)).toBeVisible();
-    await expect(warningPanel.getByText(length)).toBeVisible();
+    await waitFor(async () => {
+      await expect(warningPanel.getByText(closure)).toBeVisible();
+      await expect(warningPanel.getByText(length)).toBeVisible();
+    });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(warnings).toHaveFocus());
     await user.click(warnings);
@@ -3143,6 +3145,9 @@ export const AcceptsTwoWarningsOnOneEntryWithoutClearingThem: Story = {
     );
 
     await expect(await canvas.findByText("Manually checked")).toBeVisible();
+    await expect(
+      await canvas.findByRole("textbox", { name: "End clock for Museum" })
+    ).toHaveValue("11:30");
     const remaining = await canvas.findByRole("button", {
       name: "2 warnings remain"
     });
@@ -3153,9 +3158,6 @@ export const AcceptsTwoWarningsOnOneEntryWithoutClearingThem: Story = {
     await expect(checkPosts).toHaveBeenCalledWith({
       checkContext: "displayed-itinerary"
     });
-    await expect(
-      within(museum).getByRole("textbox", { name: "End clock for Museum" })
-    ).toHaveValue("11:30");
     await user.click(remaining);
     await expect(
       await body.findByRole("tab", { name: "Warnings (2)" })

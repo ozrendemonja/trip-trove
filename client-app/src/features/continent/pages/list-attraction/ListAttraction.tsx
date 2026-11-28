@@ -6,7 +6,7 @@ import { SelectChoice } from "../../../../shared/ui/forms/SelectField";
 import { Link, Text } from "@fluentui/react-components";
 import { Flag16Regular } from "@fluentui/react-icons";
 import { useBooleanState } from "../../../../shared/hooks/useBooleanState";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import ListElement from "../../../../shared/list-element/ListElement";
 import { ListCustomizer } from "../../../../shared/list-element/ListCustomizer";
@@ -286,11 +286,13 @@ export const AttractionList: React.FunctionComponent = () => {
       setColumns,
       new AttractionListCustomizerConfiguration()
     );
-  const [attractionCustomizer, setAttractionCustomizer] = useState(
-    createAttractionCustomizer
+  const attractionList = useRef<{ customizer: ListCustomizer<AttractionRow> }>(
+    null
   );
+  const currentList = (): NonNullable<typeof attractionList.current> =>
+    (attractionList.current ??= { customizer: createAttractionCustomizer() });
   const resetAttractionPagination = (): void => {
-    setAttractionCustomizer(createAttractionCustomizer());
+    attractionList.current = null;
     setLastElement(undefined);
   };
   const {
@@ -299,17 +301,23 @@ export const AttractionList: React.FunctionComponent = () => {
     reload: reloadAttractions
   } = useListReload(resetAttractionPagination);
 
-  useEffect(() => {
+  const loadAttractionPage = React.useEffectEvent(() => {
+    const list = currentList();
+    let active = true;
     getPagedAttractions(lastElement, order).then((data) => {
+      if (!active || attractionList.current !== list) return;
       setLoading();
       setLastElement(toLastReadAttraction(data));
       const attractionRows = data.map(AttractionRow.from);
-      const nextCustomizer = attractionCustomizer.withPagedRows(attractionRows);
-      nextCustomizer.createColumns();
-      setAttractionCustomizer(nextCustomizer);
+      list.customizer = list.customizer.withPagedRows(attractionRows);
+      list.customizer.createColumns();
       setNotLoading();
     });
-  }, [reloadData]);
+    return () => {
+      active = false;
+    };
+  });
+  useEffect(() => loadAttractionPage(), [reloadData]);
 
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
@@ -349,11 +357,11 @@ export const AttractionList: React.FunctionComponent = () => {
               onFindItem: (id) => {
                 if (typeof id !== "number") return;
                 getAttractionById(id).then((data) => {
-                  setAttractionCustomizer(() => {
-                    return createAttractionCustomizer().withFixedRows([
+                  attractionList.current = {
+                    customizer: createAttractionCustomizer().withFixedRows([
                       AttractionRow.from(data)
-                    ]);
-                  });
+                    ])
+                  };
                   setSuggestions([]);
                 });
               }
@@ -382,14 +390,14 @@ export const AttractionList: React.FunctionComponent = () => {
                 classes.linkField,
                 classes.countrywideFlag,
                 reloadAttractions,
-                (attractionId, permanentlyClosedAt) =>
-                  setAttractionCustomizer(
-                    attractionCustomizer.withMappedRows((item) =>
-                      item.id === attractionId
-                        ? item.withPermanentlyClosedAt(permanentlyClosedAt)
-                        : item
-                    )
-                  ),
+                (attractionId, permanentlyClosedAt) => {
+                  const list = currentList();
+                  list.customizer = list.customizer.withMappedRows((item) =>
+                    item.id === attractionId
+                      ? item.withPermanentlyClosedAt(permanentlyClosedAt)
+                      : item
+                  );
+                },
                 item,
                 index,
                 column

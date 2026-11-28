@@ -2,7 +2,7 @@ import { Meta, StoryObj } from "@storybook/react";
 import { expect, fireEvent, waitFor, within } from "storybook/test";
 import AttractionList from "./ListAttraction";
 import {
-  withFreshServer,
+  attractionListStorySetup,
   setupUser,
   overlay,
   waitForCanvasToBecomeAccessible,
@@ -22,7 +22,7 @@ type Story = StoryObj<typeof AttractionList>;
 const meta: Meta<typeof AttractionList> = {
   component: AttractionList,
   tags: ["wide"],
-  decorators: [withFreshServer]
+  ...attractionListStorySetup
 };
 export default meta;
 
@@ -60,7 +60,6 @@ export const VirtualizesLongAttractionList: Story = {
     ).not.toBeInTheDocument();
 
     const lastAttraction = await scrollUntilAttractionIsRendered(
-      canvasElement,
       viewport,
       "Virtual attraction 0"
     );
@@ -127,6 +126,15 @@ export const CanMarkAttractionPermanentlyClosed: Story = {
         /^Permanently closed since /
       )
     ).toBeInTheDocument();
+    const grid = await within(canvasElement).findByRole("grid", {
+      name: "Item details",
+      busy: false
+    });
+    expect(
+      within(grid).getAllByRole("button", {
+        name: /^Change attraction details from /
+      })
+    ).toHaveLength(4);
   }
 };
 

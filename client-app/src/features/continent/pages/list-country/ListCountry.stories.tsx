@@ -6,29 +6,23 @@ import CountryList from "./ListCountry";
 
 import { SOLID_STORY_BACKGROUND_STYLES as styleOverrides } from "../../../../shared/storybook/StoryStyles";
 
-let server: ReturnType<typeof makeServer>;
-
 const meta: Meta<typeof CountryList> = {
   component: CountryList,
+  beforeEach: ({ parameters }) => {
+    const server = makeServer({
+      updateCountryStatus: parameters.updateCountryStatus as number | undefined
+    });
+    return () => server.shutdown();
+  },
   decorators: [
-    (Story, context) => {
-      // Tear down the previous story's Mirage server before starting a new one;
-      // otherwise multiple Pretender instances stack up and corrupt paginated
-      // reloads (sort/delete) when the runner plays stories back to back.
-      server?.shutdown();
-      server = makeServer({
-        updateCountryStatus: context.parameters.updateCountryStatus as
-          number | undefined
-      });
-      return (
-        <>
-          <MemoryRouter initialEntries={["/"]}>
-            <Story />
-          </MemoryRouter>
-          <style>{styleOverrides}</style>
-        </>
-      );
-    }
+    (Story) => (
+      <>
+        <MemoryRouter initialEntries={["/"]}>
+          <Story />
+        </MemoryRouter>
+        <style>{styleOverrides}</style>
+      </>
+    )
   ]
 };
 

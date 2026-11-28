@@ -17,11 +17,13 @@ public record TypedItineraryEntryResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ItineraryTimingResponse timing,
         @Schema(description = "Plain-text note owned by this entry, if recorded.") String note,
         @Schema(description = "Entered transfer to the immediately following entry, if any.") ItineraryTransferDTO outgoingTransfer,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryDetails.EntryWarning> warnings)
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryDetails.EntryWarning> warnings,
+        @Schema(description = "Mode and route names for a transport item.") TransportRouteDTO transport)
         implements GetItineraryResponse.Entry {
     static TypedItineraryEntryResponse from(TypedItineraryEntrySummary entry) {
-        return new TypedItineraryEntryResponse(entry.entryId(), entry.item().kind(), entry.item().name(), entry.fixedStart(),
+        return new TypedItineraryEntryResponse(entry.entryId(), entry.item().kind(), entry.item().displayName(), entry.fixedStart(),
                 ItineraryTimingResponse.from(entry.timing()), entry.item().note(),
-                entry.outgoingTransfer() == null ? null : ItineraryTransferDTO.from(entry.outgoingTransfer()), entry.warnings());
+                entry.outgoingTransfer() == null ? null : ItineraryTransferDTO.from(entry.outgoingTransfer()), entry.warnings(),
+                entry.item().transport() == null ? null : TransportRouteDTO.from(entry.item().transport()));
     }
 }

@@ -8,6 +8,7 @@ import com.triptrove.manager.domain.model.BucketListStatusFilter;
 import com.triptrove.manager.domain.model.ItineraryItemKind;
 import com.triptrove.manager.domain.model.SearchInElement;
 import com.triptrove.manager.domain.model.TransferMode;
+import com.triptrove.manager.domain.model.TransportMode;
 import com.triptrove.manager.domain.repo.*;
 import com.triptrove.manager.domain.service.SearchService;
 import com.triptrove.manager.domain.service.TripService;
@@ -34,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -960,11 +962,13 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         assertReadOnlySelectCount(1);
     }
 
-    @ParameterizedTest(name = "{0} hosts with grouped attractions and {0} pairs of typed items")
+    @ParameterizedTest(name = "{0} hosts with grouped attractions and {0} of each typed-item kind")
     @ValueSource(ints = {3, 30})
     void typedItemWritesAndMixedItineraryReadsKeepExactStatementBudgets(int count) throws Exception {
         seedItineraryWithGroupedAttractions(count);
         var date = LocalDate.parse("2026-09-01");
+        var transportDate = LocalDate.parse("2026-09-03");
+        seedTransportEntries(transportDate, count);
         entityManager.createNativeQuery("""
                 INSERT INTO itinerary_entry(trip_id, date, path_position, zone_id, start_time, planned_minutes,
                     fixed_start, item_kind, item_name, item_note)
@@ -1006,6 +1010,38 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         assertInsertCount(0);
         assertUpdateCount(1);
         assertDeleteCount(0);
+        var lastTransport = typedEntryIdAtPosition(transportDate, count);
+        var route = new TransportRouteDTO(TransportMode.TRAIN, "Central", "Terminal");
+        var arrival = LocalTime.of(1, 0).plusMinutes(20L * count).toString();
+        var transport = new AddItineraryItemRequest(transportDate, lastTransport, null, null, ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(route, null, false, "Board early.",
+                new UpdateItineraryEntryEndRequest(transportDate, arrival)));
+        resetSqlStatementCounts();
+
+        mockMvc.perform(post("/trips/1/itinerary/items").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(transport)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+
+        assertSelectCount(1);
+        assertInsertCount(1);
+        assertUpdateCount(0);
+        assertDeleteCount(0);
+        var addedTransport = typedEntryIdAtPosition(transportDate, count + 1);
+        var transportEdit = new TransportItemFields(new TransportRouteDTO(TransportMode.BUS, "Central", "Terminal"),
+                BigDecimal.TEN, false, "Use gate 4.");
+        resetSqlStatementCounts();
+
+        mockMvc.perform(put("/trips/1/itinerary/entries/{entryId}/transport", addedTransport)
+                        .header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(transportEdit)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+
+        assertSelectCount(1);
+        assertInsertCount(0);
+        assertUpdateCount(1);
+        assertDeleteCount(0);
         resetSqlStatementCounts();
 
         mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
@@ -1013,7 +1049,10 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries.length()").value(2 * count + 1))
                 .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer").isNotEmpty())
                 .andExpect(jsonPath("$.days[1].entries.length()").value(count))
-                .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions").isNotEmpty());
+                .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions").isNotEmpty())
+                .andExpect(jsonPath("$.days[2].entries.length()").value(count + 1))
+                .andExpect(jsonPath("$.days[2].entries[0].transport").isNotEmpty())
+                .andExpect(jsonPath("$.days[2].entries[0].outgoingTransfer").isNotEmpty());
         assertReadOnlySelectCount(1);
     }
 
@@ -1021,6 +1060,22 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         return (Long) entityManager.createNativeQuery("""
                 SELECT id FROM itinerary_entry WHERE trip_id = 1 AND date = :date AND path_position = :position
                 """).setParameter("date", date).setParameter("position", position).getSingleResult();
+    }
+
+    private void seedTransportEntries(LocalDate date, int count) {
+        entityManager.createNativeQuery("""
+                INSERT INTO itinerary_entry(trip_id, date, path_position, zone_id, start_time, planned_minutes,
+                    fixed_start, item_kind, transport_mode, transport_origin, transport_destination, item_note)
+                SELECT 1, :date, position, 'Europe/Belgrade',
+                    TIME '01:00' + (position - 1) * INTERVAL '20 minutes', 10, false, 'TRANSPORT',
+                    'TRAIN', 'Station ' || position, 'Station ' || (position + 1), 'Ticket ' || position
+                FROM generate_series(1, :count) AS items(position);
+                UPDATE itinerary_entry item SET transfer_to_entry_id = following.id,
+                    transfer_mode = 'WALKING', transfer_minutes = 5, transfer_note = 'Change platforms'
+                FROM itinerary_entry following
+                WHERE item.trip_id = 1 AND following.trip_id = item.trip_id AND item.date = :date
+                    AND following.date = item.date AND following.path_position = item.path_position + 1;
+                """).setParameter("date", date).setParameter("count", count).executeUpdate();
     }
 
     @ParameterizedTest(name = "Contribution edit with {0} hosts and {0} members on the edited entry")
@@ -1316,6 +1371,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     @ValueSource(ints = {2, 30})
     void tripRangeImpactUsesOneSelectRegardlessOfEntryCount(int entryCount) throws Exception {
         seedItineraryWithGroupedAttractions(entryCount);
+        seedTransportEntries(LocalDate.parse("2026-09-01"), entryCount);
         entityManager.createNativeQuery("""
                 UPDATE itinerary_day SET note = 'Pack the tickets'
                 WHERE trip_id = 1 AND date = DATE '2026-09-02'
@@ -1325,7 +1381,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
                         .param("fromDate", "2026-09-03").param("toDate", "2026-09-30"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.blockers.length()").value(entryCount + 1));
+                .andExpect(jsonPath("$.blockers.length()").value(2 * entryCount + 1));
 
         assertReadOnlySelectCount(1);
     }

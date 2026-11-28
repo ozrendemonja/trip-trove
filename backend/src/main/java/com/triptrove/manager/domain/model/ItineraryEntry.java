@@ -2,6 +2,7 @@ package com.triptrove.manager.domain.model;
 
 import jakarta.persistence.*;
 import lombok.Getter;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -25,6 +26,9 @@ public class ItineraryEntry {
     @Embedded
     @Getter
     private ItineraryTypedItem typedItem;
+
+    @Formula("coalesce(item_name, transport_origin || ' \u2192 ' || transport_destination)")
+    private String itemDisplayName;
 
     @Column(name = "item_changed_since_check", nullable = false)
     private boolean itemChangedSinceCheck;
@@ -112,11 +116,10 @@ public class ItineraryEntry {
         }
     }
 
-    public void changeItemDetails(String name, String note) {
-        if (typedItem == null) {
-            throw new IllegalArgumentException("Only a typed entry has its own name and note");
+    public void changeItemDetails(ItineraryTypedItem replacement) {
+        if (typedItem == null || replacement == null || typedItem.kind() != replacement.kind()) {
+            throw new IllegalArgumentException("Only a typed entry of the same kind can replace its item details");
         }
-        var replacement = new ItineraryTypedItem(typedItem.kind(), name, note);
         if (!typedItem.equals(replacement)) {
             typedItem = replacement;
             itemChangedSinceCheck = true;

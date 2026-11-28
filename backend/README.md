@@ -132,8 +132,8 @@ context or create a change notice.
 The itinerary and trip overview (`hasItineraryEntries`, `hasItineraryDayNotes`)
 still use one SELECT each.
 
-`POST /trips/{id}/itinerary/items` adds a `MEAL` or `OTHER` item. Supply its
-`date`, `kind`, and `item` fields (`name`, positive whole `plannedMinutes`,
+`POST /trips/{id}/itinerary/items` adds a typed item. For `MEAL` or `OTHER`,
+supply its `date`, `kind`, and `item` fields (`name`, positive whole `plannedMinutes`,
 optional `fixedStart` and a multiline `note` of at most 512 characters).
 Send `afterEntryId` to start at that day's saved entry's end. On an empty
 day send `startTime` instead, and `timeZone` if the itinerary has none.
@@ -144,9 +144,19 @@ with `maximumPlannedMinutes`; zero means no positive length fits. The
 server never shortens a meal automatically.
 
 `PUT /trips/{id}/itinerary/entries/{entryId}/item` replaces the same item
-fields without changing its kind. Typed items use the ordinary entry
+fields without changing its kind. For `TRANSPORT`, the POST instead takes
+`transport`: `route` (`mode`, `origin`, `destination`), optional `fixedStart`
+and entry `note`, and exactly one of positive whole `plannedMinutes` or
+`arrival` (`endDate`, `endTime`). Edit those fields with
+`PUT /trips/{id}/itinerary/entries/{entryId}/transport`. The server resolves
+an explicit arrival in the departure zone to derive elapsed minutes. Only
+the departure and length determine timing after the write. A journey can
+arrive on another date, but remains on its departure date and blocks overlaps
+through its arrival. Entering a departure does not lock it.
+
+Typed items use the ordinary entry
 clock, lock, position, transfer and removal operations. They have no
-attraction ID or source data and cannot host or join a group. Both item
+attraction ID or source data and cannot host or join a group. Item
 writes are atomic and return `204` with the itinerary `Location`. The
 one-SELECT GET returns typed items with `kind` and their own `note`, in
 the same day and path order as attraction entries. Adding, editing and

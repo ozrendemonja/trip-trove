@@ -65,7 +65,7 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryTimingEditSummary(
-                entry, COALESCE(attraction.name, entry.typedItem.name), item.visitTime, trip.from, trip.to, itinerary.timeZone,
+                entry, COALESCE(attraction.name, entry.itemDisplayName), item.visitTime, trip.from, trip.to, itinerary.timeZone,
                 COALESCE(members.lastPosition, 0), COALESCE(members.totalContribution, 0L))
             FROM ItineraryEntry entry
             JOIN Itinerary itinerary ON itinerary.tripId = entry.tripId
@@ -85,8 +85,8 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryRemovalSummary(
-                entry, COALESCE(attraction.name, entry.typedItem.name), itinerary.lastCheckedAt, incoming,
-                COALESCE(fromAttraction.name, incoming.typedItem.name), COALESCE(toAttraction.name, destination.typedItem.name),
+                entry, COALESCE(attraction.name, entry.itemDisplayName), itinerary.lastCheckedAt, incoming,
+                COALESCE(fromAttraction.name, incoming.itemDisplayName), COALESCE(toAttraction.name, destination.itemDisplayName),
                 EXISTS (SELECT 1 FROM ItineraryGroupedAttraction member WHERE member.hostEntryId = entry.id))
             FROM ItineraryEntry entry
             JOIN Itinerary itinerary ON itinerary.tripId = entry.tripId

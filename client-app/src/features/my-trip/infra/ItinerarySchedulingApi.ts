@@ -17,6 +17,7 @@ import {
   updateItineraryEntryStart,
   updateItineraryItem,
   updateItineraryTransfer,
+  updateItineraryTransport,
   type AddItineraryItemRequest,
   type ErrorResponse,
   type ExtractGroupedAttractionRequest,
@@ -26,6 +27,7 @@ import {
   type RemoveItineraryEntryRequest,
   type ReorderGroupedAttractionsRequest,
   type ScheduleAttractionRequest,
+  type TransportItemFields,
   type UpdateGroupedAttractionContributionRequest,
   type UpdateItineraryEntryEndRequest,
   type UpdateItineraryEntryFixedStartRequest,
@@ -108,7 +110,7 @@ export type EntryEdit =
   | { action: "reorder-group"; request: ReorderGroupedAttractionsRequest }
   | { action: "move"; position: MoveItineraryEntryRequest }
   | { action: "remove"; removal?: RemoveItineraryEntryRequest }
-  | { action: "edit-item"; request: ItineraryItemFields }
+  | { action: "edit-item"; request: ItineraryItemFields | TransportItemFields }
   | {
       action: "transfer";
       toEntryId: number;
@@ -219,7 +221,9 @@ export async function saveEntryEdit(
         case "remove":
           return removeItineraryEntry({ ...options, body: edit.removal });
         case "edit-item":
-          return updateItineraryItem({ ...options, body: edit.request });
+          return "route" in edit.request
+            ? updateItineraryTransport({ ...options, body: edit.request })
+            : updateItineraryItem({ ...options, body: edit.request });
         case "transfer": {
           const transferOptions = {
             ...options,

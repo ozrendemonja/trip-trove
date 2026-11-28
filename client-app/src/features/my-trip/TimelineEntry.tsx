@@ -10,7 +10,8 @@ import {
   CalendarLtr16Regular,
   Food16Regular,
   LockClosed16Regular,
-  LockOpen16Regular
+  LockOpen16Regular,
+  VehicleBus20Regular
 } from "@fluentui/react-icons";
 import { useEffect, useId, useState, type ReactElement } from "react";
 import { TripAttractionCardFacts } from "./AttractionFactsDialog";
@@ -21,6 +22,7 @@ import {
   type OpenTypedItem
 } from "./ItineraryDrag";
 import { useClasses } from "./Itinerary.styles";
+import { transportModes } from "./ItineraryTransfer";
 import { entryWarningLabels, ItineraryWarning } from "./ItineraryWarning";
 import { attractionImportance } from "./UnscheduledAttractions";
 import {
@@ -93,14 +95,26 @@ export function TimelineEntry({
     onOpenFacts,
     onOpenItem
   });
+  const isTransport = !isAttractionEntry(entry) && entry.kind === "TRANSPORT";
+  const mode =
+    isTransport && entry.transport
+      ? transportModes[entry.transport.mode]
+      : undefined;
   const { Icon, tone, label } = isAttractionEntry(entry)
     ? attractionImportance(entry)
-    : {
-        Icon: entry.kind === "MEAL" ? Food16Regular : CalendarLtr16Regular,
-        tone: "ring" as const,
-        label: entry.kind === "MEAL" ? "Meal item" : "Other item"
-      };
+    : isTransport
+      ? {
+          Icon: mode?.Icon ?? VehicleBus20Regular,
+          tone: "ring" as const,
+          label: "Transport item"
+        }
+      : {
+          Icon: entry.kind === "MEAL" ? Food16Regular : CalendarLtr16Regular,
+          tone: "ring" as const,
+          label: entry.kind === "MEAL" ? "Meal item" : "Other item"
+        };
   const { start, end, zone, repeatedStart, repeatedEnd } = entry.timing;
+  const endLabel = isTransport ? "Arrival" : "End";
   const minutes = elapsedMinutes(start, end);
   const isBriefStop = minutes === 0;
   const endDate = end.slice(0, 10);
@@ -230,7 +244,11 @@ export function TimelineEntry({
     >
       <div className={classes.clocks}>
         <Input
-          {...inputProps("start", localClock(start), "Start clock")}
+          {...inputProps(
+            "start",
+            localClock(start),
+            isTransport ? "Departure clock" : "Start clock"
+          )}
           className={classes.clockInput}
           title={`${start} (${zone})`}
         />
@@ -241,10 +259,10 @@ export function TimelineEntry({
         {!isBriefStop && (
           <>
             <Input
-              {...inputProps("end", localClock(end), "End clock")}
+              {...inputProps("end", localClock(end), `${endLabel} clock`)}
               className={mergeClasses(classes.clockInput, classes.endClock)}
               title={`${end} (${zone}). ${endHint}`}
-              aria-description={`End date: ${endDate}. ${endHint}`}
+              aria-description={`${endLabel} date: ${endDate}. ${endHint}`}
             />
             {endDate !== start.slice(0, 10) && (
               <Caption1>
@@ -305,6 +323,7 @@ export function TimelineEntry({
             {actions}
           </div>
         </div>
+        {mode && <Caption1>{mode.label}</Caption1>}
         {entry.warnings
           .filter((warning) => warning !== "MISSING_TRANSFER")
           .map((warning) => (

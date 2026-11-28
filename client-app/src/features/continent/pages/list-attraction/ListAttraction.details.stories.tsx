@@ -3,7 +3,7 @@ import { expect, waitFor, within } from "storybook/test";
 import AttractionList from "./ListAttraction";
 import {
   User,
-  withFreshServer,
+  attractionListStorySetup,
   setupUser,
   overlay,
   waitForCanvasToBecomeAccessible,
@@ -21,7 +21,7 @@ const meta: Meta<typeof AttractionList> = {
   title: "features/continent/pages/list-attraction/ListAttraction/Details",
   component: AttractionList,
   tags: ["wide"],
-  decorators: [withFreshServer]
+  ...attractionListStorySetup
 };
 export default meta;
 
@@ -328,6 +328,7 @@ export const KeepsAttractionVisitPeriodWhenClosed: Story = {
 export const UpdatesAttractionVisitPeriod: Story = {
   play: async ({ canvasElement }) => {
     const user = setupUser();
+    const modal = overlay(canvasElement);
     await waitForAllAttractionsToLoad(canvasElement);
 
     expect(
@@ -341,47 +342,42 @@ export const UpdatesAttractionVisitPeriod: Story = {
     const dayButton = `${now.getDate()}, ${now.toLocaleString("en-US", {
       month: "long"
     })}, ${now.getFullYear()}`;
-    await user.click(
-      overlay(canvasElement).getAllByRole("combobox", {
-        name: "Select a visit period date"
-      })[0]
-    );
-    await user.click(
-      await overlay(canvasElement).findByRole("button", { name: dayButton })
-    );
-    await user.click(
-      overlay(canvasElement).getAllByRole("combobox", {
-        name: "Select a visit period date"
-      })[1]
-    );
-    await user.click(
-      await overlay(canvasElement).findByRole("button", { name: dayButton })
-    );
-    await user.click(updateButton(canvasElement));
-
-    await waitFor(() =>
-      expect(
-        overlay(canvasElement).queryByRole("heading", {
-          name: "Modifying Visit period"
-        })
-      ).not.toBeInTheDocument()
-    );
-
     const newPeriodDate = `${now.getDate()} ${now.toLocaleString("default", {
       month: "short"
     })}`;
+    const [from, to] = modal.getAllByRole("combobox", {
+      name: "Select a visit period date"
+    });
+    const selectDate = async (input: HTMLElement): Promise<void> => {
+      await user.click(input);
+      const calendar = within(
+        await modal.findByRole("dialog", { name: "Calendar" })
+      );
+      await user.click(
+        await calendar.findByRole("button", { name: dayButton })
+      );
+      await waitFor(() => expect(input).toHaveValue(newPeriodDate));
+    };
+
+    await selectDate(from);
+    await selectDate(to);
+    await user.click(await modal.findByRole("button", { name: "Update" }));
+
     await waitFor(
-      () =>
-        expect(
-          within(rowOf(canvasElement, "Larvotto Beach")).getAllByRole(
-            "combobox"
-          )[0]
-        ).toHaveValue(newPeriodDate),
+      async () => {
+        await expect(
+          modal.queryByRole("heading", {
+            name: "Modifying Visit period"
+          })
+        ).not.toBeInTheDocument();
+        const [savedFrom, savedTo] = within(
+          rowOf(canvasElement, "Larvotto Beach")
+        ).getAllByRole("combobox");
+        await expect(savedFrom).toHaveValue(newPeriodDate);
+        await expect(savedTo).toHaveValue(newPeriodDate);
+      },
       { timeout: 5000 }
     );
-    expect(
-      within(rowOf(canvasElement, "Larvotto Beach")).getAllByRole("combobox")[1]
-    ).toHaveValue(newPeriodDate);
   }
 };
 

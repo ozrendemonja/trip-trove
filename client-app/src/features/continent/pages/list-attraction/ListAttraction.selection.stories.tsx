@@ -2,7 +2,7 @@ import { Meta, StoryObj } from "@storybook/react";
 import { expect, waitFor, within } from "storybook/test";
 import AttractionList from "./ListAttraction";
 import {
-  withFreshServer,
+  attractionListStorySetup,
   setupUser,
   overlay,
   waitForAllAttractionsToLoad,
@@ -19,7 +19,7 @@ const meta: Meta<typeof AttractionList> = {
   title: "features/continent/pages/list-attraction/ListAttraction/Selection",
   component: AttractionList,
   tags: ["wide"],
-  decorators: [withFreshServer]
+  ...attractionListStorySetup
 };
 export default meta;
 

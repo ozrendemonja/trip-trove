@@ -238,6 +238,17 @@ const waitForPrepareMode = (canvasElement: HTMLElement): Promise<void> =>
     { timeout: 3000 }
   );
 
+// A modal left open long enough makes Tabster aria-hide the page, and Tabster
+// only reveals it again on a delayed update after the modal is gone.
+const waitForModalToClose = (
+  canvasElement: HTMLElement,
+  modal: HTMLElement
+): Promise<void> =>
+  waitFor(() => {
+    expect(modal).not.toBeInTheDocument();
+    expect(canvasElement.closest('[aria-hidden="true"]')).toBeNull();
+  });
+
 // The board column (its .attraction-board-column wrapper) whose <h2> title
 // matches, so a test can assert which column an attraction card lives in.
 const columnFor = (canvasElement: HTMLElement, title: string): HTMLElement =>
@@ -852,9 +863,9 @@ export const OnlySavesAShorterMealWhenTheUserChoosesIt: Story = {
       await body.findByRole("dialog", { name: "Add meal" })
     );
     await user.click(fullGap.getByRole("button", { name: "Add item" }));
-    await expect(
-      await fullGap.findByText(/No positive length fits/)
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(fullGap.getByText(/No positive length fits/)).toBeVisible()
+    );
     await expect(
       fullGap.getByRole("button", { name: "Add item" })
     ).toBeDisabled();
@@ -2646,9 +2657,9 @@ export const InspectsADayNoteSaveWithoutChangingTheTripNote: Story = {
     const note = " Ask at the desk.\nCollect the passes. ";
     fireEvent.change(field, { target: { value: note } });
     await user.click(editor.getByRole("button", { name: "Save" }));
-    await expect(
-      await editor.findByText(/The save couldn't be confirmed/)
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(editor.getByText(/The save couldn't be confirmed/)).toBeVisible()
+    );
     await expect(field).toHaveValue(note);
     await user.click(
       editor.getByRole("button", { name: "Inspect saved itinerary" })
@@ -3107,8 +3118,10 @@ export const AcceptsTwoWarningsOnOneEntryWithoutClearingThem: Story = {
       details.getByRole("tabpanel", { name: "Warnings (2)" })
     );
     await expect(warningPanel.getAllByRole("listitem")).toHaveLength(2);
-    await expect(warningPanel.getByText(closure)).toBeVisible();
-    await expect(warningPanel.getByText(length)).toBeVisible();
+    await waitFor(async () => {
+      await expect(warningPanel.getByText(closure)).toBeVisible();
+      await expect(warningPanel.getByText(length)).toBeVisible();
+    });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(warnings).toHaveFocus());
     await user.click(warnings);
@@ -4547,6 +4560,7 @@ export const InspectsAnUnconfirmedBoardEditBeforeLeavingTheStep: Story = {
       within(departure).queryByRole("button", { name: "Leave without saving" })
     ).not.toBeInTheDocument();
     await user.click(within(departure).getByRole("button", { name: "Stay" }));
+    await waitForModalToClose(canvasElement, departure);
     const feedback = within(
       canvas.getByRole("status", {
         name: "Marked change for Casino of Monte-Carlo"
@@ -5017,15 +5031,15 @@ export const RemoveAllKeepsTheScheduledAttractionInTheCity: Story = {
         name: "Remove all attractions from Monaco"
       })
     );
-    const dialog = within(
-      await overlay(canvasElement).findByRole("alertdialog")
-    );
+    const alert = await overlay(canvasElement).findByRole("alertdialog");
+    const dialog = within(alert);
     await waitFor(() =>
       expect(
         dialog.getByText(/Remove all unscheduled attractions from Monaco/)
       ).toBeVisible()
     );
     await user.click(dialog.getByRole("button", { name: "Delete" }));
+    await waitForModalToClose(canvasElement, alert);
 
     await waitFor(() =>
       expect(
@@ -5849,7 +5863,7 @@ export const InspectsAnUnconfirmedZeroContributionBeforeADeliberateRetry: Story 
         ).not.toBeInTheDocument()
       );
       await expect(
-        await canvas.findByRole("textbox", { name: "End clock for Museum" })
+        canvas.getByRole("textbox", { name: "End clock for Museum" })
       ).toHaveValue("10:00");
       const members = within(
         canvas.getByRole("list", { name: "Grouped attractions on Museum" })

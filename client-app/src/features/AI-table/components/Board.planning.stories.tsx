@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { Response as MirageResponse } from "miragejs";
+import type { ResponseData } from "pretender";
 import { expect, waitFor, within } from "storybook/test";
 import makeServer from "../../../ServerSetup";
 import Board from "./Board";
@@ -45,27 +46,25 @@ export default meta;
 type Story = StoryObj<typeof Board>;
 
 export const ConfirmsOneSaveBeforeAllowingTheNext: Story = {
-  parameters: {
-    configurePlanningServer: (server: Server) => {
-      server.put(
-        "http://localhost:8080/trips/1/attractions/1/note",
-        (_schema, request) => {
-          requests.push(JSON.parse(request.requestBody));
-          return new MirageResponse(204);
-        },
-        { timing: 800 }
-      );
-      server.put(
-        "http://localhost:8080/trips/1/attractions/2/must-visit",
-        (_schema, request) => {
-          requests.push(JSON.parse(request.requestBody));
-          return new MirageResponse(204);
-        },
-        { timing: 0 }
-      );
-    }
-  },
   play: async ({ canvasElement }) => {
+    const noteResponse = Promise.withResolvers<ResponseData>();
+    server.pretender.put(
+      "http://localhost:8080/trips/1/attractions/1/note",
+      (request) => {
+        requests.push(JSON.parse(request.requestBody));
+        return noteResponse.promise;
+      },
+      false
+    );
+    server.put(
+      "http://localhost:8080/trips/1/attractions/2/must-visit",
+      (_schema, request) => {
+        requests.push(JSON.parse(request.requestBody));
+        return new MirageResponse(204);
+      },
+      { timing: 0 }
+    );
+
     const canvas = within(canvasElement);
     const user = setupUser();
     const first = within(findAttractionCard(canvasElement, "Casino Square"));
@@ -75,20 +74,29 @@ export const ConfirmsOneSaveBeforeAllowingTheNext: Story = {
 
     await user.click(first.getByRole("button", { name: "+ Add note" }));
     await user.type(first.getByRole("textbox"), "Arrive before lunch");
-    await user.click(first.getByRole("button", { name: "Save" }));
 
-    const feedback = within(
-      await first.findByRole("status", {
-        name: "Marked change for Casino Square"
-      })
-    );
-    await expect(feedback.getByText("Saving")).toBeVisible();
-    await expect(feedback.queryByText("Saved")).not.toBeInTheDocument();
-    await expect(second.getByTitle("Mark must visit")).toBeDisabled();
-    await user.click(canvas.getByRole("button", { name: "Filters on demand" }));
-    await expect(canvas.getByLabelText("Category")).toBeVisible();
+    try {
+      await user.click(first.getByRole("button", { name: "Save" }));
+      const feedback = within(
+        await first.findByRole("status", {
+          name: "Marked change for Casino Square"
+        })
+      );
+      await expect(feedback.getByText("Saving")).toBeVisible();
+      await expect(feedback.queryByText("Saved")).not.toBeInTheDocument();
+      await expect(second.getByTitle("Mark must visit")).toBeDisabled();
+      await user.click(
+        canvas.getByRole("button", { name: "Filters on demand" })
+      );
+      await expect(canvas.getByLabelText("Category")).toBeVisible();
+    } finally {
+      noteResponse.resolve([204, {}, ""]);
+    }
 
-    await waitFor(() => expect(feedback.getByText("Saved")).toBeVisible());
+    await waitFor(async () => {
+      await expect(first.getByText("Saved")).toBeVisible();
+      await expect(second.getByTitle("Mark must visit")).toBeEnabled();
+    });
     await user.click(second.getByTitle("Mark must visit"));
     await waitFor(() =>
       expect(second.getByRole("status")).toHaveTextContent("Saved")

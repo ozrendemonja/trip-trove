@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type {
   GetItineraryResponse,
   ItineraryItemFields,
+  TransportItemFields,
   TypedItineraryEntryResponse
 } from "../../clients/manager";
 import {
@@ -80,18 +81,41 @@ export interface ItineraryTimingEditing {
   discardDrafts: () => void;
 }
 
+const sameClock = (a: string, b: string): boolean =>
+  a.padEnd(8, ":00") === b.padEnd(8, ":00");
+
 function itemMatches(
   entry: ItineraryEntry | undefined,
-  fields: ItineraryItemFields
+  fields: ItineraryItemFields | TransportItemFields
 ): entry is TypedItineraryEntryResponse {
+  if (
+    !entry ||
+    isAttractionEntry(entry) ||
+    entry.note !== fields.note ||
+    entry.fixedStart !== (fields.fixedStart ?? false)
+  )
+    return false;
+  const { start, end, repeatedEnd } = entry.timing;
+  if ("route" in fields) {
+    const savedRoute = entry.transport;
+    if (
+      entry.kind !== "TRANSPORT" ||
+      !savedRoute ||
+      savedRoute.mode !== fields.route.mode ||
+      savedRoute.origin !== fields.route.origin ||
+      savedRoute.destination !== fields.route.destination
+    )
+      return false;
+    return fields.arrival
+      ? !repeatedEnd &&
+          end.startsWith(`${fields.arrival.endDate}T`) &&
+          sameClock(localClock(end), fields.arrival.endTime)
+      : elapsedMinutes(start, end) === fields.plannedMinutes;
+  }
   return (
-    entry !== undefined &&
-    !isAttractionEntry(entry) &&
+    entry.kind !== "TRANSPORT" &&
     entry.name === fields.name &&
-    entry.note === fields.note &&
-    entry.fixedStart === (fields.fixedStart ?? false) &&
-    elapsedMinutes(entry.timing.start, entry.timing.end) ===
-      fields.plannedMinutes
+    elapsedMinutes(start, end) === fields.plannedMinutes
   );
 }
 
@@ -104,8 +128,6 @@ function editIsReflected(
     entries.some((entry) => entry.entryId === entryId)
   );
   const entry = day?.entries.find((item) => item.entryId === entryId);
-  const sameClock = (a: string, b: string): boolean =>
-    a.padEnd(8, ":00") === b.padEnd(8, ":00");
   if ("action" in edit) {
     if (edit.action === "add-item") {
       const { request, previousEntryIds } = edit;
@@ -116,10 +138,14 @@ function editIsReflected(
       );
       if (request.afterEntryId !== undefined && predecessor < 0) return false;
       const added = entries[predecessor + 1];
+      const fields = request.transport ?? request.item;
       return (
-        itemMatches(added, request.item) &&
+        fields !== undefined &&
+        itemMatches(added, fields) &&
         !previousEntryIds.has(added.entryId) &&
         added.kind === request.kind &&
+        (request.timeZone === undefined ||
+          added.timing.zone === request.timeZone) &&
         (request.startTime === undefined ||
           sameClock(localClock(added.timing.start), request.startTime))
       );

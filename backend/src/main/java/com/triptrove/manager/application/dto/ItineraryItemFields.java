@@ -18,8 +18,11 @@ public record ItineraryItemFields(
     @Schema(hidden = true)
     @AssertTrue(message = "enter positive whole planned minutes")
     public boolean isWholeMinutes() {
-        return plannedMinutes == null || (plannedMinutes.signum() > 0
-                && plannedMinutes.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) <= 0
-                && plannedMinutes.stripTrailingZeros().scale() <= 0);
+        return plannedMinutes == null || isPositiveWholeMinutes(plannedMinutes);
+    }
+
+    static boolean isPositiveWholeMinutes(BigDecimal minutes) {
+        return minutes.signum() > 0 && minutes.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) <= 0
+                && minutes.stripTrailingZeros().scale() <= 0;
     }
 }

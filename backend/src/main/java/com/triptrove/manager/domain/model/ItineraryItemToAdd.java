@@ -5,6 +5,6 @@ import java.time.LocalTime;
 import java.util.List;
 
 public record ItineraryItemToAdd(LocalDate date, Long afterEntryId, LocalTime start, String timeZone,
-                                ItineraryTypedItem item, int plannedMinutes, boolean fixedStart,
+                                ItineraryTypedItem item, ItineraryItemLength length, boolean fixedStart,
                                 List<ItineraryTransferSummary> transfersToRemoveAtInsertionPoint) {
 }

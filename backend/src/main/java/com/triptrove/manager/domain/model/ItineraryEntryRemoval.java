@@ -21,7 +21,7 @@ public class ItineraryEntryRemoval {
     @Column(nullable = false)
     private LocalDate date;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 513)
     private String subject;
 
     @Column(name = "following_starts_pushed", nullable = false)

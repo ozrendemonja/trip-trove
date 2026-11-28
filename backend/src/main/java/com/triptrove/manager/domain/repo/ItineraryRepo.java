@@ -57,7 +57,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     @Query("""
             SELECT new com.triptrove.manager.domain.repo.ItinerarySummaryRow(
                 trip.from, trip.to, itinerary.timeZone, day.date, entry.id, entry.attractionId,
-                COALESCE(attraction.name, entry.typedItem.name),
+                COALESCE(attraction.name, entry.itemDisplayName),
                 entry.position, entry.fixedStart, entry.timing, entry.outgoingTransfer)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
@@ -101,7 +101,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryDateContentSummary(
-                trip.from, trip.to, day.date, day.note, COALESCE(attraction.name, entry.typedItem.name), entry.timing)
+                trip.from, trip.to, day.date, day.note, COALESCE(attraction.name, entry.itemDisplayName), entry.timing)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             JOIN itinerary.days day

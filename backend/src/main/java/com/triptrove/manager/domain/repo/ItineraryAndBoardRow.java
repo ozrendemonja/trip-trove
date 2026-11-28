@@ -118,7 +118,7 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
         }
         var memberChanges = members.stream().map(ItineraryAndBoardRow::toGroupedSourceChange)
                 .filter(change -> !change.sourceChanges().isEmpty()).toList();
-        return new ChangeNoticeSummary(entryId, typedItem == null ? attractionName : typedItem.name(), entryDate,
+        return new ChangeNoticeSummary(entryId, typedItem == null ? attractionName : typedItem.displayName(), entryDate,
                 hasBeenChecked ? entryChangeReasons(members) : List.of(), sourceBaseline, sourceChanges, memberChanges);
     }
 

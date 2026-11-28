@@ -16,6 +16,8 @@ import {
   MenuTrigger,
   MessageBar,
   MessageBarBody,
+  Radio,
+  RadioGroup,
   Select,
   Switch,
   Textarea
@@ -25,13 +27,18 @@ import { useId, useRef, useState, type ReactElement } from "react";
 import type {
   GetItineraryResponse,
   ItineraryItemFields,
+  TransportItemFields,
   TypedItineraryEntryResponse
 } from "../../clients/manager";
 import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
 import type { EntryEditError } from "./infra/ItinerarySchedulingApi";
 import { useClasses } from "./Itinerary.styles";
 import { ItineraryTimeZoneInput } from "./ItineraryEntryDraft";
-import { TransfersToRemoveList } from "./ItineraryTransfer";
+import {
+  isTransportMode,
+  TransfersToRemoveList,
+  transportModes
+} from "./ItineraryTransfer";
 import {
   elapsedMinutes,
   isLocalClock,
@@ -63,6 +70,12 @@ const mealChoices = [
   { name: "Lunch", minutes: "60" },
   { name: "Dinner", minutes: "90" }
 ] as const;
+
+const itemLabels = {
+  MEAL: "meal",
+  OTHER: "other item",
+  TRANSPORT: "transport"
+} satisfies Record<Kind, string>;
 
 function suggestedMeal(clock: string): (typeof mealChoices)[number] {
   const hourAndMinute = clock.slice(0, 5);
@@ -108,6 +121,12 @@ export function ItineraryItemMenu({
           </MenuItem>
           <MenuItem
             disabled={blocked}
+            onClick={() => onChoose("TRANSPORT", trigger.current)}
+          >
+            Transport...
+          </MenuItem>
+          <MenuItem
+            disabled={blocked}
             onClick={() => onChoose("OTHER", trigger.current)}
           >
             Other item...
@@ -141,6 +160,7 @@ export function ItineraryItemDialog({
   const addition = choice.action === "add-item" ? choice : undefined;
   const currentItem = choice.action === "edit-item" ? choice.item : undefined;
   const kind = choice.action === "add-item" ? choice.kind : choice.item.kind;
+  const isTransport = kind === "TRANSPORT";
   const day = days.find(({ date }) => date === addition?.date);
   const previous = day?.entries.find(
     ({ entryId }) => entryId === addition?.afterEntryId
@@ -160,7 +180,16 @@ export function ItineraryItemDialog({
     note: currentItem?.note ?? "",
     fixedStart: currentItem?.fixedStart ?? false,
     startTime: "",
-    timeZone: ""
+    timeZone: "",
+    mode: currentItem?.transport?.mode,
+    origin: currentItem?.transport?.origin ?? "",
+    destination: currentItem?.transport?.destination ?? "",
+    deriveFromArrival: false,
+    arrivalDate: currentItem?.timing.end.slice(0, 10) ?? addition?.date ?? "",
+    arrivalTime:
+      currentItem && !currentItem.timing.repeatedEnd
+        ? localClock(currentItem.timing.end)
+        : ""
   });
   const [mealChoice, setMealChoice] = useState("");
   const [failure, setFailure] = useState<EntryEditError>();
@@ -182,6 +211,21 @@ export function ItineraryItemDialog({
   const shorter = failure?.maximumPlannedMinutes;
   const minutes = readPlannedMinutes(values.minutes, 1);
   const name = values.name.trim();
+  const origin = values.origin.trim();
+  const destination = values.destination.trim();
+  const route =
+    values.mode &&
+    origin &&
+    destination &&
+    origin.length <= 255 &&
+    destination.length <= 255
+      ? { mode: values.mode, origin, destination }
+      : undefined;
+  const usingArrival = isTransport && values.deriveFromArrival;
+  const arrival =
+    usingArrival && values.arrivalDate && isLocalClock(values.arrivalTime)
+      ? { endDate: values.arrivalDate, endTime: values.arrivalTime }
+      : undefined;
   const noteError =
     values.note.length > 512
       ? "An entry note may not be longer than 512 characters."
@@ -191,15 +235,13 @@ export function ItineraryItemDialog({
     !pending &&
     !positionError &&
     shorter === undefined &&
-    !!name &&
-    name.length <= 255 &&
-    minutes !== undefined &&
+    (isTransport ? route !== undefined : !!name && name.length <= 255) &&
+    (usingArrival ? arrival !== undefined : minutes !== undefined) &&
     !noteError &&
     (!needsClock || isLocalClock(values.startTime)) &&
     (!needsZone || !!values.timeZone.trim()) &&
     (!(needsClock && kind === "MEAL") || !!mealChoice);
-  const label = kind === "MEAL" ? "meal" : "other item";
-  const title = `${addition ? "Add" : "Edit"} ${label}`;
+  const title = `${addition ? "Add" : "Edit"} ${itemLabels[kind]}`;
 
   const cancel = (): void => {
     if (pending) return;
@@ -215,20 +257,34 @@ export function ItineraryItemDialog({
     editing.discardRejection(currentItem?.entryId, choice.action);
   };
   const save = (): void => {
-    if (!valid || minutes === undefined) return;
-    const item: ItineraryItemFields = {
-      name,
-      plannedMinutes: minutes,
+    if (!valid) return;
+    const shared = {
       fixedStart: values.fixedStart,
       note: values.note || undefined
     };
+    const fields: TransportItemFields | ItineraryItemFields | undefined =
+      isTransport
+        ? route && {
+            ...shared,
+            route,
+            plannedMinutes: usingArrival ? undefined : minutes,
+            arrival
+          }
+        : minutes === undefined
+          ? undefined
+          : { ...shared, name, plannedMinutes: minutes };
+    if (!fields) return;
+    const transportFields = "route" in fields;
+    const subject = transportFields ? "Transport item" : name;
     const complete: Parameters<ItineraryTimingEditing["addItem"]>[1] = (
       _saved,
       _outcome,
       applied
     ) => {
       if (applied)
-        onSaved(`${name} ${addition ? "added to the itinerary" : "updated"}.`);
+        onSaved(
+          `${subject} ${addition ? "added to the itinerary" : "updated"}.`
+        );
     };
     setFailure(undefined);
     const result = addition
@@ -246,7 +302,7 @@ export function ItineraryItemDialog({
               startTime: needsClock ? values.startTime : undefined,
               timeZone: needsZone ? values.timeZone.trim() : undefined,
               kind,
-              item,
+              ...(transportFields ? { transport: fields } : { item: fields }),
               transfersToRemoveAtInsertionPoint:
                 failure?.transfersToRemove?.map(({ transfer }) => transfer)
             }
@@ -256,7 +312,7 @@ export function ItineraryItemDialog({
       : currentItem &&
         editing.save(
           currentItem.entryId,
-          { action: "edit-item", request: item },
+          { action: "edit-item", request: fields },
           complete
         );
     void result?.then((error) => {
@@ -290,7 +346,14 @@ export function ItineraryItemDialog({
               {addition && (
                 <Caption1>
                   {addition.dayLabel}
-                  {positionClock && ` · Starts at ${positionClock}`}
+                  {positionClock &&
+                    ` · ${isTransport ? "Departs" : "Starts"} at ${positionClock}`}
+                </Caption1>
+              )}
+              {isTransport && currentItem && (
+                <Caption1>
+                  Departs {currentItem.timing.start.slice(0, 10)} at{" "}
+                  {localClock(currentItem.timing.start)}
                 </Caption1>
               )}
               {needsClock && kind === "MEAL" && (
@@ -317,7 +380,10 @@ export function ItineraryItemDialog({
                 </Field>
               )}
               {needsClock && (
-                <Field label="Start clock" required>
+                <Field
+                  label={isTransport ? "Departure clock" : "Start clock"}
+                  required
+                >
                   <Input
                     type="time"
                     value={values.startTime}
@@ -335,37 +401,134 @@ export function ItineraryItemDialog({
                   onChange={(timeZone) => update({ timeZone })}
                 />
               )}
-              <Field
-                label="Name"
-                required
-                validationMessage={
-                  name.length > 255
-                    ? "Enter at most 255 characters."
-                    : undefined
-                }
-              >
-                <Input
-                  value={values.name}
-                  disabled={!!pending}
-                  onChange={(_event, { value }) => update({ name: value })}
-                />
-              </Field>
-              <Field
-                label="Planned length (minutes)"
-                required
-                validationMessage={
-                  values.minutes && minutes === undefined
-                    ? "Enter a positive whole number of minutes."
-                    : undefined
-                }
-              >
-                <Input
-                  inputMode="numeric"
-                  value={values.minutes}
-                  disabled={!!pending}
-                  onChange={(_event, { value }) => update({ minutes: value })}
-                />
-              </Field>
+              {isTransport ? (
+                <>
+                  <Field label="Mode" required>
+                    <Select
+                      value={values.mode ?? ""}
+                      disabled={!!pending}
+                      onChange={(_event, { value }) =>
+                        update({
+                          mode: isTransportMode(value) ? value : undefined
+                        })
+                      }
+                    >
+                      <option value="">Choose a mode</option>
+                      {Object.entries(transportModes).map(
+                        ([mode, { label }]) => (
+                          <option key={mode} value={mode}>
+                            {label}
+                          </option>
+                        )
+                      )}
+                    </Select>
+                  </Field>
+                  <Field
+                    label="Origin"
+                    required
+                    validationMessage={
+                      origin.length > 255
+                        ? "Enter at most 255 characters."
+                        : undefined
+                    }
+                  >
+                    <Input
+                      value={values.origin}
+                      disabled={!!pending}
+                      onChange={(_event, { value }) =>
+                        update({ origin: value })
+                      }
+                    />
+                  </Field>
+                  <Field
+                    label="Destination"
+                    required
+                    validationMessage={
+                      destination.length > 255
+                        ? "Enter at most 255 characters."
+                        : undefined
+                    }
+                  >
+                    <Input
+                      value={values.destination}
+                      disabled={!!pending}
+                      onChange={(_event, { value }) =>
+                        update({ destination: value })
+                      }
+                    />
+                  </Field>
+                  <Field label="Set timing with">
+                    <RadioGroup
+                      layout="horizontal"
+                      value={usingArrival ? "arrival" : "length"}
+                      disabled={!!pending}
+                      onChange={(_event, { value }) =>
+                        update({ deriveFromArrival: value === "arrival" })
+                      }
+                    >
+                      <Radio value="length" label="Planned length" />
+                      <Radio value="arrival" label="Arrival date and time" />
+                    </RadioGroup>
+                  </Field>
+                </>
+              ) : (
+                <Field
+                  label="Name"
+                  required
+                  validationMessage={
+                    name.length > 255
+                      ? "Enter at most 255 characters."
+                      : undefined
+                  }
+                >
+                  <Input
+                    value={values.name}
+                    disabled={!!pending}
+                    onChange={(_event, { value }) => update({ name: value })}
+                  />
+                </Field>
+              )}
+              {usingArrival ? (
+                <>
+                  <Field label="Arrival date" required>
+                    <Input
+                      type="date"
+                      value={values.arrivalDate}
+                      disabled={!!pending}
+                      onChange={(_event, { value }) =>
+                        update({ arrivalDate: value })
+                      }
+                    />
+                  </Field>
+                  <Field label="Arrival clock" required>
+                    <Input
+                      type="time"
+                      value={values.arrivalTime}
+                      disabled={!!pending}
+                      onChange={(_event, { value }) =>
+                        update({ arrivalTime: value })
+                      }
+                    />
+                  </Field>
+                </>
+              ) : (
+                <Field
+                  label="Planned length (minutes)"
+                  required
+                  validationMessage={
+                    values.minutes && minutes === undefined
+                      ? "Enter a positive whole number of minutes."
+                      : undefined
+                  }
+                >
+                  <Input
+                    inputMode="numeric"
+                    value={values.minutes}
+                    disabled={!!pending}
+                    onChange={(_event, { value }) => update({ minutes: value })}
+                  />
+                </Field>
+              )}
               <Switch
                 label="Lock start"
                 checked={values.fixedStart}

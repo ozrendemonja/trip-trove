@@ -755,6 +755,187 @@ export const ChoosesAMealAndStartTogetherOnAnEmptyDay: Story = {
   }
 };
 
+export const RecoversAnOvernightTransportAddedByArrival: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = itineraryFixture<ItineraryEntry>(
+        "2099-06-10",
+        "2099-06-24"
+      );
+      saved.timeZone = "Europe/Rome";
+      const transport: TypedItineraryEntryResponse = {
+        entryId: 55,
+        kind: "TRANSPORT",
+        name: "Rome \u2192 Milan",
+        transport: { mode: "TRAIN", origin: "Rome", destination: "Milan" },
+        fixedStart: false,
+        warnings: [],
+        note: "Carriage 4",
+        timing: {
+          start: "2099-06-10T23:00+02:00",
+          end: "2099-06-11T02:00+02:00",
+          zone: "Europe/Rome"
+        }
+      };
+      itemWrites.mockClear();
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(
+        `${itineraryUrl}/items`,
+        (_schema, request) => {
+          itemWrites(JSON.parse(request.requestBody));
+          saved.days[0].entries = [transport];
+          return new MirageResponse(500);
+        },
+        { timing: 0 }
+      );
+      server.put(
+        `${entryUrl}/transport`,
+        (_schema, request) => {
+          itemWrites(JSON.parse(request.requestBody));
+          saved.days[0].entries = [
+            {
+              ...transport,
+              name: "Rome \u2192 Florence",
+              transport: {
+                mode: "BUS",
+                origin: "Rome",
+                destination: "Florence"
+              },
+              timing: { ...transport.timing, end: "2099-06-11T01:00+02:00" }
+            }
+          ];
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await user.click(
+      await canvas.findByRole("button", { name: /Add item to .*Jun 10/ })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: "Transport..." })
+    );
+    const dialog = within(
+      await body.findByRole("dialog", { name: "Add transport" })
+    );
+    const add = dialog.getByRole("button", { name: "Add item" });
+    await expect(add).toBeDisabled();
+    await user.selectOptions(
+      dialog.getByRole("combobox", { name: "Mode" }),
+      "TRAIN"
+    );
+    await user.type(dialog.getByRole("textbox", { name: "Origin" }), "Rome");
+    await user.type(
+      dialog.getByRole("textbox", { name: "Destination" }),
+      "Milan"
+    );
+    fireEvent.change(dialog.getByLabelText(/^Departure clock/), {
+      target: { value: "23:00" }
+    });
+    await user.click(
+      dialog.getByRole("radio", { name: "Arrival date and time" })
+    );
+    fireEvent.change(dialog.getByLabelText(/^Arrival date\s*\*?$/), {
+      target: { value: "2099-06-11" }
+    });
+    fireEvent.change(dialog.getByLabelText(/^Arrival clock/), {
+      target: { value: "02:00" }
+    });
+    await user.type(
+      dialog.getByRole("textbox", { name: "Entry note" }),
+      "Carriage 4"
+    );
+    await user.click(add);
+    await user.click(
+      await dialog.findByRole("button", { name: "Inspect saved itinerary" })
+    );
+    await waitFor(() =>
+      expect(
+        body.queryByRole("dialog", { name: "Add transport" })
+      ).not.toBeInTheDocument()
+    );
+
+    await expect(itemWrites).toHaveBeenCalledTimes(1);
+    await expect(itemWrites).toHaveBeenNthCalledWith(1, {
+      date: "2099-06-10",
+      startTime: "23:00",
+      kind: "TRANSPORT",
+      transport: {
+        route: { mode: "TRAIN", origin: "Rome", destination: "Milan" },
+        arrival: { endDate: "2099-06-11", endTime: "02:00" },
+        fixedStart: false,
+        note: "Carriage 4"
+      }
+    });
+    const day = within(await canvas.findByRole("article", { name: /Jun 10/ }));
+    const entry = within(
+      day.getByRole("listitem", { name: "Rome \u2192 Milan" })
+    );
+    await expect(
+      entry.getByRole("textbox", {
+        name: "Arrival clock for Rome \u2192 Milan"
+      })
+    ).toHaveValue("02:00");
+    await expect(entry.getByText("11 Jun")).toBeVisible();
+    await expect(
+      entry.getByRole("textbox", {
+        name: "Planned length for Rome \u2192 Milan"
+      })
+    ).toHaveValue("180");
+
+    const route = entry.getByRole("button", { name: "Rome \u2192 Milan" });
+    const departure = entry.getByRole("textbox", {
+      name: "Departure clock for Rome \u2192 Milan"
+    });
+    await expect(route.getBoundingClientRect().left).toBeGreaterThan(
+      departure.getBoundingClientRect().right
+    );
+    await user.click(route);
+    const edit = within(
+      await body.findByRole("dialog", { name: "Edit transport" })
+    );
+    await expect(edit.getByRole("combobox", { name: "Mode" })).toHaveValue(
+      "TRAIN"
+    );
+    const destination = edit.getByRole("textbox", { name: "Destination" });
+    await expect(destination).toHaveValue("Milan");
+    await user.selectOptions(
+      edit.getByRole("combobox", { name: "Mode" }),
+      "BUS"
+    );
+    await user.clear(destination);
+    await user.type(destination, "Florence");
+    const length = edit.getByRole("textbox", {
+      name: "Planned length (minutes)"
+    });
+    await user.clear(length);
+    await user.type(length, "120");
+    await user.click(edit.getByRole("button", { name: "Save" }));
+    const updated = within(
+      await day.findByRole("listitem", { name: "Rome \u2192 Florence" })
+    );
+    await expect(
+      updated.getByRole("textbox", {
+        name: "Arrival clock for Rome \u2192 Florence"
+      })
+    ).toHaveValue("01:00");
+    await expect(itemWrites).toHaveBeenCalledTimes(2);
+    await expect(itemWrites).toHaveBeenNthCalledWith(2, {
+      route: { mode: "BUS", origin: "Rome", destination: "Florence" },
+      plannedMinutes: 120,
+      fixedStart: false,
+      note: "Carriage 4"
+    });
+  }
+};
+
 export const OnlySavesAShorterMealWhenTheUserChoosesIt: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,

@@ -9,6 +9,7 @@ import com.triptrove.manager.application.dto.MoveItineraryEntryRequest;
 import com.triptrove.manager.application.dto.RemoveItineraryEntryRequest;
 import com.triptrove.manager.application.dto.ReorderGroupedAttractionsRequest;
 import com.triptrove.manager.application.dto.ScheduleAttractionRequest;
+import com.triptrove.manager.application.dto.TransportItemFields;
 import com.triptrove.manager.application.dto.UpdateGroupedAttractionContributionRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryEndRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryFixedStartRequest;
@@ -64,7 +65,7 @@ public class ItineraryEntryController {
     }
 
     @PostMapping("/items")
-    @Operation(summary = "Add a timed meal or other item to an itinerary day")
+    @Operation(summary = "Add a timed meal, transport or other item to an itinerary day")
     @EntryUpdateResponses
     @ApiResponse(responseCode = "409", description = "The insertion position or transfers to remove changed",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
@@ -74,12 +75,21 @@ public class ItineraryEntryController {
     }
 
     @PutMapping("/entries/{entryId:\\d+}/item")
-    @Operation(summary = "Edit a timed item's name, planned length, start lock and note without changing its kind")
+    @Operation(summary = "Edit a meal or other item's name, planned length, start lock and note")
     @TimingUpdateResponses
     public ResponseEntity<Void> updateItineraryItem(@PathVariable Long tripId, @PathVariable Long entryId,
             @RequestBody @Valid ItineraryItemFields request) {
         entryEditor.updateItem(tripId, entryId, request.name(), request.plannedMinutes().intValueExact(),
                 request.fixedStart(), request.note());
+        return itineraryUpdated(tripId);
+    }
+
+    @PutMapping("/entries/{entryId:\\d+}/transport")
+    @Operation(summary = "Edit a transport item's route, length or arrival, start lock and note")
+    @TimingUpdateResponses
+    public ResponseEntity<Void> updateItineraryTransport(@PathVariable Long tripId, @PathVariable Long entryId,
+            @RequestBody @Valid TransportItemFields request) {
+        entryEditor.updateTransport(tripId, entryId, request.toItem(), request.toLength(), request.fixedStart());
         return itineraryUpdated(tripId);
     }
 

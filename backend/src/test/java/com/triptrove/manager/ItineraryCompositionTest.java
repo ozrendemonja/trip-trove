@@ -19,6 +19,8 @@ import com.triptrove.manager.application.dto.MoveItineraryEntryRequest;
 import com.triptrove.manager.application.dto.RemoveItineraryEntryRequest;
 import com.triptrove.manager.application.dto.ReorderGroupedAttractionsRequest;
 import com.triptrove.manager.application.dto.ScheduleAttractionRequest;
+import com.triptrove.manager.application.dto.TransportItemFields;
+import com.triptrove.manager.application.dto.TransportRouteDTO;
 import com.triptrove.manager.application.dto.TripAttractionGroupDTO;
 import com.triptrove.manager.application.dto.UpdateAttractionCategoryRequest;
 import com.triptrove.manager.application.dto.UpdateAttractionDestinationRequest;
@@ -33,6 +35,7 @@ import com.triptrove.manager.application.dto.UpdateAttractionTypeRequest;
 import com.triptrove.manager.application.dto.UpdateAttractionVisitPeriodRequest;
 import com.triptrove.manager.application.dto.UpdateAttractionVisitRequest;
 import com.triptrove.manager.application.dto.UpdateGroupedAttractionContributionRequest;
+import com.triptrove.manager.application.dto.UpdateItineraryEntryEndRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryFixedStartRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryPlannedLengthRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryStartRequest;
@@ -43,6 +46,7 @@ import com.triptrove.manager.application.dto.UpdateTripAttractionVisitTimeReques
 import com.triptrove.manager.application.dto.UpdateTripAttractionWorkingHoursRequest;
 import com.triptrove.manager.domain.model.ItineraryItemKind;
 import com.triptrove.manager.domain.model.TransferMode;
+import com.triptrove.manager.domain.model.TransportMode;
 import jakarta.transaction.Transactional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -113,6 +117,201 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
                 .andExpect(jsonPath("$.changeNotices[0].subject").value("Collect keys"))
                 .andExpect(jsonPath("$.changeNotices[0].reasons", contains("TYPED_ITEM_ADDED")));
+    }
+
+    @Test
+    void overnightTransportReopensOnItsDepartureDateWithOneElapsedInterval() throws Exception {
+        seedTrip();
+
+        addItem(new AddItineraryItemRequest(TODAY, null, "23:00", "Europe/Belgrade", ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(new TransportRouteDTO(TransportMode.TRAIN, "Belgrade", "Bar"),
+                BigDecimal.valueOf(180), false, "Carriage 4\nBooking ABC123")))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost" + ITINERARY))
+                .andExpect(content().string(""));
+
+        saved().andExpect(jsonPath("$.days[0].entries.length()").value(1))
+                .andExpect(jsonPath("$.days[0].entries[0].kind").value("TRANSPORT"))
+                .andExpect(jsonPath("$.days[0].entries[0].name").value("Belgrade \u2192 Bar"))
+                .andExpect(jsonPath("$.days[0].entries[0].transport.mode").value("TRAIN"))
+                .andExpect(jsonPath("$.days[0].entries[0].transport.origin").value("Belgrade"))
+                .andExpect(jsonPath("$.days[0].entries[0].transport.destination").value("Bar"))
+                .andExpect(jsonPath("$.days[0].entries[0].note").value("Carriage 4\nBooking ABC123"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.zone").value("Europe/Belgrade"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-29T23:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-30T02:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(false))
+                .andExpect(jsonPath("$.days[1].entries").isEmpty());
+
+        postSchedule(new ScheduleAttractionRequest(1L, TOMORROW, "01:45", null, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value("The chosen time overlaps another itinerary entry. Choose another start or day."));
+        schedule(1, TOMORROW, "02:00");
+        mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", TODAY.toString()).param("toDate", TODAY.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blockers[*].content", contains("Belgrade \u2192 Bar", "Market")));
+    }
+
+    @Test
+    void aTransportArrivalSetsElapsedLengthAcrossADaylightSavingChange() throws Exception {
+        var date = LocalDate.parse("2027-03-28");
+        seedTrip(date, TODAY);
+        var route = new TransportRouteDTO(TransportMode.BUS, "Old Town", "Airport");
+        var arrival = new UpdateItineraryEntryEndRequest(date, "03:15");
+
+        addItem(new AddItineraryItemRequest(date, null, "01:45", "Europe/Belgrade", ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(route, null, false, null, arrival)))
+                .andExpect(status().isNoContent());
+        var persisted = saved().andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-28T01:45+01:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-28T03:15+02:00"))
+                .andReturn().getResponse().getContentAsString();
+        var entryUrl = ITINERARY + "/entries/" + JsonPath.read(persisted, "$.days[0].entries[0].entryId");
+
+        putFact(entryUrl + "/start", new UpdateItineraryEntryStartRequest("03:00"));
+        saved().andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-28T03:30+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(false));
+
+        putFact(entryUrl + "/transport", new TransportItemFields(route, null, false, null,
+                new UpdateItineraryEntryEndRequest(date, "04:15")));
+        saved().andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-28T03:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-28T04:15+02:00"));
+
+        putFact(entryUrl + "/planned-length", new UpdateItineraryEntryPlannedLengthRequest(BigDecimal.ONE));
+        saved().andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-28T03:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-28T03:01+02:00"));
+    }
+
+    @Test
+    void aTransportDepartingAfterAnEntryKeepsTheResolvedSecondOccurrence() throws Exception {
+        var date = LocalDate.parse("2027-10-31");
+        seedTrip(date, date);
+        addItem(new AddItineraryItemRequest(date, null, "01:30", "Europe/Belgrade", ItineraryItemKind.OTHER,
+                new ItineraryItemFields("Collect keys", BigDecimal.valueOf(120), false, null), null))
+                .andExpect(status().isNoContent());
+        var persisted = saved().andReturn().getResponse().getContentAsString();
+        long anchor = mapper.readValue(persisted, GetItineraryResponse.class).days().getFirst().entries().getFirst().entryId();
+
+        addItem(new AddItineraryItemRequest(date, anchor, null, null, ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(new TransportRouteDTO(TransportMode.CAR, "Station", "Hotel"),
+                null, false, null, new UpdateItineraryEntryEndRequest(date, "03:00"))))
+                .andExpect(status().isNoContent());
+
+        saved().andExpect(jsonPath("$.days[0].entries[1].timing.start").value("2027-10-31T02:30+01:00"))
+                .andExpect(jsonPath("$.days[0].entries[1].timing.repeatedStart").value(true))
+                .andExpect(jsonPath("$.days[0].entries[1].timing.end").value("2027-10-31T03:00+01:00"))
+                .andExpect(jsonPath("$.days[0].entries[1].fixedStart").value(false));
+    }
+
+    @ParameterizedTest
+    @EnumSource(TransportMode.class)
+    void everyTransportModeCanBeSavedWithAOneMinuteLength(TransportMode mode) throws Exception {
+        seedTrip();
+        addItem(new AddItineraryItemRequest(TODAY, null, "10:00", "Europe/Belgrade", ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(new TransportRouteDTO(mode, "A", "B"),
+                BigDecimal.ONE, false, null))).andExpect(status().isNoContent());
+
+        saved().andExpect(jsonPath("$.days[0].entries[0].transport.mode").value(mode.name()))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T10:01+02:00"));
+    }
+
+    @Test
+    void transportRouteChangesInvalidateTheCheckAndMovingTheUnlockedItemRecalculatesArrival() throws Exception {
+        var third = TOMORROW.plusDays(1);
+        seedTrip(TODAY, third);
+        var original = new TransportRouteDTO(TransportMode.BUS, "Old Town", "Airport");
+        var revised = new TransportRouteDTO(TransportMode.TRAIN, "Central", "Terminal");
+        addItem(new AddItineraryItemRequest(TODAY, null, "23:00", "Europe/Belgrade", ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(original, BigDecimal.valueOf(180), false, "Line 10")))
+                .andExpect(status().isNoContent());
+        var persisted = saved().andReturn().getResponse().getContentAsString();
+        var entryId = mapper.readValue(persisted, GetItineraryResponse.class).days().getFirst().entries().getFirst().entryId();
+        var entryUrl = ITINERARY + "/entries/" + entryId;
+        checkItinerary();
+
+        putFact(entryUrl + "/transport", new TransportItemFields(revised, BigDecimal.valueOf(180), false, "Carriage 4"));
+        saved().andExpect(jsonPath("$.changeNotices[0].reasons", contains("TYPED_ITEM_CHANGED")))
+                .andExpect(jsonPath("$.changeNotices[0].subject").value("Central \u2192 Terminal"))
+                .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"));
+        var beforeSecondEdit = readCheckRequest();
+
+        var tram = new TransportRouteDTO(TransportMode.TRAM, "Central", "Terminal");
+        putFact(entryUrl + "/transport", new TransportItemFields(tram, BigDecimal.valueOf(180), false, "Carriage 4"));
+        submitCheck(beforeSecondEdit).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ITINERARY_CHECK_STALE"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "The itinerary or its attraction sources changed. Refresh and review the itinerary before checking again."));
+
+        lock(entryId);
+        putFact(entryUrl + "/fixed-start", new UpdateItineraryEntryFixedStartRequest(false));
+        saved().andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-29T23:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-30T02:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(false));
+        move(entryId, TOMORROW, null).andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[0].entries").isEmpty())
+                .andExpect(jsonPath("$.days[1].entries[0].entryId").value(entryId))
+                .andExpect(jsonPath("$.days[1].entries[0].transport.mode").value("TRAM"))
+                .andExpect(jsonPath("$.days[1].entries[0].note").value("Carriage 4"))
+                .andExpect(jsonPath("$.days[1].entries[0].timing.start").value("2027-03-30T23:00+02:00"))
+                .andExpect(jsonPath("$.days[1].entries[0].timing.end").value("2027-03-31T02:00+02:00"))
+                .andExpect(jsonPath("$.days[2].entries").isEmpty());
+        checkItinerary();
+
+        remove(entryId).andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[1].entries").isEmpty())
+                .andExpect(jsonPath("$.changeNotices[0].subject").value("Central \u2192 Terminal"))
+                .andExpect(jsonPath("$.changeNotices[0].reasons", contains("ENTRY_REMOVED")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "1.5"})
+    void transportRejectsANonPositiveOrFractionalLength(String minutes) throws Exception {
+        seedTrip();
+        addItem(new AddItineraryItemRequest(TODAY, null, "09:00", "Europe/Belgrade", ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(new TransportRouteDTO(TransportMode.TRAIN, "Central", "Terminal"),
+                new BigDecimal(minutes), false, null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value("{transport.wholeMinutes = enter positive whole planned minutes}"));
+        saved().andExpect(jsonPath("$.days[0].entries").isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', nullValues = "missing", value = {
+            "missing|Central|Terminal|{transport.route.mode = must not be null}",
+            "TRAIN|' '|Terminal|{transport.route.origin = must not be blank}",
+            "TRAIN|Central|' '|{transport.route.destination = must not be blank}"
+    })
+    void transportRequiresAModeAndBothRouteNames(TransportMode mode, String origin, String destination, String error)
+            throws Exception {
+        seedTrip();
+        addItem(new AddItineraryItemRequest(TODAY, null, "09:00", "Europe/Belgrade", ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(new TransportRouteDTO(mode, origin, destination),
+                BigDecimal.ONE, false, null))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(error));
+        saved().andExpect(jsonPath("$.days[0].entries").isEmpty());
+    }
+
+    @Test
+    void transportRejectsContradictoryOrZeroLengthArrivalInput() throws Exception {
+        seedTrip();
+        var route = new TransportRouteDTO(TransportMode.BOAT, "Port", "Island");
+        addItem(new AddItineraryItemRequest(TODAY, null, "09:00", "Europe/Belgrade", ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(route, BigDecimal.ONE, false, null,
+                new UpdateItineraryEntryEndRequest(TODAY, "09:10"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "{transport.singleTimingInput = enter either planned minutes or an arrival date and time}"));
+        addItem(new AddItineraryItemRequest(TODAY, null, "09:00", "Europe/Belgrade", ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(route, null, false, null,
+                new UpdateItineraryEntryEndRequest(TODAY, "09:00"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value("The planned length for Port \u2192 Island must be at least one minute."));
+        saved().andExpect(jsonPath("$.days[0].entries").isEmpty());
     }
 
     @Test

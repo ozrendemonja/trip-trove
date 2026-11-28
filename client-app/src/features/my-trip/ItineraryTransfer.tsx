@@ -31,6 +31,7 @@ import { useRef, useState, type ReactElement } from "react";
 import type {
   ItineraryTransferDto,
   ItineraryTransferRemovalResponse,
+  TransportRouteDto,
   UpdateItineraryTransferRequest
 } from "../../clients/manager";
 import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
@@ -39,9 +40,9 @@ import type { ItineraryEntry } from "./itineraryEntries";
 import type { ItineraryTimingEditing } from "./useItineraryTimingEdit";
 
 type Mode = ItineraryTransferDto["mode"];
+type TransportMode = TransportRouteDto["mode"];
 
-const modes = {
-  WALKING: { label: "Walking", Icon: PersonWalking20Regular },
+export const transportModes = {
   METRO: { label: "Metro", Icon: VehicleSubwayClock20Regular },
   BUS: { label: "Bus", Icon: VehicleBus20Regular },
   TRAM: { label: "Tram", Icon: VehicleCableCar20Regular },
@@ -50,9 +51,17 @@ const modes = {
   BOAT: { label: "Boat", Icon: VehicleShip20Regular },
   FLIGHT: { label: "Flight", Icon: Airplane20Regular }
 } satisfies Record<
-  Mode,
+  TransportMode,
   { label: string; Icon: typeof PersonWalking20Regular }
 >;
+
+export const isTransportMode = (value: string): value is TransportMode =>
+  Object.hasOwn(transportModes, value);
+
+const modes = {
+  WALKING: { label: "Walking", Icon: PersonWalking20Regular },
+  ...transportModes
+};
 
 const isMode = (value: string): value is Mode => Object.hasOwn(modes, value);
 

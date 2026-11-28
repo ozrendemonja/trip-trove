@@ -10,6 +10,7 @@ import com.triptrove.manager.domain.model.ItineraryGroupedAttraction;
 import com.triptrove.manager.domain.model.ItineraryGroupedAttractionEditSummary;
 import com.triptrove.manager.domain.model.ItineraryItemFit;
 import com.triptrove.manager.domain.model.ItineraryItemKind;
+import com.triptrove.manager.domain.model.ItineraryItemLength;
 import com.triptrove.manager.domain.model.ItineraryItemToAdd;
 import com.triptrove.manager.domain.model.ItineraryMoveStartChoices;
 import com.triptrove.manager.domain.model.ItineraryRemoval;
@@ -20,6 +21,7 @@ import com.triptrove.manager.domain.model.ItineraryTimingIssue;
 import com.triptrove.manager.domain.model.ItineraryTransfer;
 import com.triptrove.manager.domain.model.ItineraryTransferRemovalSummary;
 import com.triptrove.manager.domain.model.ItineraryTransferSummary;
+import com.triptrove.manager.domain.model.ItineraryTypedItem;
 import com.triptrove.manager.domain.model.SchedulingSummary;
 import com.triptrove.manager.domain.model.VisitDuration;
 import com.triptrove.manager.domain.repo.ItineraryEntryRepo;
@@ -84,11 +86,14 @@ public class ItineraryEntryEditor {
         var zoneName = savedZone == null && request.timeZone() != null ? request.timeZone().strip() : savedZone;
         requireItemTimingInputs(request.start(), day.isEmpty(), zoneName);
         var zone = ItineraryTiming.requireNamedZone(zoneName);
-        var timing = day.isEmpty()
-                ? new ItineraryTiming(date, request.start(), zone, request.plannedMinutes())
-                : ItineraryTiming.atInstant(day.get(position - 1).timing().end().toInstant(), zone, request.plannedMinutes());
+        var startTiming = day.isEmpty()
+                ? new ItineraryTiming(date, request.start(), zone, 0)
+                : ItineraryTiming.atInstant(day.get(position - 1).timing().end().toInstant(), zone, 0);
+        var timing = request.length().fromStart(startTiming);
+        var name = request.item().displayName();
+        requirePositivePlannedMinutes(name, timing.plannedMinutes());
         var item = ItineraryEntry.forTypedItem(tripId, request.item(), position + 1, timing, request.fixedStart());
-        var summary = new ItineraryTimingEditSummary(item, request.item().name(), null, tripStart, tripEnd, zoneName, 0, 0);
+        var summary = new ItineraryTimingEditSummary(item, name, null, tripStart, tripEnd, zoneName, 0, 0);
         var proposedDay = new ArrayList<>(day);
         proposedDay.add(position, summary);
 
@@ -170,20 +175,37 @@ public class ItineraryEntryEditor {
     public void updateItem(long tripId, long entryId, String name, int minutes, boolean fixedStart, String note) {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var updated = findEntry(itinerary, tripId, entryId);
-        var entry = updated.entry();
-        var item = entry.getTypedItem();
-        if (item == null) {
-            throw new BaseApiException("Timed item not found in trip", RESOURCE_NOT_FOUND, entryId, tripId);
+        var item = updated.entry().getTypedItem();
+        if (item == null || item.kind() == ItineraryItemKind.TRANSPORT) {
+            throw new BaseApiException("Named item not found in trip", RESOURCE_NOT_FOUND, entryId, tripId);
         }
-        var savedTiming = entry.getTiming();
-        if (savedTiming.plannedMinutes() != minutes) {
-            validatePlannedLengthChange(updated, minutes);
-            var pushedTimings = planItemTiming(item.kind(), minutes,
-                    candidate -> planTimingChange(itinerary, updated, savedTiming.withPlannedMinutes(candidate)));
-            entry.changeTiming(savedTiming.withPlannedMinutes(minutes));
+        applyItemEdit(itinerary, updated, new ItineraryTypedItem(item.kind(), name, note),
+                updated.timing().withPlannedMinutes(minutes), fixedStart);
+    }
+
+    public void updateTransport(long tripId, long entryId, ItineraryTypedItem replacement, ItineraryItemLength length,
+                                boolean fixedStart) {
+        var itinerary = entries.findTimingEditSummariesByTripId(tripId);
+        var updated = findEntry(itinerary, tripId, entryId);
+        var item = updated.entry().getTypedItem();
+        if (item == null || item.kind() != ItineraryItemKind.TRANSPORT) {
+            throw new BaseApiException("Transport item not found in trip", RESOURCE_NOT_FOUND, entryId, tripId);
+        }
+        applyItemEdit(itinerary, updated, replacement, length.fromStart(updated.timing()), fixedStart);
+    }
+
+    private static void applyItemEdit(List<ItineraryTimingEditSummary> itinerary, ItineraryTimingEditSummary updated,
+                                      ItineraryTypedItem replacement, ItineraryTiming timing, boolean fixedStart) {
+        var entry = updated.entry();
+        var minutes = timing.plannedMinutes();
+        if (entry.getTiming().plannedMinutes() != minutes) {
+            requirePositivePlannedMinutes(updated.name(), minutes);
+            var pushedTimings = planItemTiming(replacement.kind(), minutes,
+                    candidate -> planTimingChange(itinerary, updated, timing.withPlannedMinutes(candidate)));
+            entry.changeTiming(timing);
             pushedTimings.forEach(ItineraryEntry::changeTiming);
         }
-        entry.changeItemDetails(name, note);
+        entry.changeItemDetails(replacement);
         entry.changeFixedStart(fixedStart);
     }
 
@@ -787,12 +809,10 @@ public class ItineraryEntryEditor {
 
     private static void validatePlannedLengthChange(ItineraryTimingEditSummary entry, int plannedMinutes) {
         if (entry.entry().getTypedItem() != null) {
-            if (plannedMinutes < 1) {
-                throw new BaseApiException("Typed item length must be positive", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
-                        ItineraryTimingIssue.TYPED_ITEM, entry.name());
-            }
+            requirePositivePlannedMinutes(entry.name(), plannedMinutes);
             return;
         }
+
         var visitDuration = VisitDuration.parse(entry.visitDuration()).orElseThrow(() ->
                 new BaseApiException("No valid source duration for edited entry", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
                         ItineraryTimingIssue.MISSING_VISIT_DURATION, entry.name()));
@@ -806,6 +826,13 @@ public class ItineraryEntryEditor {
             }
             throw new BaseApiException("Replacement length outside source range", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
                     entry.name(), entry.visitDuration());
+        }
+    }
+
+    private static void requirePositivePlannedMinutes(String name, int minutes) {
+        if (minutes < 1) {
+            throw new BaseApiException("Typed item length must be positive", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
+                    ItineraryTimingIssue.TYPED_ITEM, name);
         }
     }
 

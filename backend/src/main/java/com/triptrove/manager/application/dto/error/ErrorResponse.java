@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.triptrove.manager.application.dto.ItineraryTransferRemovalResponse;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
 import com.triptrove.manager.domain.model.ItineraryMoveStartChoices;
+import com.triptrove.manager.domain.model.ItineraryZonePreview;
+import com.triptrove.manager.domain.model.ItineraryZoneStartChoices;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.List;
@@ -20,8 +22,14 @@ public record ErrorResponse(ErrorCodeResponse errorCode, String errorMessage,
                             List<ItineraryTransferRemovalResponse> transfersToRemove,
                             @JsonInclude(JsonInclude.Include.NON_NULL)
                             @Schema(description = "Longest shorter meal length at the requested position; zero means no positive length fits.")
-                            Integer maximumPlannedMinutes) {
+                            Integer maximumPlannedMinutes,
+                            @JsonInclude(JsonInclude.Include.NON_NULL)
+                            @Schema(description = "Complete timing changes to review before confirming a journey zone edit.")
+                            ItineraryZonePreview zonePreview,
+                            @JsonInclude(JsonInclude.Include.NON_NULL)
+                            @Schema(description = "Valid route positions or UTC offsets when a local start has more than one interpretation.")
+                            ItineraryZoneStartChoices zoneStartChoices) {
     public ErrorResponse(ErrorCodeResponse errorCode, String errorMessage) {
-        this(errorCode, errorMessage, null, null, null, null);
+        this(errorCode, errorMessage, null, null, null, null, null, null);
     }
 }

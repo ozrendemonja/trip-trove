@@ -4,7 +4,8 @@ import {
   BoardRemovalReviewError,
   PLANNING_REQUEST_TIMEOUT_MS,
   PlanningSaveError,
-  savePlanningChange
+  savePlanningChange,
+  saveWithZoneReview
 } from "./infra/PlanningApi";
 import type { PlanningWorkspace } from "./useTripPlanningWorkspace";
 
@@ -61,11 +62,21 @@ export const useTripPlanningSave = (
       let completed = 0;
       try {
         for (const change of proposal.changes) {
-          await savePlanningChange(
-            tripId,
-            change,
-            AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
+          const committed = await saveWithZoneReview(
+            (review) =>
+              savePlanningChange(
+                tripId,
+                change,
+                AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS),
+                review
+              ),
+            workspace?.reviewZone
           );
+          if (!committed) {
+            pending.current = false;
+            setFeedback(undefined);
+            return false;
+          }
           proposal.onCommitted?.(change);
           completed++;
         }

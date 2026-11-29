@@ -15,8 +15,10 @@ import com.triptrove.manager.application.dto.UpdateItineraryEntryEndRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryFixedStartRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryPlannedLengthRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryStartRequest;
+import com.triptrove.manager.application.dto.UpdateItineraryTimeZoneRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryTransferRequest;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
+import com.triptrove.manager.domain.model.ItineraryZoneReview;
 import com.triptrove.manager.domain.service.ItineraryScheduling;
 import com.triptrove.manager.domain.service.ItineraryEntryEditor;
 import io.swagger.v3.oas.annotations.Operation;
@@ -48,6 +50,17 @@ public class ItineraryEntryController {
     private final ItineraryScheduling scheduling;
     private final ItineraryEntryEditor entryEditor;
 
+    @PutMapping("/time-zone")
+    @Operation(summary = "Correct the initial itinerary time zone")
+    @EntryUpdateResponses
+    @ZoneReviewResponse
+    public ResponseEntity<Void> updateItineraryTimeZone(@PathVariable Long tripId,
+            @RequestBody @Valid UpdateItineraryTimeZoneRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        entryEditor.correctInitialZone(tripId, request.timeZone(), ItineraryZoneReview.parse(zoneReview));
+        return itineraryUpdated(tripId);
+    }
+
     @PostMapping("/attractions")
     @Operation(summary = "Schedule an attraction on an itinerary day")
     @ApiResponse(responseCode = "204", description = "Attraction scheduled successfully",
@@ -59,8 +72,9 @@ public class ItineraryEntryController {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     @TransferConflictResponse
     public ResponseEntity<Void> scheduleAttraction(@PathVariable Long tripId,
-            @RequestBody @Valid ScheduleAttractionRequest request) {
-        scheduling.scheduleAttractionOnDay(tripId, request.date(), request.toSchedulingInput());
+            @RequestBody @Valid ScheduleAttractionRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        scheduling.scheduleAttractionOnDay(tripId, request.date(), request.toSchedulingInput(), ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -69,8 +83,9 @@ public class ItineraryEntryController {
     @EntryUpdateResponses
     @ApiResponse(responseCode = "409", description = "The insertion position or transfers to remove changed",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
-    public ResponseEntity<Void> addItineraryItem(@PathVariable Long tripId, @RequestBody @Valid AddItineraryItemRequest request) {
-        entryEditor.addItem(tripId, request.toItemToAdd());
+    public ResponseEntity<Void> addItineraryItem(@PathVariable Long tripId, @RequestBody @Valid AddItineraryItemRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        entryEditor.addItem(tripId, request.toItemToAdd(), ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -87,9 +102,12 @@ public class ItineraryEntryController {
     @PutMapping("/entries/{entryId:\\d+}/transport")
     @Operation(summary = "Edit a transport item's route, length or arrival, start lock and note")
     @TimingUpdateResponses
+    @ZoneReviewResponse
     public ResponseEntity<Void> updateItineraryTransport(@PathVariable Long tripId, @PathVariable Long entryId,
-            @RequestBody @Valid TransportItemFields request) {
-        entryEditor.updateTransport(tripId, entryId, request.toItem(), request.toLength(), request.fixedStart());
+            @RequestBody @Valid TransportItemFields request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        entryEditor.updateTransport(tripId, entryId, request.toItem(), request.toLength(), request.fixedStart(),
+                ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -99,11 +117,12 @@ public class ItineraryEntryController {
     @TransferConflictResponse
     public ResponseEntity<Void> joinItineraryAttraction(@PathVariable Long tripId,
             @PathVariable Long hostEntryId,
-            @RequestBody @Valid JoinItineraryAttractionRequest request) {
+            @RequestBody @Valid JoinItineraryAttractionRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         var transfersToRemoveWithSourceEntry =
                 ItineraryTransferDTO.toSummaries(request.transfersToRemoveWithSourceEntry());
         entryEditor.joinAttraction(tripId, hostEntryId, request.attractionId(), request.sourceEntryId(),
-                request.visitDuration(), transfersToRemoveWithSourceEntry);
+                request.visitDuration(), transfersToRemoveWithSourceEntry, ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -148,10 +167,12 @@ public class ItineraryEntryController {
     @ApiResponse(responseCode = "409", description = "The group, destination or transfers to remove changed",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Void> extractGroupedAttraction(@PathVariable Long tripId, @PathVariable Long hostEntryId,
-            @PathVariable Long attractionId, @RequestBody @Valid ExtractGroupedAttractionRequest request) {
+            @PathVariable Long attractionId, @RequestBody @Valid ExtractGroupedAttractionRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         var start = request.startTime() == null ? null : LocalTime.parse(request.startTime());
         entryEditor.extractGroupedAttraction(tripId, hostEntryId, attractionId, request.date(), request.beforeEntryId(),
-                start, ItineraryTransferDTO.toSummaries(request.transfersToRemoveAtInsertionPoint()));
+                start, ItineraryTransferDTO.toSummaries(request.transfersToRemoveAtInsertionPoint()),
+                ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -169,27 +190,35 @@ public class ItineraryEntryController {
     @PutMapping("/entries/{entryId:\\d+}/start")
     @Operation(summary = "Set an itinerary entry's local start clock, keeping its planned length")
     @TimingUpdateResponses
+    @ZoneReviewResponse
     public ResponseEntity<Void> updateItineraryEntryStart(@PathVariable Long tripId, @PathVariable Long entryId,
-            @RequestBody @Valid UpdateItineraryEntryStartRequest request) {
-        entryEditor.updateItineraryEntryStart(tripId, entryId, LocalTime.parse(request.startTime()));
+            @RequestBody @Valid UpdateItineraryEntryStartRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        entryEditor.updateItineraryEntryStart(tripId, entryId, LocalTime.parse(request.startTime()), ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
     @PutMapping("/entries/{entryId:\\d+}/end")
     @Operation(summary = "Set an itinerary entry's local end date and clock, keeping its start")
     @TimingUpdateResponses
+    @ZoneReviewResponse
     public ResponseEntity<Void> updateItineraryEntryEnd(@PathVariable Long tripId, @PathVariable Long entryId,
-            @RequestBody @Valid UpdateItineraryEntryEndRequest request) {
-        entryEditor.updateItineraryEntryEnd(tripId, entryId, request.endDate(), LocalTime.parse(request.endTime()));
+            @RequestBody @Valid UpdateItineraryEntryEndRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        entryEditor.updateItineraryEntryEnd(tripId, entryId, request.endDate(), LocalTime.parse(request.endTime()),
+                ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
     @PutMapping("/entries/{entryId:\\d+}/planned-length")
     @Operation(summary = "Set an itinerary entry's planned length in minutes, keeping its start")
     @TimingUpdateResponses
+    @ZoneReviewResponse
     public ResponseEntity<Void> updateItineraryEntryPlannedLength(@PathVariable Long tripId, @PathVariable Long entryId,
-            @RequestBody @Valid UpdateItineraryEntryPlannedLengthRequest request) {
-        entryEditor.updateItineraryEntryPlannedLength(tripId, entryId, request.plannedMinutes().intValueExact());
+            @RequestBody @Valid UpdateItineraryEntryPlannedLengthRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        entryEditor.updateItineraryEntryPlannedLength(tripId, entryId, request.plannedMinutes().intValueExact(),
+                ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -207,8 +236,9 @@ public class ItineraryEntryController {
     @TimingUpdateResponses
     @TransferConflictResponse
     public ResponseEntity<Void> updateItineraryTransfer(@PathVariable Long tripId, @PathVariable @Positive Long fromEntryId,
-            @PathVariable @Positive Long toEntryId, @RequestBody @Valid UpdateItineraryTransferRequest request) {
-        entryEditor.updateTransfer(tripId, fromEntryId, request.toTransfer(toEntryId));
+            @PathVariable @Positive Long toEntryId, @RequestBody @Valid UpdateItineraryTransferRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        entryEditor.updateTransfer(tripId, fromEntryId, request.toTransfer(toEntryId), ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -217,8 +247,9 @@ public class ItineraryEntryController {
     @EntryUpdateResponses
     @TransferConflictResponse
     public ResponseEntity<Void> removeItineraryTransfer(@PathVariable Long tripId, @PathVariable @Positive Long fromEntryId,
-            @PathVariable @Positive Long toEntryId) {
-        entryEditor.removeTransfer(tripId, fromEntryId, toEntryId);
+            @PathVariable @Positive Long toEntryId,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        entryEditor.removeTransfer(tripId, fromEntryId, toEntryId, ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -227,9 +258,10 @@ public class ItineraryEntryController {
     @EntryUpdateResponses
     @TransferConflictResponse
     public ResponseEntity<Void> moveItineraryEntry(@PathVariable Long tripId, @PathVariable Long entryId,
-            @RequestBody @Valid MoveItineraryEntryRequest request) {
+            @RequestBody @Valid MoveItineraryEntryRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         entryEditor.moveEntry(tripId, entryId, request.date(), request.beforeEntryId(), request.startOffset(),
-                request.transferSummariesToRemove());
+                request.transferSummariesToRemove(), ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -239,10 +271,11 @@ public class ItineraryEntryController {
     @ApiResponse(responseCode = "409", description = "The grouped attractions or transfers to remove changed",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Void> removeItineraryEntry(@PathVariable Long tripId, @PathVariable Long entryId,
-            @RequestBody(required = false) @Valid RemoveItineraryEntryRequest request) {
+            @RequestBody(required = false) @Valid RemoveItineraryEntryRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         var groupedIds = request == null ? null : request.groupedAttractionIdsToRemove();
         entryEditor.removeEntry(tripId, entryId, request == null ? List.of() : request.transferSummariesToRemove(),
-                groupedIds == null ? List.of() : groupedIds);
+                groupedIds == null ? List.of() : groupedIds, ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -253,6 +286,12 @@ public class ItineraryEntryController {
                 .toUri();
         return ResponseEntity.noContent().location(location).build();
     }
+
+    @Target(ElementType.METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @ApiResponse(responseCode = "409", description = "Review the proposed itinerary zones and clocks before saving",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    private @interface ZoneReviewResponse {}
 
     @Target(ElementType.METHOD)
     @Retention(RetentionPolicy.RUNTIME)

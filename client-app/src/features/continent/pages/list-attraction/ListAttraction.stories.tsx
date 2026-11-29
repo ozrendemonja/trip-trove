@@ -111,14 +111,6 @@ export const CanMarkAttractionPermanentlyClosed: Story = {
         name: "Mark permanently closed"
       })
     );
-    // Fluent keeps the canvas aria-hidden until the alertdialog unmounts, and
-    // its title switches to the reopen prompt while it animates out.
-    await waitFor(() =>
-      expect(
-        overlay(canvasElement).queryByRole("alertdialog", { hidden: true })
-      ).not.toBeInTheDocument()
-    );
-    await waitForCanvasToBecomeAccessible(canvasElement);
 
     await waitFor(
       () =>

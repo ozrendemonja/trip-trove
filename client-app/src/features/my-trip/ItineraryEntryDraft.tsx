@@ -20,18 +20,19 @@ const timeZones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 export function ItineraryTimeZoneInput({
   value,
   disabled,
+  label = "Itinerary time zone",
+  hint = "Choose a named zone for the itinerary.",
   onChange
 }: {
   value: string;
   disabled: boolean;
+  label?: string;
+  hint?: string;
   onChange: (value: string) => void;
 }): ReactElement {
   const zoneListId = useId();
   return (
-    <Field
-      label="Itinerary time zone"
-      hint="Choose a named zone for the itinerary."
-    >
+    <Field label={label} hint={hint}>
       <Input
         list={zoneListId}
         placeholder="Europe/Belgrade"

@@ -70,6 +70,7 @@ import {
 } from "./Itinerary";
 import { entryTargetId } from "./TimelineEntry";
 import { ItineraryCheckControls } from "./ItineraryCheckControls";
+import { ItineraryZoneReviewDialog } from "./ItineraryZoneDialogs";
 import { useItineraryCheck } from "./useItineraryCheck";
 import type { PlanningFeedback } from "./useTripPlanningSave";
 import {
@@ -123,7 +124,8 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
   const navigate = useNavigate();
   const classes = useClasses();
   const planningGuard = useRef(false);
-  const { workspace, hasDrafts } = useTripPlanningWorkspace(planningGuard);
+  const { workspace, hasDrafts, zoneReview } =
+    useTripPlanningWorkspace(planningGuard);
   const [trip, setTrip] = useState<Trip & { hasItineraryContent: boolean }>();
   const [boardSave, setBoardSave] = useState<PlanningFeedback>();
   const planningBlocked =
@@ -672,6 +674,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
           <Spinner label="Loading trip" />
         )}
       </main>
+      {zoneReview && <ItineraryZoneReviewDialog {...zoneReview} />}
       <Dialog
         open={
           waitingToLeave &&

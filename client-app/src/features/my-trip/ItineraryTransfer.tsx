@@ -36,6 +36,7 @@ import type {
 } from "../../clients/manager";
 import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
 import { useClasses } from "./Itinerary.styles";
+import { ItineraryTimeZoneInput } from "./ItineraryEntryDraft";
 import type { ItineraryEntry } from "./itineraryEntries";
 import type { ItineraryTimingEditing } from "./useItineraryTimingEdit";
 
@@ -65,8 +66,18 @@ const modes = {
 
 const isMode = (value: string): value is Mode => Object.hasOwn(modes, value);
 
-const transferLabel = ({ mode, minutes }: ItineraryTransferDto): string =>
-  `${modes[mode].label} · ${minutes}m`;
+export const permitsDestinationZone = (mode?: Mode): boolean =>
+  mode !== undefined &&
+  mode !== "WALKING" &&
+  mode !== "METRO" &&
+  mode !== "TRAM";
+
+const transferLabel = ({
+  mode,
+  minutes,
+  destinationZone
+}: ItineraryTransferDto): string =>
+  `${modes[mode].label} · ${minutes}m${destinationZone ? ` · ${destinationZone}` : ""}`;
 
 export function transfersForEntryRemoval(
   entries: ItineraryEntry[],
@@ -142,6 +153,9 @@ export function TransferEditor({
   const [mode, setMode] = useState<Mode | undefined>(existing?.mode);
   const [minutes, setMinutes] = useState(existing?.minutes.toString() ?? "");
   const [note, setNote] = useState(existing?.note ?? "");
+  const [destinationZone, setDestinationZone] = useState(
+    existing?.destinationZone ?? ""
+  );
   const formId = useId("transfer-form");
   const form = useRef<HTMLFormElement>(null);
   const { pending, rejections } = editing;
@@ -157,6 +171,8 @@ export function TransferEditor({
   const minutesValid =
     /^\d+$/.test(minutes) && Number(minutes) <= 2_147_483_647;
   const valid = !!mode && minutesValid && note.length <= 512;
+  const canChooseDestination =
+    permitsDestinationZone(mode) && minutesValid && Number(minutes) > 0;
   useSaveShortcut(() => form.current?.requestSubmit(), !pending);
 
   const save = (transfer?: UpdateItineraryTransferRequest): void => {
@@ -193,7 +209,10 @@ export function TransferEditor({
                 save({
                   mode,
                   minutes: Number(minutes),
-                  note: note || undefined
+                  note: note || undefined,
+                  destinationZone: canChooseDestination
+                    ? destinationZone.trim() || undefined
+                    : undefined
                 });
               }}
             >
@@ -229,6 +248,15 @@ export function TransferEditor({
                   onChange={(_event, { value }) => setMinutes(value)}
                 />
               </Field>
+              {canChooseDestination && (
+                <ItineraryTimeZoneInput
+                  label="Destination time zone"
+                  hint="Optional. Leave empty to keep the current zone."
+                  value={destinationZone}
+                  disabled={!!pending}
+                  onChange={setDestinationZone}
+                />
+              )}
               <Field
                 label="Transfer note"
                 validationMessage={

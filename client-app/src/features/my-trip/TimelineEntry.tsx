@@ -114,6 +114,9 @@ export function TimelineEntry({
           label: entry.kind === "MEAL" ? "Meal item" : "Other item"
         };
   const { start, end, zone, repeatedStart, repeatedEnd } = entry.timing;
+  const arrivalZone = isTransport
+    ? entry.transport?.destinationZone
+    : undefined;
   const endLabel = isTransport ? "Arrival" : "End";
   const minutes = elapsedMinutes(start, end);
   const isBriefStop = minutes === 0;
@@ -127,7 +130,10 @@ export function TimelineEntry({
     const rejected = editing.rejections.find(
       (item) => item.entryId === entry.entryId && editKind(item.edit) === field
     );
-    const input = rejected && clockEditInput(rejected.edit);
+    const input =
+      rejected && !("action" in rejected.edit)
+        ? clockEditInput(rejected.edit)
+        : undefined;
     if (input?.field === "length") return String(input.minutes);
     if (input?.field === "end" && input.date !== endDate)
       return `${input.date} ${input.clock}`;
@@ -261,8 +267,8 @@ export function TimelineEntry({
             <Input
               {...inputProps("end", localClock(end), `${endLabel} clock`)}
               className={mergeClasses(classes.clockInput, classes.endClock)}
-              title={`${end} (${zone}). ${endHint}`}
-              aria-description={`${endLabel} date: ${endDate}. ${endHint}`}
+              title={`${end} (${arrivalZone ?? zone}). ${endHint}`}
+              aria-description={`${endLabel} date: ${endDate}${arrivalZone ? ` in ${arrivalZone}` : ""}. ${endHint}`}
             />
             {endDate !== start.slice(0, 10) && (
               <Caption1>
@@ -323,7 +329,12 @@ export function TimelineEntry({
             {actions}
           </div>
         </div>
-        {mode && <Caption1>{mode.label}</Caption1>}
+        {mode && (
+          <Caption1>
+            {mode.label}
+            {arrivalZone ? ` · Arrives in ${arrivalZone}` : ""}
+          </Caption1>
+        )}
         {entry.warnings
           .filter((warning) => warning !== "MISSING_TRANSFER")
           .map((warning) => (

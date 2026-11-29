@@ -37,7 +37,10 @@ public record TripRangeImpactSummary(LocalDate currentFromDate, LocalDate curren
                 }
                 if (row.timing() != null && !row.timing().fitsTripDates(from, to)) {
                     var end = row.timing().end();
-                    var zone = ZoneId.of(row.timing().zone());
+                    var zone = row.timing().endZone();
+                    if (end.toLocalDate().isBefore(from) && !removed.contains(row.date())) {
+                        blockers.add(new Blocker(end.toLocalDate(), Blocker.Kind.OVERNIGHT_ENTRY, row.entryName()));
+                    }
                     for (var date : removed) {
                         if (date.isAfter(row.date()) && !date.isAfter(end.toLocalDate())) {
                             var dayStart = date.atStartOfDay(zone);
@@ -45,6 +48,14 @@ public record TripRangeImpactSummary(LocalDate currentFromDate, LocalDate curren
                                 blockers.add(new Blocker(date, Blocker.Kind.OVERNIGHT_ENTRY, row.entryName()));
                             }
                         }
+                    }
+                }
+                var transfer = row.outgoingTransfer();
+                if (transfer != null && transfer.destinationZone() != null && !removed.contains(row.date())) {
+                    var zone = ZoneId.of(transfer.destinationZone());
+                    var end = row.timing().end().plusMinutes(transfer.minutes()).atZoneSameInstant(zone).toOffsetDateTime();
+                    if (!ItineraryTiming.endpointFitsTripDates(end, zone, from, to)) {
+                        blockers.add(new Blocker(end.toLocalDate(), Blocker.Kind.OVERNIGHT_ENTRY, row.entryName()));
                     }
                 }
             }

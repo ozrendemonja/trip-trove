@@ -17,9 +17,8 @@ public record ItineraryTimingResponse(
     public static ItineraryTimingResponse from(ItineraryTiming timing) {
         var start = timing.start();
         var end = timing.end();
-        var rules = ZoneId.of(timing.zone()).getRules();
         return new ItineraryTimingResponse(timing.zone(), start.toString(), end.toString(),
-                rules.getValidOffsets(start.toLocalDateTime()).size() > 1 ? true : null,
-                rules.getValidOffsets(end.toLocalDateTime()).size() > 1 ? true : null);
+                ZoneId.of(timing.zone()).getRules().getValidOffsets(start.toLocalDateTime()).size() > 1 ? true : null,
+                timing.endZone().getRules().getValidOffsets(end.toLocalDateTime()).size() > 1 ? true : null);
     }
 }

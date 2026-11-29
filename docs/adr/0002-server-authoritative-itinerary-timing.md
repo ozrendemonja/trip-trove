@@ -3,8 +3,10 @@
 The client validates input format, but the server resolves clocks and zones,
 calculates elapsed timing, and determines the effects of itinerary changes.
 
-Every new attraction starts at the chosen local clock in the itinerary's
-`timeZone`. The client opens an unsaved draft with the start field focused.
+Every new attraction starts at the chosen local clock in the zone inherited
+at its position in the route. The initial `timeZone` applies until an eligible
+journey explicitly chooses a destination zone. The client opens an unsaved
+draft with the start field focused.
 It suggests the last entry's end only if it falls on the selected date.
 Leaving a complete draft's start field saves its displayed value; cancelling
 does not save. The server never substitutes the last entry's end.
@@ -44,8 +46,11 @@ with GET.
 If the server cannot resolve a usable visit duration, it requests only
 `VISIT_DURATION`. Once the duration is usable, it reports whichever of `START`
 and `TIME_ZONE` are missing. The client keeps the draft, collects the requested
-details and submits the same action again. There is no separate preview or
-confirmation token for this flow.
+details and submits the same action again. An ordinary addition needs no
+preview or confirmation token. If two route positions fit the clock after a
+date-line crossing, the user selects one before saving. An addition that
+disconnects a zone-changing transfer needs the same review as any other
+journey zone change.
 
 Each timing field is saved independently. Under
 `/trips/{id}/itinerary/entries/{entryId}`, the client sends one `PUT` per edit:
@@ -79,8 +84,14 @@ fit around fixed starts or bounds, reject the action.
 
 Transfers belong to ordered pairs of neighbouring entries on the same day.
 Losing that relationship requires confirming those specific removals within
-the composition change. A pool addition that disconnects a transfer keeps
-the submitted clock and the saved clocks of existing entries.
+the composition change. A pool addition that disconnects a transfer without
+a zone choice keeps the submitted clock and the saved clocks of existing entries.
+
+Journey zone changes extend the original single-zone decision without letting
+clients choose a private zone for a day or attraction. The server maps the
+affected timings from their saved local starts and elapsed lengths and returns
+a read-only proposal. Confirmation saves it in one transaction only while
+its effects still match; a blocker or cancellation saves nothing.
 
 If a save is unconfirmed, load and inspect the itinerary before deliberately
 submitting again, as in

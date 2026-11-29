@@ -36,6 +36,10 @@ import static com.triptrove.manager.domain.model.TripAttractionGroup.SECONDARY;
 import static com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary.Reason.TRIP_DATES_CHANGED;
 
 public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
+    @Modifying
+    @Query("UPDATE Itinerary itinerary SET itinerary.timeZone = :timeZone WHERE itinerary.tripId = :tripId")
+    int changeInitialZone(long tripId, String timeZone);
+
     @Modifying(flushAutomatically = true)
     @Query(value = """
             UPDATE itinerary SET last_checked_at = :checkedAt, dates_changed_since_check = FALSE
@@ -101,7 +105,8 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryDateContentSummary(
-                trip.from, trip.to, day.date, day.note, COALESCE(attraction.name, entry.itemDisplayName), entry.timing)
+                trip.from, trip.to, day.date, day.note, COALESCE(attraction.name, entry.itemDisplayName), entry.timing,
+                entry.outgoingTransfer)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             JOIN itinerary.days day

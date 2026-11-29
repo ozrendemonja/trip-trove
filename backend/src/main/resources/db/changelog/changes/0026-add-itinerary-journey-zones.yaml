@@ -1,0 +1,43 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0026-add-itinerary-journey-zones
+      author: trip-trove
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE itinerary_entry
+                ADD COLUMN transport_destination_zone VARCHAR(255),
+                ADD COLUMN transfer_destination_zone VARCHAR(255),
+                ADD CONSTRAINT itinerary_transport_destination_zone_check CHECK (
+                  transport_destination_zone IS NULL OR (
+                    item_kind IS NOT DISTINCT FROM 'TRANSPORT' AND transport_mode IS NOT NULL
+                    AND transport_mode IN ('BUS', 'TRAIN', 'CAR', 'BOAT', 'FLIGHT') AND planned_minutes > 0
+                  )
+                ),
+                ADD CONSTRAINT itinerary_transfer_destination_zone_check CHECK (
+                  transfer_destination_zone IS NULL OR (
+                    transfer_to_entry_id IS NOT NULL AND transfer_mode IS NOT NULL
+                    AND transfer_mode IN ('BUS', 'TRAIN', 'CAR', 'BOAT', 'FLIGHT')
+                    AND transfer_minutes IS NOT NULL AND transfer_minutes > 0
+                  )
+                );
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE OR REPLACE FUNCTION itinerary_check_context(trip_id BIGINT, itinerary_zone TEXT, checked_at TIMESTAMPTZ,
+                                                                  dates_changed BOOLEAN)
+              RETURNS TEXT LANGUAGE sql STABLE AS $$
+                SELECT CASE
+                    WHEN zones IS NOT NULL THEN encode(sha256(convert_to(context || ':zones:' || zones::text
+                        || CASE WHEN dates_changed THEN ':dates-changed' ELSE '' END, 'UTF8')), 'hex')
+                    WHEN dates_changed THEN encode(sha256(convert_to(context || ':dates-changed', 'UTF8')), 'hex')
+                    ELSE context END
+                FROM itinerary_check_context(trip_id, itinerary_zone, checked_at) AS context
+                CROSS JOIN LATERAL (
+                    SELECT jsonb_agg(jsonb_build_array(entry.id, entry.transport_destination_zone,
+                        entry.transfer_destination_zone) ORDER BY entry.id) AS zones
+                    FROM itinerary_entry entry
+                    WHERE entry.trip_id = $1 AND (entry.transport_destination_zone IS NOT NULL
+                        OR entry.transfer_destination_zone IS NOT NULL)
+                ) choices
+              $$;

@@ -36,6 +36,7 @@ import { useClasses } from "./Itinerary.styles";
 import { ItineraryTimeZoneInput } from "./ItineraryEntryDraft";
 import {
   isTransportMode,
+  permitsDestinationZone,
   TransfersToRemoveList,
   transportModes
 } from "./ItineraryTransfer";
@@ -184,6 +185,7 @@ export function ItineraryItemDialog({
     mode: currentItem?.transport?.mode,
     origin: currentItem?.transport?.origin ?? "",
     destination: currentItem?.transport?.destination ?? "",
+    destinationZone: currentItem?.transport?.destinationZone ?? "",
     deriveFromArrival: false,
     arrivalDate: currentItem?.timing.end.slice(0, 10) ?? addition?.date ?? "",
     arrivalTime:
@@ -213,13 +215,21 @@ export function ItineraryItemDialog({
   const name = values.name.trim();
   const origin = values.origin.trim();
   const destination = values.destination.trim();
+  const canChooseDestination = permitsDestinationZone(values.mode);
   const route =
     values.mode &&
     origin &&
     destination &&
     origin.length <= 255 &&
     destination.length <= 255
-      ? { mode: values.mode, origin, destination }
+      ? {
+          mode: values.mode,
+          origin,
+          destination,
+          destinationZone: canChooseDestination
+            ? values.destinationZone.trim() || undefined
+            : undefined
+        }
       : undefined;
   const usingArrival = isTransport && values.deriveFromArrival;
   const arrival =
@@ -457,6 +467,26 @@ export function ItineraryItemDialog({
                       }
                     />
                   </Field>
+                  {canChooseDestination && (
+                    <ItineraryTimeZoneInput
+                      label="Destination time zone"
+                      hint="Optional. Leave empty to arrive in the departure zone."
+                      value={values.destinationZone}
+                      disabled={!!pending}
+                      onChange={(destinationZone) =>
+                        update({
+                          destinationZone,
+                          ...(currentItem &&
+                          values.arrivalDate ===
+                            currentItem.timing.end.slice(0, 10) &&
+                          values.arrivalTime ===
+                            localClock(currentItem.timing.end)
+                            ? { deriveFromArrival: false }
+                            : {})
+                        })
+                      }
+                    />
+                  )}
                   <Field label="Set timing with">
                     <RadioGroup
                       layout="horizontal"

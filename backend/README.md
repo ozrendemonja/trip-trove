@@ -145,14 +145,42 @@ server never shortens a meal automatically.
 
 `PUT /trips/{id}/itinerary/entries/{entryId}/item` replaces the same item
 fields without changing its kind. For `TRANSPORT`, the POST instead takes
-`transport`: `route` (`mode`, `origin`, `destination`), optional `fixedStart`
+`transport`: `route` (`mode`, `origin`, `destination`, optional `destinationZone`), optional `fixedStart`
 and entry `note`, and exactly one of positive whole `plannedMinutes` or
 `arrival` (`endDate`, `endTime`). Edit those fields with
 `PUT /trips/{id}/itinerary/entries/{entryId}/transport`. The server resolves
-an explicit arrival in the departure zone to derive elapsed minutes. Only
-the departure and length determine timing after the write. A journey can
-arrive on another date, but remains on its departure date and blocks overlaps
-through its arrival. Entering a departure does not lock it.
+an explicit arrival in the destination zone, or the departure zone if none
+was chosen, to derive elapsed minutes. A change to the destination zone
+alone sends the existing `plannedMinutes`, not the old arrival clock.
+A journey stays on its departure date and blocks overlaps through its
+arrival, even when it arrives on an earlier local date. Entering a
+departure does not lock it.
+
+Only a positive bus, train, car, boat or flight may set `destinationZone`
+on a route or an entered transfer. An explicit choice, even one equal to
+the departure zone, applies from arrival until another choice. It does not
+reset on an empty day. GET exposes the effective departure zone and the
+arrival clock in the explicitly chosen zone. There are no independent
+attraction or day zones. If two positions match a local clock across a
+date-line journey, the API supplies those positions and their offsets.
+
+`PUT /trips/{id}/itinerary/time-zone` corrects the initial zone. With saved
+entries, an initial zone correction or a change that sets, moves or removes
+a journey zone returns `409` with `zonePreview` before any write. The
+preview shows old and proposed timings and affected transfers. It keeps
+saved local starts as proposals and preserves elapsed lengths and locks,
+pushing only unlocked starts that must move to keep the route valid.
+After confirmation, submit the same request with
+`x-itinerary-zone-review: <zonePreview.approval>`. If the result changed,
+the server sends a new preview instead of saving. A blocked proposal
+returns `400` with the reason and any timings that could be mapped; it
+has no approval to submit.
+If the response supplies `zoneStartChoices`, include each chosen offset as
+`;entryId=offset` in the header (`0` for a new entry). For an attraction
+addition, the same position can also be selected with `startOffset`.
+Successful confirmation returns `204`; cancel by not submitting.
+Changing only the initial zone on an empty itinerary does not invalidate
+its manual check.
 
 Typed items use the ordinary entry
 clock, lock, position, transfer and removal operations. They have no
@@ -174,10 +202,11 @@ preview, provided the disconnected transfers still match. A missing or
 changed `itineraryRemoval` returns `409` with no changes; load the itinerary
 and review the current consequences before submitting again. For unscheduled
 attractions, omit `itineraryRemoval`. Each request applies the board and
-itinerary effects in one transaction, leaves other entries' timings alone,
-and returns `204`. After a check, the removal notice includes whether the
-attraction was excluded or removed from the trip. Moving it back from
-Excluded never recreates the entry.
+itinerary effects in one transaction and returns `204`. If the removal
+disconnects a zone-changing transfer, review the affected timings before
+confirming; otherwise other entries' timings are unchanged. After a check,
+the removal notice shows whether the attraction was excluded or removed
+from the trip. Moving it back from Excluded never recreates the entry.
 
 `PUT /trips/{tripId}/itinerary/entries/{entryId}/position` takes the destination
 `date` and, optionally, `beforeEntryId`. Omit the latter to move to the end

@@ -16,6 +16,7 @@ import {
   updateItineraryEntryPlannedLength,
   updateItineraryEntryStart,
   updateItineraryItem,
+  updateItineraryTimeZone,
   updateItineraryTransfer,
   updateItineraryTransport,
   type AddItineraryItemRequest,
@@ -38,10 +39,15 @@ import {
 import {
   isUnconfirmedSave,
   PLANNING_REQUEST_TIMEOUT_MS,
-  PlanningSaveError
+  PlanningSaveError,
+  requireZoneReview
 } from "./PlanningApi";
 
 const itineraryHeaders = { "x-api-version": "1" } as const;
+const reviewedHeaders = (review?: string): Record<string, string> => ({
+  ...itineraryHeaders,
+  ...(review ? { "x-itinerary-zone-review": review } : {})
+});
 
 export async function saveDayNote(
   tripId: number,
@@ -135,6 +141,7 @@ function requireEntryEditSuccess(
   error: ErrorResponse | undefined
 ): void {
   if (!response?.ok) {
+    requireZoneReview(response, error);
     throw new EntryEditError(
       error?.errorMessage ?? "The itinerary entry change couldn't be saved.",
       isUnconfirmedSave(response),
@@ -148,11 +155,12 @@ function requireEntryEditSuccess(
 
 export async function saveItemAddition(
   tripId: number,
-  request: AddItineraryItemRequest
+  request: AddItineraryItemRequest,
+  review?: string
 ): Promise<void> {
   const { response, error } = await addItineraryItem({
     path: { tripId },
-    headers: itineraryHeaders,
+    headers: reviewedHeaders(review),
     body: request,
     signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
   });
@@ -162,11 +170,12 @@ export async function saveItemAddition(
 export async function saveEntryEdit(
   tripId: number,
   entryId: number,
-  edit: EntryEdit
+  edit: EntryEdit,
+  review?: string
 ): Promise<void> {
   const options = {
     path: { tripId, entryId },
-    headers: itineraryHeaders,
+    headers: reviewedHeaders(review),
     signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
   };
   const result = (() => {
@@ -256,15 +265,17 @@ export async function saveEntryEdit(
 
 export async function saveEntry(
   tripId: number,
-  intent: ScheduleAttractionRequest
+  intent: ScheduleAttractionRequest,
+  review?: string
 ): Promise<void> {
   const { response, error } = await scheduleAttraction({
     path: { tripId },
     body: intent,
-    headers: itineraryHeaders,
+    headers: reviewedHeaders(review),
     signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
   });
   if (!response?.ok) {
+    requireZoneReview(response, error);
     const inputs = error?.schedulingInputs;
     throw new EntrySaveError(
       error?.errorMessage ?? "The attraction couldn't be added.",
@@ -275,4 +286,18 @@ export async function saveEntry(
       error?.transfersToRemove
     );
   }
+}
+
+export async function saveItineraryInitialZone(
+  tripId: number,
+  timeZone: string,
+  review?: string
+): Promise<void> {
+  const { response, error } = await updateItineraryTimeZone({
+    path: { tripId },
+    headers: reviewedHeaders(review),
+    body: { timeZone },
+    signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
+  });
+  requireEntryEditSuccess(response, error);
 }

@@ -3,6 +3,8 @@ package com.triptrove.manager.application.controller;
 import com.triptrove.manager.application.dto.*;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
 import com.triptrove.manager.domain.model.TripBoardItem;
+import com.triptrove.manager.domain.model.ItineraryRemoval;
+import com.triptrove.manager.domain.model.ItineraryZoneReview;
 import com.triptrove.manager.domain.service.TripService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -225,9 +227,10 @@ public class TripController {
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void updateAttractionGroup(@PathVariable Long id, @PathVariable Long attractionId,
-            @RequestBody @Valid UpdateAttractionGroupRequest request) {
+            @RequestBody @Valid UpdateAttractionGroupRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         tripService.updateAttractionGroup(id, attractionId, request.attractionGroup().toGroup(),
-                request.toItineraryRemoval());
+                reviewedRemoval(request.toItineraryRemoval(), zoneReview));
     }
 
         @PutMapping("/{id:\\d+}/board/attractions/{attractionId:\\d+}")
@@ -244,10 +247,11 @@ public class TripController {
                             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
             })
     public void moveAttractionOnBoard(@PathVariable Long id, @PathVariable Long attractionId,
-            @RequestBody @Valid MoveAttractionOnBoardRequest request) {
+            @RequestBody @Valid MoveAttractionOnBoardRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         tripService.moveAttractionOnBoard(id, attractionId, request.targetGroup().toGroup(),
                 request.previousAttractionId(), request.nextAttractionId(),
-                request.toItineraryRemoval());
+                reviewedRemoval(request.toItineraryRemoval(), zoneReview));
     }
 
         @PutMapping("/{id:\\d+}/board")
@@ -339,9 +343,14 @@ public class TripController {
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void detachAttraction(@PathVariable Long id, @PathVariable Long attractionId,
-            @RequestBody(required = false) @Valid ItineraryRemovalRequest itineraryRemoval) {
+            @RequestBody(required = false) @Valid ItineraryRemovalRequest itineraryRemoval,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         tripService.detachAttraction(id, attractionId,
-                itineraryRemoval == null ? null : itineraryRemoval.toItineraryRemoval());
+                reviewedRemoval(itineraryRemoval == null ? null : itineraryRemoval.toItineraryRemoval(), zoneReview));
+    }
+
+    private static ItineraryRemoval reviewedRemoval(ItineraryRemoval removal, String zoneReview) {
+        return removal == null ? null : removal.withZoneReview(ItineraryZoneReview.parse(zoneReview));
     }
 
     @GetMapping("/{id:\\d+}/attractions")

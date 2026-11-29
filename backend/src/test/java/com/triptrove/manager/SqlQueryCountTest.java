@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.triptrove.manager.KeysetTestFixtures.CursorRoute;
 import com.triptrove.manager.KeysetTestFixtures.Workflow;
 import com.triptrove.manager.application.dto.*;
+import com.triptrove.manager.application.dto.error.ErrorResponse;
 import com.triptrove.manager.domain.model.BucketListStatusFilter;
 import com.triptrove.manager.domain.model.ItineraryItemKind;
 import com.triptrove.manager.domain.model.SearchInElement;
@@ -1054,6 +1055,114 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[2].entries[0].transport").isNotEmpty())
                 .andExpect(jsonPath("$.days[2].entries[0].outgoingTransfer").isNotEmpty());
         assertReadOnlySelectCount(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {3, 30})
+    void journeyZoneReadsAndPreviewsKeepExactStatementBudgets(int count) throws Exception {
+        seedItineraryWithGroupedAttractions(count);
+        var date = LocalDate.parse("2026-09-03");
+        seedTransportEntries(date, count);
+        long unscheduled = 2L * count + 1;
+        entityManager.createNativeQuery("""
+                UPDATE itinerary_entry SET transport_destination_zone = 'Europe/Rome',
+                    transfer_mode = 'BUS', transfer_destination_zone = 'Europe/Rome'
+                WHERE trip_id = 1 AND date = :date AND path_position = 1;
+                UPDATE itinerary_entry SET zone_id = 'Europe/Rome'
+                WHERE trip_id = 1 AND date = :date AND path_position > 1;
+                UPDATE trip_attraction SET visit_time = '1m' WHERE trip_id = 1 AND attraction_id = :unscheduled;
+                """).setParameter("date", date).setParameter("unscheduled", unscheduled).executeUpdate();
+        long first = typedEntryIdAtPosition(date, 1);
+        long second = typedEntryIdAtPosition(date, 2);
+        long last = typedEntryIdAtPosition(date, count);
+        var itinerary = "/trips/1/itinerary";
+        var route = new TransportRouteDTO(TransportMode.TRAIN, "Station", "Airport", "Europe/Vienna");
+        var transport = new TransportItemFields(route, BigDecimal.TEN, false, "Gate 6");
+        var addition = new AddItineraryItemRequest(date, last, null, null, ItineraryItemKind.TRANSPORT, null, null, transport);
+
+        assertZonePreviewBudget(post(itinerary + "/items")
+                .content(mapper.writeValueAsString(addition)), 1);
+        assertZonePreviewBudget(put(itinerary + "/entries/{entryId}/transport", first)
+                .content(mapper.writeValueAsString(transport)), 1);
+        assertZonePreviewBudget(put(itinerary + "/transfers/{from}/{to}", first, second)
+                .content(mapper.writeValueAsString(new UpdateItineraryTransferRequest(
+                        TransferMode.BUS, BigDecimal.valueOf(5), "Meet at the stop", "Europe/Vienna"))), 1);
+        var correction = mapper.writeValueAsString(new UpdateItineraryTimeZoneRequest("Europe/Zagreb"));
+        var initialApproval = assertZonePreviewBudget(put(itinerary + "/time-zone").content(correction), 1);
+        assertZonePreviewBudget(delete(itinerary + "/transfers/{from}/{to}", first, second), 1);
+        assertZonePreviewBudget(put(itinerary + "/entries/{entryId}/position", first)
+                .content(mapper.writeValueAsString(new MoveItineraryEntryRequest(date, null, null))), 1);
+        assertZonePreviewBudget(post(itinerary + "/attractions")
+                .content(mapper.writeValueAsString(new ScheduleAttractionRequest(
+                        unscheduled, date, "01:15", null, null))), 3);
+        assertZonePreviewBudget(delete(itinerary + "/entries/{entryId}", first), 2);
+
+        resetSqlStatementCounts();
+        mockMvc.perform(get(itinerary).header("x-api-version", "1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[1].entries.length()").value(count))
+                .andExpect(jsonPath("$.days[2].entries.length()").value(count))
+                .andExpect(jsonPath("$.days[2].entries[0].transport.destinationZone").exists())
+                .andExpect(jsonPath("$.days[2].entries[0].outgoingTransfer").exists());
+        assertReadOnlySelectCount(1);
+
+        resetSqlStatementCounts();
+        mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", "2026-09-01").param("toDate", "2026-09-02"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blockers[0]").exists());
+        assertReadOnlySelectCount(1);
+
+        confirmZoneChange(put(itinerary + "/time-zone").content(correction), initialApproval);
+        assertSelectCount(1);
+        assertInsertCount(0);
+        assertUpdateCount(count + 2);
+        assertDeleteCount(0);
+
+        var routeChange = mapper.writeValueAsString(transport);
+        var transportApproval = assertZonePreviewBudget(put(itinerary + "/entries/{entryId}/transport", first)
+                .content(routeChange), 1);
+        confirmZoneChange(put(itinerary + "/entries/{entryId}/transport", first).content(routeChange), transportApproval);
+        assertSelectCount(1);
+        assertInsertCount(0);
+        assertUpdateCount(1);
+        assertDeleteCount(0);
+
+        var transferChange = mapper.writeValueAsString(new UpdateItineraryTransferRequest(
+                TransferMode.TRAIN, BigDecimal.valueOf(5), "Meet at the station", "Europe/Vienna"));
+        var transferApproval = assertZonePreviewBudget(put(itinerary + "/transfers/{from}/{to}", first, second)
+                .content(transferChange), 1);
+        confirmZoneChange(put(itinerary + "/transfers/{from}/{to}", first, second).content(transferChange), transferApproval);
+        assertSelectCount(1);
+        assertInsertCount(0);
+        assertUpdateCount(count);
+        assertDeleteCount(0);
+
+        var newJourney = mapper.writeValueAsString(addition);
+        var additionApproval = assertZonePreviewBudget(post(itinerary + "/items").content(newJourney), 1);
+        confirmZoneChange(post(itinerary + "/items").content(newJourney), additionApproval);
+        assertSelectCount(1);
+        assertInsertCount(1);
+        assertUpdateCount(0);
+        assertDeleteCount(0);
+    }
+
+    private String assertZonePreviewBudget(MockHttpServletRequestBuilder request,
+                                         int selects) throws Exception {
+        resetSqlStatementCounts();
+        var result = mockMvc.perform(request.header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.zonePreview.entries[0]").exists())
+                .andReturn();
+        assertReadOnlySelectCount(selects);
+        return mapper.readValue(result.getResponse().getContentAsByteArray(), ErrorResponse.class).zonePreview().approval();
+    }
+
+    private void confirmZoneChange(MockHttpServletRequestBuilder request, String approval) throws Exception {
+        resetSqlStatementCounts();
+        mockMvc.perform(request.header("x-api-version", "1").header("x-itinerary-zone-review", approval)
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
     }
 
     private long typedEntryIdAtPosition(LocalDate date, int position) {

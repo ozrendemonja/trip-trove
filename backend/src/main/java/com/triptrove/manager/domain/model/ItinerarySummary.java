@@ -32,6 +32,23 @@ public record ItinerarySummary(LocalDate tripStart, LocalDate tripEnd, String ti
                         .thenComparing(LOWEST_POSITION_FIRST));
     }
 
+    public ItineraryZoneTimeline zoneTimeline(String initialZone) {
+        return ItineraryZoneTimeline.of(initialZone, entries().flatMap(
+                entry -> ItineraryZoneTimeline.transitionsOf(entry.timing(), entry.outgoingTransfer())));
+    }
+
+    public boolean overlapsZoneTransferOnAnotherDay(ItineraryTiming candidate) {
+        return entries().anyMatch(entry -> {
+            var transfer = entry.outgoingTransfer();
+            if (transfer == null || transfer.destinationZone() == null || entry.timing().date().equals(candidate.date())) {
+                return false;
+            }
+            var departure = entry.timing().end();
+            return candidate.start().isBefore(departure.plusMinutes(transfer.minutes()))
+                    && departure.isBefore(candidate.end());
+        });
+    }
+
     private Stream<ItinerarySchedulingEntrySummary> entries() {
         return days.stream().flatMap(day -> day.entries().stream());
     }

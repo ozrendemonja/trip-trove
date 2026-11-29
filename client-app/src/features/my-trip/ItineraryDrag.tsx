@@ -239,8 +239,15 @@ export function gapSuggestion(
       ?.entries.at(-1);
   if (!previous?.timing.end.startsWith(`${day.date}T`)) return {};
   const { end, repeatedEnd } = previous.timing;
+  const hasJourneyZones = days.some(({ entries }) =>
+    entries.some(
+      (entry) =>
+        entry.outgoingTransfer?.destinationZone ||
+        (!isAttractionEntry(entry) && entry.transport?.destinationZone)
+    )
+  );
   return {
     startTime: localClock(end),
-    startOffset: repeatedEnd ? clockOffset(end) : undefined
+    startOffset: repeatedEnd || hasJourneyZones ? clockOffset(end) : undefined
   };
 }

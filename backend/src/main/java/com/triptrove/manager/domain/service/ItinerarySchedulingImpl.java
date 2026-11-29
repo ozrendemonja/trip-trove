@@ -14,6 +14,8 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.*;
 
@@ -26,7 +28,7 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
 
     @Override
     @Transactional
-    public void scheduleAttractionOnDay(Long tripId, LocalDate date, AttractionToSchedule attraction) {
+    public void scheduleAttractionOnDay(Long tripId, LocalDate date, AttractionToSchedule attraction, ItineraryZoneReview review) {
         var attractionId = attraction.attractionId();
 
         var itinerary = itineraries.findSummaryByTripId(tripId)
@@ -46,16 +48,35 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
         var visitDurationMinutes = tripAttraction.resolveVisitDurationMinutes(attraction.visitDuration());
         validateStartAndTimeZone(attraction.start(), itineraryTimeZone);
 
-        var zone = ItineraryTiming.requireNamedZone(itineraryTimeZone);
-        var proposedInterval = ItineraryTiming.atLocalStart(date, attraction.start(), zone, visitDurationMinutes,
-                attraction.startOffset());
+        var offset = attraction.startOffset() == null ? review.offsetFor(null) : attraction.startOffset();
+        var proposedInterval = itinerary.zoneTimeline(itineraryTimeZone)
+                .resolve(date, attraction.start(), visitDurationMinutes, offset, tripAttraction.name(),
+                        timing -> timing.fitsTripDates(itinerary.tripStart(), itinerary.tripEnd())
+                                && itinerary.findOverlap(timing).isEmpty()
+                                && !itinerary.overlapsZoneTransferOnAnotherDay(timing));
         validateProposedIntervalFitsItinerary(proposedInterval, itinerary);
 
         var lastPosition = day.lastPosition();
         var position = day.firstPositionAfter(proposedInterval).orElse(lastPosition + 1);
         // The unchanged visits bound every retained transfer. Only the transfer across the insertion can be lost.
         var disconnectedTransfers = day.transfersToRemoveForInsertionAt(position);
-        ItineraryTransferRemovalSummary.requireListed(disconnectedTransfers, attraction.transfersToRemove());
+        var scheduled = new ItineraryEntry(tripId, attractionId, position, proposedInterval);
+        if (review.confirmsPreview() || ItineraryZonePlanner.removesZone(disconnectedTransfers)) {
+            var route = ItineraryZonePlanner.routeOrder(entries.findTimingEditSummariesByTripId(tripId));
+            var nextId = day.entries().stream().filter(entry -> entry.position() == position)
+                    .map(ItinerarySchedulingEntrySummary::entryId).findFirst().orElse(null);
+            var anchor = route.stream().filter(row -> Objects.equals(row.entry().getId(), nextId))
+                    .findFirst().orElse(null);
+            var added = new ItineraryTimingEditSummary(scheduled, tripAttraction.name(), null,
+                    itinerary.tripStart(), itinerary.tripEnd(), itineraryTimeZone, 0, 0);
+            var proposed = ItineraryZonePlanner.insert(route, added, proposedInterval, anchor, false);
+            var timings = ItineraryZonePlanner.plan(route, proposed, Map.of(),
+                    ItineraryZonePlanner.withoutTransfers(route, disconnectedTransfers), itineraryTimeZone,
+                    itineraryTimeZone, review, "schedule:" + tripId + ":" + date + ":" + attraction);
+            timings.forEach(ItineraryEntry::changeInheritedTiming);
+        } else {
+            ItineraryTransferRemovalSummary.requireListed(disconnectedTransfers, attraction.transfersToRemove());
+        }
 
         if (itinerary.timeZone() == null) {
             itineraries.getReferenceById(tripId).initializeTimeZone(itineraryTimeZone);
@@ -70,7 +91,7 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
             }
         }
         makeRoomForInsertion(tripId, day.date(), position, lastPosition);
-        entries.save(new ItineraryEntry(tripId, attractionId, position, proposedInterval));
+        entries.save(scheduled);
     }
 
     private void validateStartAndTimeZone(LocalTime requestedStart, String itineraryTimeZone) {
@@ -98,6 +119,9 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
             }
             throw new BaseApiException("Proposed interval overlaps a saved entry", ITINERARY_ENTRY_OVERLAP);
         });
+        if (itinerary.overlapsZoneTransferOnAnotherDay(proposedInterval)) {
+            throw new BaseApiException("Proposed interval overlaps a transfer on another day", ITINERARY_ENTRY_OVERLAP);
+        }
     }
 
     private void makeRoomForInsertion(Long tripId, LocalDate date, int position, int lastPosition) {

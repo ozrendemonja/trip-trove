@@ -9,6 +9,7 @@ import {
   useState,
   type RefObject
 } from "react";
+import type { RequestZoneReview, ZoneReviewAction } from "./infra/PlanningApi";
 
 interface PlanningWorkspace {
   beginWrite: () => (() => void) | undefined;
@@ -18,6 +19,12 @@ interface PlanningWorkspace {
   hasLocalWork: () => boolean;
   trackDraft: (discard: () => void) => () => void;
   discardDrafts: () => void;
+  reviewZone: RequestZoneReview;
+}
+
+interface ZoneReviewRequest {
+  action: ZoneReviewAction;
+  decide: (decision?: string) => void;
 }
 
 export const TripPlanningWorkspace = createContext<
@@ -28,11 +35,15 @@ export type { PlanningWorkspace };
 export function useTripPlanningWorkspace(hasGuardedWork: RefObject<boolean>): {
   workspace: PlanningWorkspace;
   hasDrafts: boolean;
+  zoneReview?: ZoneReviewRequest;
 } {
   const writing = useRef(false);
   const version = useRef(0);
   const drafts = useRef(new Set<() => void>());
   const [hasDrafts, setHasDrafts] = useState(false);
+  const [zoneReview, setZoneReview] = useState<ZoneReviewRequest>();
+  const pendingReview = useRef<ZoneReviewRequest>(undefined);
+  useEffect(() => () => pendingReview.current?.decide(), []);
   const workspace = useMemo<PlanningWorkspace>(
     () => ({
       beginWrite: () => {
@@ -60,11 +71,25 @@ export function useTripPlanningWorkspace(hasGuardedWork: RefObject<boolean>): {
       },
       discardDrafts: () => {
         for (const discard of drafts.current) discard();
-      }
+      },
+      reviewZone: (action) =>
+        new Promise((resolve) => {
+          const review = {
+            action,
+            decide: (decision?: string) => {
+              if (pendingReview.current !== review) return;
+              pendingReview.current = undefined;
+              setZoneReview(undefined);
+              resolve(decision);
+            }
+          };
+          pendingReview.current = review;
+          setZoneReview(review);
+        })
     }),
     [hasGuardedWork]
   );
-  return { workspace, hasDrafts };
+  return { workspace, hasDrafts, zoneReview };
 }
 
 export function usePlanningDraft(active: boolean, discard: () => void): void {

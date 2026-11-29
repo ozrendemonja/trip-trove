@@ -24,6 +24,7 @@ public record TypedItineraryEntryResponse(
         return new TypedItineraryEntryResponse(entry.entryId(), entry.item().kind(), entry.item().displayName(), entry.fixedStart(),
                 ItineraryTimingResponse.from(entry.timing()), entry.item().note(),
                 entry.outgoingTransfer() == null ? null : ItineraryTransferDTO.from(entry.outgoingTransfer()), entry.warnings(),
-                entry.item().transport() == null ? null : TransportRouteDTO.from(entry.item().transport()));
+                entry.item().transport() == null ? null : TransportRouteDTO.from(entry.item().transport(),
+                        entry.timing().destinationZone()));
     }
 }

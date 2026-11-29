@@ -50,6 +50,9 @@ public final class ItineraryTiming {
     @Column(name = "planned_minutes", nullable = false)
     private final int plannedMinutes;
 
+    @Column(name = "transport_destination_zone")
+    private final String destinationZone;
+
     public ItineraryTiming(LocalDate date, LocalTime startTime, ZoneId zone, int minutes) {
         this(resolveStart(date, startTime, zone, null), minutes);
     }
@@ -73,19 +76,28 @@ public final class ItineraryTiming {
         return start().getOffset().getId().equals(offset);
     }
 
-    @Instantiator({"zone", "date", "startTime", "secondStartOccurrence", "plannedMinutes"})
     public ItineraryTiming(String zone, LocalDate date, LocalTime startTime,
                            Boolean secondStartOccurrence, int plannedMinutes) {
+        this(zone, date, startTime, secondStartOccurrence, plannedMinutes, null);
+    }
+
+    @Instantiator({"zone", "date", "startTime", "secondStartOccurrence", "plannedMinutes", "destinationZone"})
+    public ItineraryTiming(String zone, LocalDate date, LocalTime startTime,
+                           Boolean secondStartOccurrence, int plannedMinutes, String destinationZone) {
         this(resolveStart(date, startTime, zone == null ? null : ZoneId.of(zone), secondStartOccurrence),
-                secondStartOccurrence, plannedMinutes);
+                secondStartOccurrence, plannedMinutes, destinationZone);
     }
 
     private ItineraryTiming(ZonedDateTime start, int plannedMinutes) {
-        var offsets = start.getZone().getRules().getValidOffsets(start.toLocalDateTime());
-        this(start, offsets.size() > 1 ? start.getOffset().equals(offsets.getLast()) : null, plannedMinutes);
+        this(start, plannedMinutes, null);
     }
 
-    private ItineraryTiming(ZonedDateTime start, Boolean secondStartOccurrence, int plannedMinutes) {
+    private ItineraryTiming(ZonedDateTime start, int plannedMinutes, String destinationZone) {
+        var offsets = start.getZone().getRules().getValidOffsets(start.toLocalDateTime());
+        this(start, offsets.size() > 1 ? start.getOffset().equals(offsets.getLast()) : null, plannedMinutes, destinationZone);
+    }
+
+    private ItineraryTiming(ZonedDateTime start, Boolean secondStartOccurrence, int plannedMinutes, String destinationZone) {
         if (plannedMinutes < 0) {
             throw new IllegalArgumentException("Planned minutes must not be negative");
         }
@@ -94,6 +106,7 @@ public final class ItineraryTiming {
         this.startTime = start.toLocalTime();
         this.secondStartOccurrence = secondStartOccurrence;
         this.plannedMinutes = plannedMinutes;
+        this.destinationZone = destinationZone;
     }
 
     private static List<ZoneOffset> validOffsets(LocalDate date, LocalTime time, ZoneId zone) {
@@ -117,15 +130,15 @@ public final class ItineraryTiming {
     }
 
     public ItineraryTiming withLocalStart(LocalTime clock) {
-        return new ItineraryTiming(date, clock, ZoneId.of(zone), plannedMinutes);
+        return new ItineraryTiming(resolveStart(date, clock, ZoneId.of(zone), null), plannedMinutes, destinationZone);
     }
 
     public ItineraryTiming withStartAt(Instant instant) {
         return withStartAt(instant, ZoneId.of(zone));
     }
 
-    public ItineraryTiming withStartAt(Instant instant, ZoneId destinationZone) {
-        return atInstant(instant, destinationZone, plannedMinutes);
+    public ItineraryTiming withStartAt(Instant instant, ZoneId startZone) {
+        return new ItineraryTiming(instant.atZone(startZone), plannedMinutes, destinationZone);
     }
 
     public static ItineraryTiming atInstant(Instant instant, ZoneId zone, int minutes) {
@@ -139,23 +152,35 @@ public final class ItineraryTiming {
         return localStartCandidates(destinationDate, destinationZone);
     }
 
-    private List<ItineraryTiming> localStartCandidates(LocalDate destinationDate, ZoneId destinationZone) {
-        var first = new ItineraryTiming(destinationDate, startTime, destinationZone, plannedMinutes);
+    List<ItineraryTiming> localStartCandidates(LocalDate destinationDate, ZoneId destinationZone) {
+        var first = new ItineraryTiming(resolveStart(destinationDate, startTime, destinationZone, null),
+                plannedMinutes, this.destinationZone);
         return Boolean.FALSE.equals(first.secondStartOccurrence)
-                ? List.of(first, new ItineraryTiming(destinationZone.getId(), destinationDate, startTime, true, plannedMinutes))
+                ? List.of(first, new ItineraryTiming(destinationZone.getId(), destinationDate, startTime, true, plannedMinutes,
+                        this.destinationZone))
                 : List.of(first);
     }
 
     public ItineraryTiming withPlannedMinutes(int minutes) {
-        return new ItineraryTiming(zone, date, startTime, secondStartOccurrence, minutes);
+        return new ItineraryTiming(zonedStart(), secondStartOccurrence, minutes, destinationZone);
+    }
+
+    public ItineraryTiming withDestinationZone(String name) {
+        var destination = name == null ? null : requireNamedZone(name.strip()).getId();
+        return new ItineraryTiming(zonedStart(), secondStartOccurrence, plannedMinutes, destination);
+    }
+
+    public ZoneId endZone() {
+        return ZoneId.of(destinationZone == null ? zone : destinationZone);
     }
 
     public ItineraryTiming withLocalEnd(LocalDate endDate, LocalTime endClock) {
         var start = zonedStart();
-        var offsets = validOffsets(endDate, endClock, start.getZone());
+        var endZone = endZone();
+        var offsets = validOffsets(endDate, endClock, endZone);
         if (offsets.isEmpty()) {
             throw new BaseApiException("Local end clock falls in a zone gap", ITINERARY_CLOCK_GAP,
-                    ItineraryTimingIssue.END_CLOCK, zone);
+                    ItineraryTimingIssue.END_CLOCK, endZone.getId());
         }
         var end = endDate.atTime(endClock).toInstant(offsets.getFirst());
         var elapsed = Duration.between(start.toInstant(), end);
@@ -172,19 +197,22 @@ public final class ItineraryTiming {
     }
 
     public OffsetDateTime end() {
-        return zonedStart().plusMinutes(plannedMinutes).toOffsetDateTime();
+        return zonedStart().plusMinutes(plannedMinutes).withZoneSameInstant(endZone()).toOffsetDateTime();
     }
 
     public boolean fitsTripDates(LocalDate from, LocalDate to) {
         if (date.isBefore(from) || date.isAfter(to)) {
             return false;
         }
-        var end = end();
+        return endpointFitsTripDates(end(), endZone(), from, to);
+    }
+
+    public static boolean endpointFitsTripDates(OffsetDateTime end, ZoneId endZone, LocalDate from, LocalDate to) {
         var endDate = end.toLocalDate();
         if (endDate.isBefore(from)) {
             return false;
         }
-        var afterLastDate = to.plusDays(1).atStartOfDay(ZoneId.of(zone)).toInstant();
+        var afterLastDate = to.plusDays(1).atStartOfDay(endZone).toInstant();
         var endInstant = end.toInstant();
         return endInstant.equals(afterLastDate)
                 || (!endDate.isAfter(to) && endInstant.isBefore(afterLastDate));

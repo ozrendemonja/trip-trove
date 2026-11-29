@@ -8,10 +8,12 @@ import type {
 import {
   EntryEditError,
   saveEntryEdit,
+  saveItineraryInitialZone,
   saveItemAddition,
   type AddItemEdit,
   type EntryEdit
 } from "./infra/ItinerarySchedulingApi";
+import { PlanningSaveError, saveWithZoneReview } from "./infra/PlanningApi";
 import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
 import type { PlanningWorkspace } from "./useTripPlanningWorkspace";
 import {
@@ -24,9 +26,11 @@ import {
 
 type ReloadOutcome = "unconfirmed" | "refresh";
 
+type InitialZoneEdit = { action: "initial-zone"; timeZone: string };
+
 type EditTarget =
   | { entryId: number; edit: EntryEdit }
-  | { entryId?: undefined; edit: AddItemEdit };
+  | { entryId?: undefined; edit: AddItemEdit | InitialZoneEdit };
 
 type PendingEdit = EditTarget & {
   tripId: number;
@@ -50,6 +54,7 @@ type EditKind =
   | TimingField
   | "fixed-start"
   | AddItemEdit["action"]
+  | InitialZoneEdit["action"]
   | Extract<EntryEdit, { action: string }>["action"];
 
 export function editKind(edit: EditTarget["edit"]): EditKind {
@@ -74,6 +79,10 @@ export interface ItineraryTimingEditing {
   ) => Promise<EntryEditError | undefined>;
   addItem: (
     edit: AddItemEdit,
+    onReload: PendingEdit["onReload"]
+  ) => Promise<EntryEditError | undefined>;
+  correctInitialZone: (
+    timeZone: string,
     onReload: PendingEdit["onReload"]
   ) => Promise<EntryEditError | undefined>;
   inspect: () => Promise<void>;
@@ -103,7 +112,8 @@ function itemMatches(
       !savedRoute ||
       savedRoute.mode !== fields.route.mode ||
       savedRoute.origin !== fields.route.origin ||
-      savedRoute.destination !== fields.route.destination
+      savedRoute.destination !== fields.route.destination ||
+      savedRoute.destinationZone !== fields.route.destinationZone
     )
       return false;
     return fields.arrival
@@ -129,6 +139,7 @@ function editIsReflected(
   );
   const entry = day?.entries.find((item) => item.entryId === entryId);
   if ("action" in edit) {
+    if (edit.action === "initial-zone") return edit.timeZone === saved.timeZone;
     if (edit.action === "add-item") {
       const { request, previousEntryIds } = edit;
       const entries =
@@ -226,7 +237,8 @@ function editIsReflected(
         transfer?.toEntryId === edit.toEntryId &&
         transfer.mode === edit.transfer.mode &&
         transfer.minutes === edit.transfer.minutes &&
-        transfer.note === edit.transfer.note
+        transfer.note === edit.transfer.note &&
+        transfer.destinationZone === edit.transfer.destinationZone
       );
     }
     if (!day || !entry || day.date !== edit.position.date) return false;
@@ -360,16 +372,33 @@ export function useItineraryTimingEdit(
     }
     try {
       try {
-        if (proposal.entryId === undefined) {
-          await saveItemAddition(tripId, proposal.edit.request);
-        } else {
-          await saveEntryEdit(tripId, proposal.entryId, proposal.edit);
+        const committed = await saveWithZoneReview((review) => {
+          if (proposal.entryId !== undefined)
+            return saveEntryEdit(
+              tripId,
+              proposal.entryId,
+              proposal.edit,
+              review
+            );
+          if (proposal.edit.action === "initial-zone")
+            return saveItineraryInitialZone(
+              tripId,
+              proposal.edit.timeZone,
+              review
+            );
+          return saveItemAddition(tripId, proposal.edit.request, review);
+        }, workspace.reviewZone);
+        if (!committed) {
+          setState(undefined);
+          return;
         }
       } catch (error) {
-        if (error instanceof EntryEditError && !error.unconfirmed) {
+        if (error instanceof PlanningSaveError && !error.unconfirmed) {
           setState(undefined);
           rememberRejection({ ...target, message: error.message });
-          return error;
+          return error instanceof EntryEditError
+            ? error
+            : new EntryEditError(error.message, false);
         }
         setState({ ...target, recovery: "unconfirmed" });
         return;
@@ -400,6 +429,8 @@ export function useItineraryTimingEdit(
     setClockInput,
     save: (entryId, edit, onReload) => submit({ entryId, edit }, onReload),
     addItem: (edit, onReload) => submit({ edit }, onReload),
+    correctInitialZone: (timeZone, onReload) =>
+      submit({ edit: { action: "initial-zone", timeZone } }, onReload),
     inspect,
     discardRejection,
     discardDrafts: () => {

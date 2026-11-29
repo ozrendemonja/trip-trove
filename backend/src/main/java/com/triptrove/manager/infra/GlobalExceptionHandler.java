@@ -10,6 +10,8 @@ import com.triptrove.manager.domain.model.ItineraryItemFit;
 import com.triptrove.manager.domain.model.ItineraryMoveStartChoices;
 import com.triptrove.manager.domain.model.ItineraryTimingIssue;
 import com.triptrove.manager.domain.model.ItineraryTransferRemovalSummary;
+import com.triptrove.manager.domain.model.ItineraryZonePreview;
+import com.triptrove.manager.domain.model.ItineraryZoneStartChoices;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.beans.TypeMismatchException;
@@ -145,8 +147,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     protected ResponseEntity<ErrorResponse> onBaseApiException(BaseApiException exception) {
         var responseCode = ErrorCodeResponse.from(exception.getErrorCode());
         var userMessage = userMessage(exception);
+        var context = exception.getContext();
         MissingInputs schedulingInputs = null;
         ItineraryMoveStartChoices moveStartChoices = null;
+        var zonePreview = !context.isEmpty() && context.getLast() instanceof ItineraryZonePreview preview ? preview : null;
+        ItineraryZoneStartChoices zoneStartChoices = null;
         List<ItineraryTransferRemovalResponse> transfersToRemove = null;
         if (exception.getErrorCode() == BaseApiException.ErrorCode.ITINERARY_INPUT_REQUIRED
                 && exception.getContext().getLast() instanceof MissingInputs inputs) {
@@ -156,6 +161,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 && exception.getContext().getFirst() instanceof ItineraryMoveStartChoices choices) {
             moveStartChoices = choices;
             log.warn("Moving an itinerary entry requires a start choice: {}", choices);
+        } else if (zonePreview != null) {
+            if (zonePreview.approval() == null) {
+                log.warn("Itinerary zone edit blocked: {}", exception.getCause());
+            } else {
+                log.info("Itinerary zone edit requires review of {} entries", zonePreview.entries().size());
+            }
+        } else if (exception.getErrorCode() == BaseApiException.ErrorCode.RESOURCE_HAS_DEPENDENCIES
+                && exception.getContext().size() > 1
+                && exception.getContext().get(1) instanceof ItineraryZoneStartChoices choices) {
+            zoneStartChoices = choices;
+            log.info("An itinerary zone edit requires a start choice for {}", choices.name());
         } else if (exception.getErrorCode() == BaseApiException.ErrorCode.RESOURCE_HAS_DEPENDENCIES
                 && exception.getContext().size() > 1
                 && exception.getContext().getFirst() == ItineraryDependency.TRANSFERS_TO_REMOVE
@@ -173,7 +189,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         }
         return ResponseEntity.status(httpStatus(responseCode)).contentType(MediaType.APPLICATION_JSON)
                 .body(new ErrorResponse(responseCode, userMessage, schedulingInputs, moveStartChoices, transfersToRemove,
-                        maximumPlannedMinutes));
+                        maximumPlannedMinutes, zonePreview, zoneStartChoices));
     }
 
     @ExceptionHandler(Exception.class)

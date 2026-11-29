@@ -243,7 +243,8 @@ class ItineraryMigrationTest {
                     SELECT (to_jsonb(entry) - ARRAY['transfer_to_entry_id', 'transfer_mode', 'transfer_minutes',
                         'transfer_note', 'transfer_changed_since_check', 'group_changed_since_check',
                         'item_kind', 'item_name', 'item_note', 'item_changed_since_check',
-                        'transport_mode', 'transport_origin', 'transport_destination'])::text
+                        'transport_mode', 'transport_origin', 'transport_destination',
+                        'transport_destination_zone', 'transfer_destination_zone'])::text
                     FROM itinerary_entry entry ORDER BY path_position
                     """, String.class)).containsExactlyElementsOf(entriesBeforeMigration);
             assertThat(jdbc.queryForList("SELECT group_changed_since_check FROM itinerary_entry", Boolean.class))
@@ -252,6 +253,7 @@ class ItineraryMigrationTest {
                     SELECT count(*) FROM itinerary_entry
                     WHERE item_kind IS NOT NULL OR item_name IS NOT NULL OR item_note IS NOT NULL OR item_changed_since_check
                         OR transport_mode IS NOT NULL OR transport_origin IS NOT NULL OR transport_destination IS NOT NULL
+                        OR transport_destination_zone IS NOT NULL OR transfer_destination_zone IS NOT NULL
                     """, Integer.class)).isZero();
             assertThat(jdbc.queryForObject(checkContextQuery, String.class)).isEqualTo(initialCheckContext);
 
@@ -278,6 +280,14 @@ class ItineraryMigrationTest {
             jdbc.update("UPDATE itinerary_entry SET transfer_minutes = 20 WHERE attraction_id = 1");
 
             assertThat(jdbc.queryForObject(checkContextQuery, String.class)).isNotEqualTo(checkContext);
+            var zoneCheckContextQuery = """
+                    SELECT itinerary_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check)
+                    FROM itinerary WHERE trip_id = 1
+                    """;
+            var beforeZoneChoice = jdbc.queryForObject(zoneCheckContextQuery, String.class);
+            assertThat(beforeZoneChoice).isEqualTo(jdbc.queryForObject(checkContextQuery, String.class));
+            jdbc.update("UPDATE itinerary_entry SET transfer_destination_zone = 'Europe/Belgrade' WHERE attraction_id = 1");
+            assertThat(jdbc.queryForObject(zoneCheckContextQuery, String.class)).isNotEqualTo(beforeZoneChoice);
         }
     }
 

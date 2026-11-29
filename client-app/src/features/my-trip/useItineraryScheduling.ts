@@ -6,6 +6,7 @@ import type {
   ScheduleAttractionRequest
 } from "../../clients/manager";
 import { EntrySaveError, saveEntry } from "./infra/ItinerarySchedulingApi";
+import { PlanningSaveError, saveWithZoneReview } from "./infra/PlanningApi";
 import { clockOffset, localClock } from "./itineraryClocks";
 import { isAttractionEntry } from "./itineraryEntries";
 import type { PlanningWorkspace } from "./useTripPlanningWorkspace";
@@ -111,10 +112,18 @@ export function useItineraryScheduling({
     setDraft({ ...entryDraft, activity: "saving", message: undefined });
     try {
       try {
-        await saveEntry(entryDraft.tripId, entryDraft.intent);
+        const committed = await saveWithZoneReview(
+          (review) => saveEntry(entryDraft.tripId, entryDraft.intent, review),
+          workspace.reviewZone
+        );
+        if (!committed) {
+          setDraft({ ...entryDraft, activity: undefined });
+          return;
+        }
       } catch (error) {
         const failure = error instanceof EntrySaveError ? error : undefined;
-        const unconfirmed = failure?.unconfirmed ?? true;
+        const unconfirmed =
+          error instanceof PlanningSaveError ? error.unconfirmed : true;
         const required = failure?.schedulingInputs?.requiredInputs ?? [];
         setDraft({
           ...entryDraft,
@@ -127,7 +136,9 @@ export function useItineraryScheduling({
             : required.includes("VISIT_DURATION") &&
                 entryDraft.intent.visitDuration
               ? "Enter a valid visit duration or range in whole hours and minutes."
-              : failure?.message
+              : error instanceof PlanningSaveError
+                ? error.message
+                : undefined
         });
         return;
       }

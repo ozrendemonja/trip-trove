@@ -155,14 +155,24 @@ public class ItineraryEntry {
     }
 
     public void changeTiming(ItineraryTiming replacement) {
-        if (!timing.date().equals(replacement.date()) || !timing.zone().equals(replacement.zone())) {
-            throw new IllegalArgumentException("A timing edit must keep the entry's date and zone");
+        if (!timing.zone().equals(replacement.zone())) {
+            throw new IllegalArgumentException("An ordinary timing edit must keep the entry's zone");
+        }
+        changeInheritedTiming(replacement);
+    }
+
+    public void changeInheritedTiming(ItineraryTiming replacement) {
+        if (!timing.date().equals(replacement.date())) {
+            throw new IllegalArgumentException("A timing edit must keep the entry's local date");
         }
         if (typedItem != null && replacement.plannedMinutes() < 1) {
             throw new IllegalArgumentException("A typed item must have a positive planned length");
         }
-        if (!timing.start().equals(replacement.start())) {
+        if (!timing.zone().equals(replacement.zone()) || !timing.start().equals(replacement.start())) {
             startChangedSinceCheck = true;
+        }
+        if (!Objects.equals(timing.destinationZone(), replacement.destinationZone())) {
+            itemChangedSinceCheck = true;
         }
         if (timing.plannedMinutes() != replacement.plannedMinutes()) {
             plannedLengthChangedSinceCheck = true;

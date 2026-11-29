@@ -24,6 +24,109 @@ export class PlanningSaveError extends Error {
 
 export class BoardRemovalReviewError extends PlanningSaveError {}
 
+export type ZoneReviewAction =
+  | { kind: "preview"; preview: NonNullable<ErrorResponse["zonePreview"]> }
+  | {
+      kind: "blocked";
+      preview: NonNullable<ErrorResponse["zonePreview"]>;
+      message: string;
+    }
+  | { kind: "choice"; choices: NonNullable<ErrorResponse["zoneStartChoices"]> };
+
+export type RequestZoneReview = (
+  action: ZoneReviewAction
+) => Promise<string | undefined>;
+
+export class ZoneReviewRequired extends PlanningSaveError {
+  constructor(
+    readonly action: ZoneReviewAction,
+    message: string
+  ) {
+    super(message, false);
+  }
+}
+
+export function requireZoneReview(
+  response: Response | undefined,
+  error: ErrorResponse | undefined
+): void {
+  if (!error) return;
+  if (
+    response?.status === 400 &&
+    error.zonePreview?.entries &&
+    error.errorMessage
+  ) {
+    throw new ZoneReviewRequired(
+      {
+        kind: "blocked",
+        preview: error.zonePreview,
+        message: error.errorMessage
+      },
+      error.errorMessage
+    );
+  }
+  if (response?.status !== 409) return;
+  if (error.zonePreview) {
+    if (!error.zonePreview.approval || !error.zonePreview.entries) {
+      throw new PlanningSaveError(
+        "The zone preview is incomplete. Try again.",
+        false
+      );
+    }
+    throw new ZoneReviewRequired(
+      { kind: "preview", preview: error.zonePreview },
+      error.errorMessage ?? "Review the proposed itinerary zones and clocks."
+    );
+  }
+  if (error.zoneStartChoices) {
+    if (
+      !error.zoneStartChoices.options?.length ||
+      error.zoneStartChoices.options.some(
+        ({ offset, zone }) => !offset || !zone
+      )
+    ) {
+      throw new PlanningSaveError(
+        "The start choices are incomplete. Try again.",
+        false
+      );
+    }
+    throw new ZoneReviewRequired(
+      { kind: "choice", choices: error.zoneStartChoices },
+      error.errorMessage ?? "Choose which start to use."
+    );
+  }
+}
+
+export async function saveWithZoneReview(
+  submit: (review?: string) => Promise<void>,
+  requestReview?: RequestZoneReview
+): Promise<boolean> {
+  let approval = "";
+  const offsets = new Map<number, string>();
+  while (true) {
+    const header = [
+      approval,
+      ...Array.from(offsets, ([entryId, offset]) => `${entryId}=${offset}`)
+    ].join(";");
+    try {
+      await submit(header || undefined);
+      return true;
+    } catch (error) {
+      if (!(error instanceof ZoneReviewRequired) || !requestReview) throw error;
+      const decision = await requestReview(error.action);
+      if (decision === undefined) return false;
+      if (error.action.kind === "preview") {
+        approval = decision;
+      } else if (error.action.kind === "choice") {
+        offsets.set(error.action.choices.entryId ?? 0, decision);
+        approval = "";
+      } else {
+        return false;
+      }
+    }
+  }
+}
+
 const requestFor = (
   tripId: number,
   change: TripPlanningChange
@@ -82,7 +185,8 @@ const requestFor = (
 export const savePlanningChange = async (
   tripId: number,
   change: TripPlanningChange,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  zoneReview?: string
 ): Promise<void> => {
   const { response, error } = await client.request<
     unknown,
@@ -92,10 +196,12 @@ export const savePlanningChange = async (
     signal,
     headers: {
       "x-api-version": "1",
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      ...(zoneReview ? { "x-itinerary-zone-review": zoneReview } : {})
     }
   });
   if (!response || !response.ok) {
+    requireZoneReview(response, error);
     if (
       response?.status === 409 &&
       error?.errorCode === "RESOURCE_HAS_DEPENDENCIES" &&

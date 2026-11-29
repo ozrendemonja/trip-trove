@@ -9,7 +9,7 @@ import java.util.List;
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.*;
 
 public record SchedulingSummary(Long tripAttractionId, TripAttractionGroup group, LocalDateTime permanentlyClosedAt,
-                                String visitDuration, Long groupedUnderEntryId) {
+                                String visitDuration, Long groupedUnderEntryId, String name) {
     public void requireEligible(boolean movingScheduledAttraction) {
         if (!TripAttraction.isEligibleForScheduling(group, movingScheduledAttraction ? null : permanentlyClosedAt)) {
             throw new BaseApiException("Attraction is not eligible for scheduling", ITINERARY_ATTRACTION_INELIGIBLE);

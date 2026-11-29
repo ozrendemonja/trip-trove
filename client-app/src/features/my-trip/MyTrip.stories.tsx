@@ -755,6 +755,153 @@ export const ChoosesAMealAndStartTogetherOnAnEmptyDay: Story = {
   }
 };
 
+export const ReviewsAJourneyZoneBeforeSaving: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = itineraryFixture<ItineraryEntry>(
+        "2099-06-10",
+        "2099-06-24"
+      );
+      saved.timeZone = "Europe/Belgrade";
+      const route = {
+        mode: "FLIGHT" as const,
+        origin: "Belgrade",
+        destination: "Lisbon",
+        destinationZone: "Europe/Lisbon"
+      };
+      const timing = {
+        zone: "Europe/Belgrade",
+        start: "2099-06-10T21:00+02:00",
+        end: "2099-06-10T23:00+01:00"
+      };
+      const name = "Belgrade \u2192 Lisbon";
+      const replies: Record<string, () => MirageResponse> = {
+        preview: () =>
+          new MirageResponse(
+            409,
+            {},
+            {
+              errorCode: "RESOURCE_HAS_DEPENDENCIES",
+              errorMessage:
+                "Review and confirm the resulting itinerary time zone and clock changes.",
+              zonePreview: {
+                approval: "confirmed-flight",
+                entries: [
+                  {
+                    name,
+                    after: { ...timing, destinationZone: route.destinationZone }
+                  }
+                ]
+              }
+            }
+          ),
+        "confirmed-flight": () => {
+          saved.days[0].entries = [
+            {
+              entryId: 55,
+              name,
+              kind: "TRANSPORT",
+              fixedStart: false,
+              warnings: [],
+              timing,
+              transport: route
+            }
+          ];
+          return new MirageResponse(204);
+        }
+      };
+      itemWrites.mockClear();
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(
+        `${itineraryUrl}/items`,
+        (_schema, request) => {
+          itemWrites(JSON.parse(request.requestBody));
+          const approval =
+            request.requestHeaders["x-itinerary-zone-review"] ?? "preview";
+          return replies[approval]?.() ?? new MirageResponse(400);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await user.click(
+      await canvas.findByRole("button", { name: /Add item to .*Jun 10/ })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: "Transport..." })
+    );
+    const form = within(
+      await body.findByRole("dialog", { name: "Add transport" })
+    );
+    await user.selectOptions(
+      form.getByRole("combobox", { name: "Mode" }),
+      "FLIGHT"
+    );
+    await user.type(form.getByRole("textbox", { name: "Origin" }), "Belgrade");
+    await user.type(
+      form.getByRole("textbox", { name: "Destination" }),
+      "Lisbon"
+    );
+    await user.type(
+      form.getByLabelText("Destination time zone"),
+      "Europe/Lisbon"
+    );
+    fireEvent.change(form.getByLabelText(/^Departure clock/), {
+      target: { value: "21:00" }
+    });
+    await user.type(
+      form.getByRole("textbox", { name: "Planned length (minutes)" }),
+      "180"
+    );
+    await user.click(form.getByRole("button", { name: "Add item" }));
+    const preview = within(
+      await body.findByRole("dialog", { name: "Map the days" })
+    );
+    await waitFor(() =>
+      expect(preview.getByText(/23:00.*Europe\/Lisbon/)).toBeVisible()
+    );
+    await user.click(preview.getByRole("button", { name: "Cancel" }));
+    await expect(
+      canvas.queryByRole("listitem", { name: "Belgrade \u2192 Lisbon" })
+    ).not.toBeInTheDocument();
+
+    await user.click(await form.findByRole("button", { name: "Add item" }));
+    const reopened = within(
+      await body.findByRole("dialog", { name: "Map the days" })
+    );
+    await user.click(reopened.getByRole("button", { name: "Confirm changes" }));
+    const entry = within(
+      await canvas.findByRole("listitem", { name: "Belgrade \u2192 Lisbon" })
+    );
+    await expect(
+      entry.getByRole("textbox", {
+        name: "Arrival clock for Belgrade \u2192 Lisbon"
+      })
+    ).toHaveValue("23:00");
+    await expect(itemWrites).toHaveBeenLastCalledWith({
+      date: "2099-06-10",
+      startTime: "21:00",
+      kind: "TRANSPORT",
+      transport: {
+        fixedStart: false,
+        plannedMinutes: 180,
+        route: {
+          mode: "FLIGHT",
+          origin: "Belgrade",
+          destination: "Lisbon",
+          destinationZone: "Europe/Lisbon"
+        }
+      }
+    });
+  }
+};
+
 export const RecoversAnOvernightTransportAddedByArrival: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,

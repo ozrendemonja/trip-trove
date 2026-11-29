@@ -45,6 +45,7 @@ import {
 } from "./UnscheduledAttractions";
 import { AttractionFactsDialog } from "./AttractionFactsDialog";
 import { ItineraryEntryDraft } from "./ItineraryEntryDraft";
+import { InitialZoneEditor } from "./ItineraryZoneDialogs";
 import { DayNoteEditor, ItineraryDayNote } from "./ItineraryDayNote";
 import {
   ItineraryItemDialog,
@@ -597,6 +598,14 @@ export const ItineraryContent = ({
   const [actionStatus, setActionStatus] = useState("");
   const [memberChoice, setMemberChoice] = useState<GroupMemberChoice>();
   const [itemChoice, setItemChoice] = useState<ItemChoice>();
+  const [initialZoneTrigger, setInitialZoneTrigger] =
+    useState<HTMLButtonElement>();
+  const closeInitialZone = (): void => {
+    setInitialZoneTrigger(undefined);
+    requestAnimationFrame(() => {
+      if (initialZoneTrigger?.isConnected) initialZoneTrigger.focus();
+    });
+  };
   const closeItem = (): void => {
     const trigger = itemChoice?.trigger;
     setItemChoice(undefined);
@@ -949,6 +958,24 @@ export const ItineraryContent = ({
 
   return (
     <div className={classes.itinerary}>
+      <Button
+        appearance="subtle"
+        size="small"
+        aria-haspopup="dialog"
+        disabledFocusable={interactionBlocked}
+        onClick={({ currentTarget }) => setInitialZoneTrigger(currentTarget)}
+      >
+        {itinerary.saved?.timeZone
+          ? `Initial time zone: ${itinerary.saved.timeZone}`
+          : "Set initial time zone"}
+      </Button>
+      {initialZoneTrigger && (
+        <InitialZoneEditor
+          editing={timingEditing}
+          savedZone={itinerary.saved?.timeZone}
+          onClose={closeInitialZone}
+        />
+      )}
       <DayNoteEditor editing={dayNotes} />
       <JoinAttractionDialog grouping={grouping} />
       {itemChoice && (
@@ -1050,6 +1077,7 @@ export const ItineraryContent = ({
       {rejections.map(({ entryId, edit, message, inspected }) => {
         const kind = editKind(edit);
         if (
+          (kind === "initial-zone" && initialZoneTrigger) ||
           kind === itemChoice?.action ||
           (kind === "move" && moveChoice?.entry.entryId === entryId) ||
           (kind === transferRemoval?.action &&

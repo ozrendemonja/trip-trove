@@ -13,7 +13,7 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalTime;
 
-@Schema(description = "Supply exactly one of plannedMinutes and arrival. Arrival is resolved in the departure zone.")
+@Schema(description = "Supply exactly one of plannedMinutes and arrival. Resolve the arrival in the explicit destination zone, if any.")
 public record TransportItemFields(
         @NotNull @Valid TransportRouteDTO route,
         @Schema(implementation = Integer.class, minimum = "1", maximum = "2147483647") BigDecimal plannedMinutes,
@@ -38,12 +38,21 @@ public record TransportItemFields(
         return (plannedMinutes == null) != (arrival == null);
     }
 
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "only positive bus, train, car, boat or flight journeys can choose a destination time zone")
+    public boolean isDestinationZoneAllowed() {
+        return route == null || route.destinationZone() == null || route.mode() == null
+                || route.mode().permitsDestinationZone();
+    }
+
     public ItineraryTypedItem toItem() {
         return new ItineraryTypedItem(ItineraryItemKind.TRANSPORT, null, note, route.toRoute());
     }
 
     public ItineraryItemLength toLength() {
-        return arrival == null ? new ItineraryItemLength(plannedMinutes.intValueExact(), null)
-                : new ItineraryItemLength(null, arrival.endDate().atTime(LocalTime.parse(arrival.endTime())));
+        return arrival == null ? new ItineraryItemLength(plannedMinutes.intValueExact(), null, route.destinationZone())
+                : new ItineraryItemLength(null, arrival.endDate().atTime(LocalTime.parse(arrival.endTime())),
+                        route.destinationZone());
     }
 }

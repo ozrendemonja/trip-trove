@@ -12,7 +12,8 @@ public record ItineraryTransfer(
         @Column(name = "transfer_to_entry_id") Long toEntryId,
         @Column(name = "transfer_mode") @Enumerated(EnumType.STRING) TransferMode mode,
         @Column(name = "transfer_minutes") Integer minutes,
-        @Column(name = "transfer_note", length = 512) String note) {
+        @Column(name = "transfer_note", length = 512) String note,
+        @Column(name = "transfer_destination_zone") String destinationZone) {
     public ItineraryTransfer {
         if (toEntryId == null || toEntryId <= 0 || mode == null || minutes == null || minutes < 0) {
             throw new IllegalArgumentException("Transfer requires a destination, mode and non-negative whole minutes");
@@ -23,9 +24,17 @@ public record ItineraryTransfer(
         if (note != null && note.isEmpty()) {
             note = null;
         }
+        if (destinationZone != null && (minutes == 0 || !mode.permitsDestinationZone())) {
+            throw new IllegalArgumentException("Only a positive eligible transfer can have a destination zone");
+        }
     }
 
     public static ItineraryTransfer between(ItineraryTransfer transfer, long toEntryId) {
         return transfer != null && Objects.equals(transfer.toEntryId(), toEntryId) ? transfer : null;
+    }
+
+    public boolean sameJourney(ItineraryTransfer other) {
+        return other != null && toEntryId.equals(other.toEntryId) && mode == other.mode
+                && minutes.equals(other.minutes) && Objects.equals(destinationZone, other.destinationZone);
     }
 }

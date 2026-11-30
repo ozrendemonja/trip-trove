@@ -16,14 +16,24 @@ import {
   MenuTrigger,
   MessageBar,
   MessageBarBody,
+  Popover,
+  PopoverSurface,
   Radio,
   RadioGroup,
   Select,
-  Switch,
-  Textarea
+  Text,
+  Textarea,
+  makeStyles,
+  tokens
 } from "@fluentui/react-components";
 import { Add16Regular } from "@fluentui/react-icons";
-import { useId, useRef, useState, type ReactElement } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+  type RefObject
+} from "react";
 import type {
   GetItineraryResponse,
   ItineraryItemFields,
@@ -44,8 +54,10 @@ import {
   elapsedMinutes,
   isLocalClock,
   localClock,
-  readPlannedMinutes
+  readPlannedMinutes,
+  timelineClockLabels
 } from "./itineraryClocks";
+import { formatItineraryDate } from "./itineraryDateLabel";
 import {
   editKind,
   type ItineraryTimingEditing
@@ -54,6 +66,10 @@ import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
 type Day = GetItineraryResponse["days"][number];
 type Kind = TypedItineraryEntryResponse["kind"];
+export type ItineraryItemMenuChoice = (
+  kind: Kind,
+  trigger: HTMLButtonElement | null
+) => void;
 
 export type ItemChoice = { trigger: HTMLButtonElement | null } & (
   | {
@@ -78,6 +94,69 @@ const itemLabels = {
   TRANSPORT: "transport"
 } satisfies Record<Kind, string>;
 
+const useEditorStyles = makeStyles({
+  surface: {
+    display: "flex",
+    flexDirection: "column",
+    boxSizing: "border-box",
+    width: "min(360px, calc(100vw - 24px))",
+    maxHeight: "calc(100dvh - 24px)",
+    gap: tokens.spacingVerticalS
+  },
+  heading: { margin: 0 },
+  form: {
+    display: "grid",
+    gap: tokens.spacingVerticalS,
+    minHeight: 0,
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+    overflowWrap: "anywhere",
+    padding: tokens.spacingHorizontalXXS
+  },
+  pair: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(132px, 100%), 1fr))",
+    alignItems: "start",
+    gap: tokens.spacingHorizontalS,
+    // Fluent inputs keep their native width unless allowed to shrink to the column.
+    "& > *, & .fui-Input, & input": { minWidth: 0 }
+  },
+  timing: {
+    color: tokens.colorNeutralForeground2,
+    fontVariantNumeric: "tabular-nums"
+  },
+  actions: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: tokens.spacingHorizontalXS
+  }
+});
+
+function SavedTiming({
+  item
+}: {
+  item: TypedItineraryEntryResponse;
+}): ReactElement {
+  const classes = useEditorStyles();
+  const { start, end } = timelineClockLabels(
+    item.timing,
+    item.transport?.destinationZone
+  );
+  return (
+    <Caption1 className={classes.timing}>
+      Saved:{" "}
+      <time dateTime={item.timing.start} title={start.title}>
+        {formatItineraryDate(start.date)} · {start.clock} {start.offset}
+      </time>
+      {" – "}
+      <time dateTime={item.timing.end} title={end.title}>
+        {start.date !== end.date && `${formatItineraryDate(end.date)} `}
+        {end.clock} {end.offset}
+      </time>
+    </Caption1>
+  );
+}
+
 function suggestedMeal(clock: string): (typeof mealChoices)[number] {
   const hourAndMinute = clock.slice(0, 5);
   return mealChoices[
@@ -89,14 +168,19 @@ export function ItineraryItemMenu({
   label,
   blocked,
   showText = false,
+  triggerRef,
+  onAddDayNote,
   onChoose
 }: {
   label: string;
   blocked: boolean;
   showText?: boolean;
-  onChoose: (kind: Kind, trigger: HTMLButtonElement | null) => void;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+  onAddDayNote?: () => void;
+  onChoose: ItineraryItemMenuChoice;
 }): ReactElement {
-  const trigger = useRef<HTMLButtonElement>(null);
+  const localTrigger = useRef<HTMLButtonElement>(null);
+  const trigger = triggerRef ?? localTrigger;
   return (
     <Menu>
       <MenuTrigger disableButtonEnhancement>
@@ -132,6 +216,11 @@ export function ItineraryItemMenu({
           >
             Other item...
           </MenuItem>
+          {onAddDayNote && (
+            <MenuItem disabled={blocked} onClick={onAddDayNote}>
+              Day note...
+            </MenuItem>
+          )}
         </MenuList>
       </MenuPopover>
     </Menu>
@@ -156,6 +245,8 @@ export function ItineraryItemDialog({
   onSaved: (message: string) => void;
 }): ReactElement {
   const classes = useClasses();
+  const editor = useEditorStyles();
+  const headingId = useId();
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const addition = choice.action === "add-item" ? choice : undefined;
@@ -179,7 +270,6 @@ export function ItineraryItemDialog({
       ? String(elapsedMinutes(currentItem.timing.start, currentItem.timing.end))
       : (initialMeal?.minutes ?? ""),
     note: currentItem?.note ?? "",
-    fixedStart: currentItem?.fixedStart ?? false,
     startTime: "",
     timeZone: "",
     mode: currentItem?.transport?.mode,
@@ -269,7 +359,7 @@ export function ItineraryItemDialog({
   const save = (): void => {
     if (!valid) return;
     const shared = {
-      fixedStart: values.fixedStart,
+      fixedStart: currentItem?.fixedStart ?? false,
       note: values.note || undefined
     };
     const fields: TransportItemFields | ItineraryItemFields | undefined =
@@ -338,300 +428,344 @@ export function ItineraryItemDialog({
         ? "The item was saved, but the itinerary couldn't be refreshed."
         : (positionError ?? failure?.message ?? rejection?.message);
 
+  const anchor =
+    currentItem && choice.trigger?.isConnected ? choice.trigger : undefined;
+  const layout = anchor
+    ? ({
+        form: editor.form,
+        fields: editor.pair,
+        noteRows: 2,
+        buttonSize: "small",
+        cancelAppearance: "subtle"
+      } as const)
+    : ({
+        form: classes.noteForm,
+        fields: classes.noteForm,
+        noteRows: 3,
+        buttonSize: "medium",
+        cancelAppearance: "secondary"
+      } as const);
+  const destinationZoneField = canChooseDestination && (
+    <ItineraryTimeZoneInput
+      label="Destination time zone"
+      hint={
+        currentItem
+          ? `Defaults to ${currentItem.timing.zone}.`
+          : "Optional. Leave empty to arrive in the departure zone."
+      }
+      value={values.destinationZone}
+      disabled={!!pending}
+      onChange={(destinationZone) =>
+        update({
+          destinationZone,
+          ...(currentItem &&
+          values.arrivalDate === currentItem.timing.end.slice(0, 10) &&
+          values.arrivalTime === localClock(currentItem.timing.end)
+            ? { deriveFromArrival: false }
+            : {})
+        })
+      }
+    />
+  );
+  const form = (
+    <form
+      ref={formRef}
+      id={formId}
+      className={layout.form}
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      {addition && (
+        <Caption1>
+          {addition.dayLabel}
+          {positionClock &&
+            ` · ${isTransport ? "Departs" : "Starts"} at ${positionClock}`}
+        </Caption1>
+      )}
+      {currentItem && <SavedTiming item={currentItem} />}
+      {needsClock && kind === "MEAL" && (
+        <Field label="Meal" required>
+          <Select
+            value={mealChoice}
+            disabled={!!pending}
+            onChange={(_event, { value }) => {
+              setMealChoice(value);
+              const meal = mealChoices.find(({ name }) => name === value);
+              update({
+                name: meal?.name ?? "",
+                minutes: meal?.minutes ?? ""
+              });
+            }}
+          >
+            <option value="">Choose a meal</option>
+            {mealChoices.map(({ name }) => (
+              <option key={name}>{name}</option>
+            ))}
+          </Select>
+        </Field>
+      )}
+      {needsClock && (
+        <Field label={isTransport ? "Departure clock" : "Start clock"} required>
+          <Input
+            type="time"
+            value={values.startTime}
+            disabled={!!pending}
+            onChange={(_event, { value }) => update({ startTime: value })}
+          />
+        </Field>
+      )}
+      {needsZone && (
+        <ItineraryTimeZoneInput
+          value={values.timeZone}
+          disabled={!!pending}
+          onChange={(timeZone) => update({ timeZone })}
+        />
+      )}
+      {isTransport ? (
+        <>
+          <div className={layout.fields}>
+            <Field label="Mode" required>
+              <Select
+                value={values.mode ?? ""}
+                disabled={!!pending}
+                onChange={(_event, { value }) =>
+                  update({
+                    mode: isTransportMode(value) ? value : undefined
+                  })
+                }
+              >
+                <option value="">Choose a mode</option>
+                {Object.entries(transportModes).map(([mode, { label }]) => (
+                  <option key={mode} value={mode}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {anchor && destinationZoneField}
+          </div>
+          <div className={layout.fields}>
+            <Field
+              label="Origin"
+              required
+              validationMessage={
+                origin.length > 255
+                  ? "Enter at most 255 characters."
+                  : undefined
+              }
+            >
+              <Input
+                value={values.origin}
+                disabled={!!pending}
+                onChange={(_event, { value }) => update({ origin: value })}
+              />
+            </Field>
+            <Field
+              label="Destination"
+              required
+              validationMessage={
+                destination.length > 255
+                  ? "Enter at most 255 characters."
+                  : undefined
+              }
+            >
+              <Input
+                value={values.destination}
+                disabled={!!pending}
+                onChange={(_event, { value }) => update({ destination: value })}
+              />
+            </Field>
+          </div>
+          {!anchor && destinationZoneField}
+          <Field label={anchor ? undefined : "Set timing with"}>
+            <RadioGroup
+              aria-label={anchor ? "Set timing with" : undefined}
+              layout="horizontal"
+              value={usingArrival ? "arrival" : "length"}
+              disabled={!!pending}
+              onChange={(_event, { value }) =>
+                update({ deriveFromArrival: value === "arrival" })
+              }
+            >
+              <Radio value="length" label="Planned length" />
+              <Radio value="arrival" label="Arrival date and time" />
+            </RadioGroup>
+          </Field>
+        </>
+      ) : (
+        <Field
+          label="Name"
+          required
+          validationMessage={
+            name.length > 255 ? "Enter at most 255 characters." : undefined
+          }
+        >
+          <Input
+            value={values.name}
+            disabled={!!pending}
+            onChange={(_event, { value }) => update({ name: value })}
+          />
+        </Field>
+      )}
+      {usingArrival ? (
+        <div className={layout.fields}>
+          <Field label="Arrival date" required>
+            <Input
+              type="date"
+              value={values.arrivalDate}
+              disabled={!!pending}
+              onChange={(_event, { value }) => update({ arrivalDate: value })}
+            />
+          </Field>
+          <Field label="Arrival clock" required>
+            <Input
+              type="time"
+              value={values.arrivalTime}
+              disabled={!!pending}
+              onChange={(_event, { value }) => update({ arrivalTime: value })}
+            />
+          </Field>
+        </div>
+      ) : (
+        <Field
+          label="Planned length (minutes)"
+          required
+          validationMessage={
+            values.minutes && minutes === undefined
+              ? "Enter a positive whole number of minutes."
+              : undefined
+          }
+        >
+          <Input
+            inputMode="numeric"
+            value={values.minutes}
+            disabled={!!pending}
+            onChange={(_event, { value }) => update({ minutes: value })}
+          />
+        </Field>
+      )}
+      <Field label="Entry note" validationMessage={noteError}>
+        <Textarea
+          value={values.note}
+          rows={layout.noteRows}
+          placeholder={
+            currentItem && isTransport
+              ? "Service number, booking, or other details"
+              : undefined
+          }
+          resize="vertical"
+          disabled={!!pending}
+          onChange={(_event, { value }) => update({ note: value })}
+        />
+      </Field>
+      {message && (
+        <MessageBar
+          intent={pending?.recovery || transfers ? "warning" : "error"}
+        >
+          <MessageBarBody>
+            {message}
+            {shorter === 0 &&
+              " No positive length fits. Choose another position or change the surrounding entries."}
+          </MessageBarBody>
+        </MessageBar>
+      )}
+      {shorter !== undefined && shorter > 0 && (
+        <div>
+          <Button
+            size="small"
+            onClick={() => update({ minutes: String(shorter) })}
+          >
+            Use {shorter} minutes
+          </Button>
+          <Caption1 block>
+            Or choose another position or change the surrounding entries.
+          </Caption1>
+        </div>
+      )}
+      {transfers && <TransfersToRemoveList transfers={transfers} />}
+    </form>
+  );
+  const cancelButton = (
+    <Button
+      onClick={cancel}
+      disabled={!!pending}
+      size={layout.buttonSize}
+      appearance={layout.cancelAppearance}
+    >
+      Cancel
+    </Button>
+  );
+  const submitButton = pending?.recovery ? (
+    <Button
+      appearance="primary"
+      size={layout.buttonSize}
+      disabled={!!pending.activity}
+      onClick={() => void editing.inspect()}
+    >
+      Inspect saved itinerary
+    </Button>
+  ) : (
+    <Button
+      appearance="primary"
+      size={layout.buttonSize}
+      type="submit"
+      form={formId}
+      disabled={!valid}
+    >
+      {pending
+        ? "Saving item..."
+        : transfers
+          ? "Remove transfers and add"
+          : addition
+            ? "Add item"
+            : "Save"}
+    </Button>
+  );
+  if (anchor) {
+    return (
+      <Popover
+        open
+        trapFocus
+        withArrow
+        positioning={{
+          target: anchor,
+          position: "below",
+          align: "start",
+          fallbackPositions: ["above-start", "after-top", "before-top"],
+          overflowBoundaryPadding: 8,
+          autoSize: "height"
+        }}
+        onOpenChange={(_event, { open }) => !open && cancel()}
+      >
+        <PopoverSurface aria-labelledby={headingId} className={editor.surface}>
+          <Text
+            id={headingId}
+            as="h2"
+            weight="semibold"
+            className={editor.heading}
+          >
+            {title}
+          </Text>
+          {form}
+          <div className={editor.actions}>
+            {submitButton}
+            {cancelButton}
+          </div>
+        </PopoverSurface>
+      </Popover>
+    );
+  }
   return (
     <Dialog open onOpenChange={(_event, { open }) => !open && cancel()}>
       <DialogSurface>
         <DialogBody>
           <DialogTitle>{title}</DialogTitle>
-          <DialogContent>
-            <form
-              ref={formRef}
-              id={formId}
-              className={classes.noteForm}
-              onSubmit={(event) => {
-                event.preventDefault();
-                save();
-              }}
-            >
-              {addition && (
-                <Caption1>
-                  {addition.dayLabel}
-                  {positionClock &&
-                    ` · ${isTransport ? "Departs" : "Starts"} at ${positionClock}`}
-                </Caption1>
-              )}
-              {isTransport && currentItem && (
-                <Caption1>
-                  Departs {currentItem.timing.start.slice(0, 10)} at{" "}
-                  {localClock(currentItem.timing.start)}
-                </Caption1>
-              )}
-              {needsClock && kind === "MEAL" && (
-                <Field label="Meal" required>
-                  <Select
-                    value={mealChoice}
-                    disabled={!!pending}
-                    onChange={(_event, { value }) => {
-                      setMealChoice(value);
-                      const meal = mealChoices.find(
-                        ({ name }) => name === value
-                      );
-                      update({
-                        name: meal?.name ?? "",
-                        minutes: meal?.minutes ?? ""
-                      });
-                    }}
-                  >
-                    <option value="">Choose a meal</option>
-                    {mealChoices.map(({ name }) => (
-                      <option key={name}>{name}</option>
-                    ))}
-                  </Select>
-                </Field>
-              )}
-              {needsClock && (
-                <Field
-                  label={isTransport ? "Departure clock" : "Start clock"}
-                  required
-                >
-                  <Input
-                    type="time"
-                    value={values.startTime}
-                    disabled={!!pending}
-                    onChange={(_event, { value }) =>
-                      update({ startTime: value })
-                    }
-                  />
-                </Field>
-              )}
-              {needsZone && (
-                <ItineraryTimeZoneInput
-                  value={values.timeZone}
-                  disabled={!!pending}
-                  onChange={(timeZone) => update({ timeZone })}
-                />
-              )}
-              {isTransport ? (
-                <>
-                  <Field label="Mode" required>
-                    <Select
-                      value={values.mode ?? ""}
-                      disabled={!!pending}
-                      onChange={(_event, { value }) =>
-                        update({
-                          mode: isTransportMode(value) ? value : undefined
-                        })
-                      }
-                    >
-                      <option value="">Choose a mode</option>
-                      {Object.entries(transportModes).map(
-                        ([mode, { label }]) => (
-                          <option key={mode} value={mode}>
-                            {label}
-                          </option>
-                        )
-                      )}
-                    </Select>
-                  </Field>
-                  <Field
-                    label="Origin"
-                    required
-                    validationMessage={
-                      origin.length > 255
-                        ? "Enter at most 255 characters."
-                        : undefined
-                    }
-                  >
-                    <Input
-                      value={values.origin}
-                      disabled={!!pending}
-                      onChange={(_event, { value }) =>
-                        update({ origin: value })
-                      }
-                    />
-                  </Field>
-                  <Field
-                    label="Destination"
-                    required
-                    validationMessage={
-                      destination.length > 255
-                        ? "Enter at most 255 characters."
-                        : undefined
-                    }
-                  >
-                    <Input
-                      value={values.destination}
-                      disabled={!!pending}
-                      onChange={(_event, { value }) =>
-                        update({ destination: value })
-                      }
-                    />
-                  </Field>
-                  {canChooseDestination && (
-                    <ItineraryTimeZoneInput
-                      label="Destination time zone"
-                      hint="Optional. Leave empty to arrive in the departure zone."
-                      value={values.destinationZone}
-                      disabled={!!pending}
-                      onChange={(destinationZone) =>
-                        update({
-                          destinationZone,
-                          ...(currentItem &&
-                          values.arrivalDate ===
-                            currentItem.timing.end.slice(0, 10) &&
-                          values.arrivalTime ===
-                            localClock(currentItem.timing.end)
-                            ? { deriveFromArrival: false }
-                            : {})
-                        })
-                      }
-                    />
-                  )}
-                  <Field label="Set timing with">
-                    <RadioGroup
-                      layout="horizontal"
-                      value={usingArrival ? "arrival" : "length"}
-                      disabled={!!pending}
-                      onChange={(_event, { value }) =>
-                        update({ deriveFromArrival: value === "arrival" })
-                      }
-                    >
-                      <Radio value="length" label="Planned length" />
-                      <Radio value="arrival" label="Arrival date and time" />
-                    </RadioGroup>
-                  </Field>
-                </>
-              ) : (
-                <Field
-                  label="Name"
-                  required
-                  validationMessage={
-                    name.length > 255
-                      ? "Enter at most 255 characters."
-                      : undefined
-                  }
-                >
-                  <Input
-                    value={values.name}
-                    disabled={!!pending}
-                    onChange={(_event, { value }) => update({ name: value })}
-                  />
-                </Field>
-              )}
-              {usingArrival ? (
-                <>
-                  <Field label="Arrival date" required>
-                    <Input
-                      type="date"
-                      value={values.arrivalDate}
-                      disabled={!!pending}
-                      onChange={(_event, { value }) =>
-                        update({ arrivalDate: value })
-                      }
-                    />
-                  </Field>
-                  <Field label="Arrival clock" required>
-                    <Input
-                      type="time"
-                      value={values.arrivalTime}
-                      disabled={!!pending}
-                      onChange={(_event, { value }) =>
-                        update({ arrivalTime: value })
-                      }
-                    />
-                  </Field>
-                </>
-              ) : (
-                <Field
-                  label="Planned length (minutes)"
-                  required
-                  validationMessage={
-                    values.minutes && minutes === undefined
-                      ? "Enter a positive whole number of minutes."
-                      : undefined
-                  }
-                >
-                  <Input
-                    inputMode="numeric"
-                    value={values.minutes}
-                    disabled={!!pending}
-                    onChange={(_event, { value }) => update({ minutes: value })}
-                  />
-                </Field>
-              )}
-              <Switch
-                label="Lock start"
-                checked={values.fixedStart}
-                disabled={!!pending}
-                onChange={(_event, { checked }) =>
-                  update({ fixedStart: checked })
-                }
-              />
-              <Field label="Entry note" validationMessage={noteError}>
-                <Textarea
-                  value={values.note}
-                  rows={3}
-                  resize="vertical"
-                  disabled={!!pending}
-                  onChange={(_event, { value }) => update({ note: value })}
-                />
-              </Field>
-              {message && (
-                <MessageBar
-                  intent={pending?.recovery || transfers ? "warning" : "error"}
-                >
-                  <MessageBarBody>
-                    {message}
-                    {shorter === 0 &&
-                      " No positive length fits. Choose another position or change the surrounding entries."}
-                  </MessageBarBody>
-                </MessageBar>
-              )}
-              {shorter !== undefined && shorter > 0 && (
-                <div>
-                  <Button
-                    size="small"
-                    onClick={() => update({ minutes: String(shorter) })}
-                  >
-                    Use {shorter} minutes
-                  </Button>
-                  <Caption1 block>
-                    Or choose another position or change the surrounding
-                    entries.
-                  </Caption1>
-                </div>
-              )}
-              {transfers && <TransfersToRemoveList transfers={transfers} />}
-            </form>
-          </DialogContent>
+          <DialogContent>{form}</DialogContent>
           <DialogActions>
-            <Button onClick={cancel} disabled={!!pending}>
-              Cancel
-            </Button>
-            {pending?.recovery ? (
-              <Button
-                appearance="primary"
-                disabled={!!pending.activity}
-                onClick={() => void editing.inspect()}
-              >
-                Inspect saved itinerary
-              </Button>
-            ) : (
-              <Button
-                appearance="primary"
-                type="submit"
-                form={formId}
-                disabled={!valid}
-              >
-                {pending
-                  ? "Saving item..."
-                  : transfers
-                    ? "Remove transfers and add"
-                    : addition
-                      ? "Add item"
-                      : "Save"}
-              </Button>
-            )}
+            {cancelButton}
+            {submitButton}
           </DialogActions>
         </DialogBody>
       </DialogSurface>

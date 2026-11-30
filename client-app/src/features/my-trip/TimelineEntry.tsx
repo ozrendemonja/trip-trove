@@ -1,7 +1,10 @@
 import {
   Caption1,
-  Card,
+  Caption2,
+  Field,
   Input,
+  Popover,
+  PopoverSurface,
   ToggleButton,
   mergeClasses,
   type InputProps
@@ -9,12 +12,19 @@ import {
 import {
   CalendarLtr16Regular,
   Food16Regular,
-  LockClosed16Regular,
-  LockOpen16Regular,
+  LockClosed12Regular,
+  LockOpen12Regular,
+  Note16Regular,
   VehicleBus20Regular
 } from "@fluentui/react-icons";
-import { useEffect, useId, useState, type ReactElement } from "react";
-import { TripAttractionCardFacts } from "./AttractionFactsDialog";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useState,
+  type ReactElement
+} from "react";
+import { readableFactValue } from "./AttractionFactsDialog";
 import {
   useItineraryCard,
   type DraggedItineraryItem,
@@ -26,11 +36,12 @@ import { transportModes } from "./ItineraryTransfer";
 import { entryWarningLabels, ItineraryWarning } from "./ItineraryWarning";
 import { attractionImportance } from "./UnscheduledAttractions";
 import {
-  clockOffset,
   clockEditInput,
+  clockIncludesSeconds,
   elapsedMinutes,
-  localClock,
   parseTimingEdit,
+  startsWithClockDate,
+  timelineClockLabels,
   type TimingField
 } from "./itineraryClocks";
 import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
@@ -46,6 +57,21 @@ const endDateLabel = new Intl.DateTimeFormat("en-GB", {
 });
 const endHint = "For another date, enter YYYY-MM-DD HH:mm.";
 
+const itemKinds = {
+  TRANSPORT: { label: "Transport", Marker: VehicleBus20Regular },
+  MEAL: { label: "Meal", Marker: Food16Regular },
+  OTHER: { label: "Other", Marker: CalendarLtr16Regular }
+};
+
+const startLocks = {
+  fixed: {
+    Icon: LockClosed12Regular,
+    text: "Fixed",
+    title: "This start is locked. Click to unlock."
+  },
+  open: { Icon: LockOpen12Regular, text: "Lock", title: "Lock this start time" }
+};
+
 export const entryTargetId = (entryId: number): string =>
   `itinerary-entry-${entryId}`;
 
@@ -55,7 +81,7 @@ export function TimelineEntry({
   editing,
   blocked,
   groupDropActive,
-  actions,
+  renderActions,
   grouping,
   onGrab,
   onRelease,
@@ -67,7 +93,9 @@ export function TimelineEntry({
   editing: ItineraryTimingEditing;
   blocked: boolean;
   groupDropActive: boolean;
-  actions?: ReactElement;
+  renderActions: (
+    openTiming: (anchor: HTMLButtonElement) => void
+  ) => ReactElement;
   grouping?: ReactElement;
   onGrab: (item: DraggedItineraryItem) => void;
   onRelease: () => void;
@@ -77,53 +105,48 @@ export function TimelineEntry({
   const classes = useClasses();
   const errorId = useId();
   const lockErrorId = useId();
-  const lengthId = useId();
   type ClockInput = { field: TimingField; value: string };
   const [draft, setDraft] = useState<ClockInput & { changed: boolean }>();
-  const [endFocused, setEndFocused] = useState(false);
+  const [focusedClock, setFocusedClock] = useState<{
+    field: "start" | "end";
+    input: HTMLInputElement;
+  }>();
   const [error, setError] = useState<{
     input: HTMLInputElement;
     field: TimingField;
     message: string;
   }>();
   const [lockError, setLockError] = useState<string>();
-  const { interaction, nameButton, dragHandle } = useItineraryCard({
+  const [timingAnchor, setTimingAnchor] = useState<HTMLButtonElement>();
+  const attraction = isAttractionEntry(entry);
+  const isTransport = !attraction && entry.kind === "TRANSPORT";
+  const mode =
+    isTransport && entry.transport
+      ? transportModes[entry.transport.mode]
+      : undefined;
+  const { interaction, nameButton } = useItineraryCard({
     item: { kind: "entry", entry },
+    displayName: mode && `${mode.label} ${entry.name}`,
     blocked,
     onGrab,
     onRelease,
     onOpenFacts,
     onOpenItem
   });
-  const isTransport = !isAttractionEntry(entry) && entry.kind === "TRANSPORT";
-  const mode =
-    isTransport && entry.transport
-      ? transportModes[entry.transport.mode]
-      : undefined;
-  const { Icon, tone, label } = isAttractionEntry(entry)
-    ? attractionImportance(entry)
-    : isTransport
-      ? {
-          Icon: mode?.Icon ?? VehicleBus20Regular,
-          tone: "ring" as const,
-          label: "Transport item"
-        }
-      : {
-          Icon: entry.kind === "MEAL" ? Food16Regular : CalendarLtr16Regular,
-          tone: "ring" as const,
-          label: entry.kind === "MEAL" ? "Meal item" : "Other item"
-        };
-  const { start, end, zone, repeatedStart, repeatedEnd } = entry.timing;
+  const importance = attraction ? attractionImportance(entry) : undefined;
+  const Star = importance?.Star;
+  const kind = attraction ? undefined : itemKinds[entry.kind];
+  const Marker = importance?.Marker ?? mode?.Icon ?? kind?.Marker;
+  const startLock = entry.fixedStart ? startLocks.fixed : startLocks.open;
+  const note = attraction ? entry.tripNote : entry.note;
   const arrivalZone = isTransport
     ? entry.transport?.destinationZone
     : undefined;
   const endLabel = isTransport ? "Arrival" : "End";
-  const minutes = elapsedMinutes(start, end);
+  const { start, end } = timelineClockLabels(entry.timing, arrivalZone);
+  const minutes = elapsedMinutes(entry.timing.start, entry.timing.end);
   const isBriefStop = minutes === 0;
-  const endDate = end.slice(0, 10);
-  const startOffset = clockOffset(start);
-  const endOffset = clockOffset(end);
-  const showOffsets = startOffset !== endOffset;
+  const endDate = end.date;
   const proposedClock = (field: TimingField): string | undefined => {
     const text = editing.getClockInput(entry.entryId, field);
     if (text !== undefined) return text;
@@ -147,6 +170,11 @@ export function TimelineEntry({
       : editing.feedback?.entryId === entry.entryId
         ? editing.feedback.text
         : undefined;
+
+  // Select the editable value, including after a saved clock reloads under focus.
+  useLayoutEffect(() => {
+    if (!blocked) focusedClock?.input.select();
+  }, [focusedClock, blocked]);
 
   useEffect(() => {
     if (!error) return;
@@ -190,10 +218,11 @@ export function TimelineEntry({
     appearance: "underline",
     readOnly: blocked,
     value: draft?.field === field ? draft.value : accepted,
-    onFocus: () => {
-      if (field === "end") setEndFocused(true);
+    onFocus: ({ currentTarget: input }) => {
+      if (field !== "length") setFocusedClock({ field, input });
+      if (blocked) return;
       const proposal = proposedClock(field);
-      if (!blocked && proposal !== undefined) {
+      if (proposal !== undefined) {
         setDraft({ field, value: proposal, changed: false });
       }
     },
@@ -215,7 +244,7 @@ export function TimelineEntry({
       }
     },
     onBlur: ({ currentTarget: input }) => {
-      if (field === "end") setEndFocused(false);
+      if (field !== "length") setFocusedClock(undefined);
       if (draft?.field !== field) return;
       setDraft(undefined);
       if (!draft.changed) return;
@@ -240,6 +269,24 @@ export function TimelineEntry({
     }
   });
 
+  const inputAlert = error && (
+    <Caption1
+      id={errorId}
+      role="alert"
+      className={mergeClasses(classes.entryMessage, classes.entryError)}
+    >
+      {error.message}
+    </Caption1>
+  );
+  const lockAlert = lockError && (
+    <Caption1
+      id={lockErrorId}
+      role="alert"
+      className={mergeClasses(classes.entryMessage, classes.entryError)}
+    >
+      {lockError}
+    </Caption1>
+  );
   return (
     <li
       className={classes.entry}
@@ -248,45 +295,8 @@ export function TimelineEntry({
       id={entryTargetId(entry.entryId)}
       tabIndex={-1}
     >
-      <div className={classes.clocks}>
-        <Input
-          {...inputProps(
-            "start",
-            localClock(start),
-            isTransport ? "Departure clock" : "Start clock"
-          )}
-          className={classes.clockInput}
-          title={`${start} (${zone})`}
-        />
-        {(showOffsets || repeatedStart) && (
-          <Caption1>UTC{startOffset === "Z" ? "+00:00" : startOffset}</Caption1>
-        )}
-        {entry.fixedStart && <Caption1>Fixed start</Caption1>}
-        {!isBriefStop && (
-          <>
-            <Input
-              {...inputProps("end", localClock(end), `${endLabel} clock`)}
-              className={mergeClasses(classes.clockInput, classes.endClock)}
-              title={`${end} (${arrivalZone ?? zone}). ${endHint}`}
-              aria-description={`${endLabel} date: ${endDate}${arrivalZone ? ` in ${arrivalZone}` : ""}. ${endHint}`}
-            />
-            {endDate !== start.slice(0, 10) && (
-              <Caption1>
-                <time dateTime={endDate}>
-                  {endDateLabel.format(new Date(endDate))}
-                </time>
-              </Caption1>
-            )}
-            {(showOffsets || repeatedEnd) && (
-              <Caption1>UTC{endOffset === "Z" ? "+00:00" : endOffset}</Caption1>
-            )}
-          </>
-        )}
-      </div>
-      <Card
-        size="small"
-        appearance="outline"
-        focusMode="off"
+      <div
+        role="group"
         className={mergeClasses(
           classes.entryCard,
           groupDropActive && classes.activeDropTarget
@@ -296,103 +306,181 @@ export function TimelineEntry({
         }
         {...interaction}
       >
-        <div className={classes.entryHeader}>
-          <div className={classes.iconLabel}>
-            {dragHandle}
-            <Icon aria-hidden className={classes[tone]} />
-            {nameButton}
-            <Caption1 className={classes.visuallyHidden}>{label}</Caption1>
-          </div>
-          <div className={classes.entryActions}>
-            <ToggleButton
-              size="small"
-              appearance="subtle"
-              icon={
-                entry.fixedStart ? (
-                  <LockClosed16Regular />
-                ) : (
-                  <LockOpen16Regular />
-                )
-              }
-              checked={entry.fixedStart}
-              aria-label={`Lock start for ${entry.name}`}
-              title={entry.fixedStart ? "Unlock start" : "Lock start"}
-              aria-describedby={lockError ? lockErrorId : undefined}
-              disabledFocusable={blocked}
-              onClick={() => {
-                setLockError(undefined);
-                void editing
-                  .save(entry.entryId, { fixedStart: !entry.fixedStart })
-                  .then((failure) => setLockError(failure?.message));
-              }}
-            />
-            {actions}
-          </div>
-        </div>
-        {mode && (
-          <Caption1>
-            {mode.label}
-            {arrivalZone ? ` · Arrives in ${arrivalZone}` : ""}
-          </Caption1>
-        )}
-        {entry.warnings
-          .filter((warning) => warning !== "MISSING_TRANSFER")
-          .map((warning) => (
-            <ItineraryWarning key={warning}>
-              {entryWarningLabels[warning]}
-            </ItineraryWarning>
-          ))}
-        {isBriefStop && <Caption1>Brief stop</Caption1>}
-        <label htmlFor={lengthId} className={classes.plannedLength}>
-          <Caption1>Planned length</Caption1>
+        <div
+          className={classes.clocks}
+          data-clock-seconds={
+            [start.clock, end.clock, draft?.value ?? ""].some(
+              clockIncludesSeconds
+            ) || undefined
+          }
+        >
           <Input
-            {...inputProps("length", String(minutes), "Planned length")}
-            id={lengthId}
-            className={classes.clockInput}
-            inputMode="numeric"
-            contentAfter={<Caption1>min</Caption1>}
-          />
-        </label>
-        {isAttractionEntry(entry)
-          ? (entry.workingHours || entry.visitDuration || entry.tripNote) && (
-              <div className={classes.unscheduledFacts}>
-                <TripAttractionCardFacts attraction={entry} />
-              </div>
-            )
-          : entry.note && (
-              <div
-                role="note"
-                aria-label="Entry note"
-                className={mergeClasses("sticky-note", classes.note)}
-              >
-                <Caption1 block className={classes.notePreview}>
-                  {entry.note}
-                </Caption1>
-              </div>
+            {...inputProps(
+              "start",
+              start.clock,
+              isTransport ? "Departure clock" : "Start clock"
             )}
-      </Card>
+            className={mergeClasses(
+              classes.clockInput,
+              attraction && classes.attractionClock
+            )}
+            title={start.title}
+          />
+          {start.offset && <Caption2>{start.offset}</Caption2>}
+          {isBriefStop ? (
+            <Caption2>Brief stop</Caption2>
+          ) : (
+            <>
+              <Input
+                {...inputProps("end", end.clock, `${endLabel} clock`)}
+                className={mergeClasses(
+                  classes.clockInput,
+                  classes.endClock,
+                  draft?.field === "end" &&
+                    startsWithClockDate(draft.value) &&
+                    classes.datedClock
+                )}
+                title={`${end.title}. Planned length: ${minutes} min. ${endHint}`}
+                aria-description={`${endLabel} date: ${endDate}${arrivalZone ? ` in ${arrivalZone}` : ""}. Planned length: ${minutes} min. ${endHint}`}
+              />
+              {endDate !== start.date && (
+                <Caption2>
+                  <time dateTime={endDate}>
+                    {endDateLabel.format(new Date(endDate))}
+                  </time>
+                </Caption2>
+              )}
+              {end.offset && <Caption2>{end.offset}</Caption2>}
+            </>
+          )}
+          <ToggleButton
+            size="small"
+            appearance="transparent"
+            icon={<startLock.Icon />}
+            checked={entry.fixedStart}
+            aria-label={`${startLock.text} start for ${entry.name}`}
+            title={startLock.title}
+            aria-describedby={lockError ? lockErrorId : undefined}
+            disabledFocusable={blocked}
+            className={mergeClasses(
+              classes.startLock,
+              attraction && classes.attractionStartLock
+            )}
+            onClick={() => {
+              setLockError(undefined);
+              void editing
+                .save(entry.entryId, { fixedStart: !entry.fixedStart })
+                .then((failure) => setLockError(failure?.message));
+            }}
+          >
+            {startLock.text}
+          </ToggleButton>
+        </div>
+        <span
+          title={`Drag ${entry.name}`}
+          className={mergeClasses(
+            classes.timelineMarker,
+            importance?.tone === "faint" && classes.faint
+          )}
+        >
+          {Marker && <Marker aria-hidden />}
+        </span>
+        <div
+          className={mergeClasses(
+            classes.entryBody,
+            !attraction && classes.typedBody
+          )}
+        >
+          {kind && (
+            <Caption2 block className={classes.entryKind}>
+              {kind.label}
+            </Caption2>
+          )}
+          <div
+            className={classes.iconLabel}
+            title={importance?.label ?? "Edit item details, timing or note"}
+          >
+            {Star && <Star aria-hidden className={classes.star} />}
+            {nameButton}
+            {importance && (
+              <span className={classes.visuallyHidden}>{importance.label}</span>
+            )}
+          </div>
+          {attraction && (
+            <Caption1 block className={classes.timelineMeta}>
+              {[
+                readableFactValue(entry.category),
+                entry.visitDuration,
+                entry.workingHours
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Caption1>
+          )}
+          {arrivalZone && (
+            <Caption1 block className={classes.timelineMeta}>
+              Arrives in {arrivalZone}
+            </Caption1>
+          )}
+          {note && (
+            <div
+              role="note"
+              aria-label={attraction ? "Trip note" : "Entry note"}
+              className={mergeClasses(
+                classes.timelineNote,
+                attraction ? "sticky-note" : classes.compactNote
+              )}
+            >
+              <Note16Regular aria-hidden />
+              <Caption1 className={classes.notePreview}>{note}</Caption1>
+            </div>
+          )}
+          {entry.warnings
+            .filter((warning) => warning !== "MISSING_TRANSFER")
+            .map((warning) => (
+              <ItineraryWarning key={warning}>
+                {entryWarningLabels[warning]}
+              </ItineraryWarning>
+            ))}
+        </div>
+        <div>{renderActions(setTimingAnchor)}</div>
+      </div>
+      {timingAnchor && (
+        <Popover
+          open
+          positioning={{
+            target: timingAnchor,
+            position: "below",
+            align: "end"
+          }}
+          onOpenChange={(event, { open }) => {
+            if (open) return;
+            setTimingAnchor(undefined);
+            if (event.type === "keydown") timingAnchor.focus();
+          }}
+        >
+          <PopoverSurface
+            role="dialog"
+            aria-label={`Timing for ${entry.name}`}
+            className={classes.timingControls}
+          >
+            <Field label="Planned length (minutes)">
+              <Input
+                {...inputProps("length", String(minutes), "Planned length")}
+                inputMode="numeric"
+                contentAfter={<Caption1>min</Caption1>}
+              />
+            </Field>
+            {error?.field === "length" && inputAlert}
+          </PopoverSurface>
+        </Popover>
+      )}
       {grouping}
-      {endFocused && !blocked && (
+      {focusedClock?.field === "end" && !blocked && (
         <Caption1 className={classes.entryMessage}>{endHint}</Caption1>
       )}
-      {error && (
-        <Caption1
-          id={errorId}
-          role="alert"
-          className={mergeClasses(classes.entryMessage, classes.entryError)}
-        >
-          {error.message}
-        </Caption1>
-      )}
-      {lockError && (
-        <Caption1
-          id={lockErrorId}
-          role="alert"
-          className={mergeClasses(classes.entryMessage, classes.entryError)}
-        >
-          {lockError}
-        </Caption1>
-      )}
+      {(!timingAnchor || error?.field !== "length") && inputAlert}
+      {lockAlert}
       {status && (
         <Caption1 role="status" className={classes.entryMessage}>
           {status}

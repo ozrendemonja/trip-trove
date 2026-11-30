@@ -31,16 +31,13 @@ export function useItineraryDayNotes(
 ) {
   const [draft, setDraft] = useState<NoteDraft>();
   const [savedDate, setSavedDate] = useState<string>();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef<() => void>(null);
   const inFlight = useRef(false);
 
   useEffect(() => {
-    if (draft || !trigger.current) return;
-    const button = trigger.current;
-    trigger.current = null;
-    const frame = requestAnimationFrame(() => {
-      if (button.isConnected) button.focus();
-    });
+    if (draft || !restoreFocus.current) return;
+    const frame = requestAnimationFrame(restoreFocus.current);
+    restoreFocus.current = null;
     return () => cancelAnimationFrame(frame);
   }, [draft]);
 
@@ -48,10 +45,10 @@ export function useItineraryDayNotes(
     date: string,
     subject: string,
     note: string | undefined,
-    button: HTMLButtonElement
+    onCloseFocus: () => void
   ): void => {
     if (tripId === undefined || draft || workspace.isWriting()) return;
-    trigger.current = button;
+    restoreFocus.current = onCloseFocus;
     setDraft({ date, subject, text: note ?? "" });
   };
 

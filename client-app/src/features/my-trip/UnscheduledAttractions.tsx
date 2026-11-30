@@ -1,9 +1,16 @@
 import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  Badge,
+  Body1Strong,
   Button,
   Caption1,
   Caption1Strong,
   Card,
   CardHeader,
+  Divider,
   List,
   ListItem,
   Menu,
@@ -12,7 +19,9 @@ import {
   MenuPopover,
   MenuTrigger,
   Subtitle2,
-  Text
+  Text,
+  mergeClasses,
+  type AccordionToggleEventHandler
 } from "@fluentui/react-components";
 import {
   Add16Regular,
@@ -21,7 +30,7 @@ import {
   Star16Filled,
   Star16Regular
 } from "@fluentui/react-icons";
-import { useId, useRef, type ReactElement } from "react";
+import { useId, useRef, useState, type ReactElement } from "react";
 import type { GetItineraryResponse } from "../../clients/manager";
 import {
   attractionNameId,
@@ -70,13 +79,20 @@ export const attractionImportance = ({
 }: Pick<Attraction, "attractionGroup" | "mustVisit" | "category">): {
   label: string;
   Icon: typeof Star16Regular;
+  Marker: typeof Circle16Regular;
+  Star?: typeof Star16Regular;
   tone: (typeof importance)[keyof typeof importance]["tone"];
 } => {
   const column = attractionGroup === "PRIMARY" ? columns[0] : columns[1];
   const mark = mustVisit ? column.marked : column.unmarked;
-  return category === "EATERY"
-    ? { ...mark, label: `Eatery: ${mark.label}`, Icon: Food16Regular }
-    : mark;
+  const eatery = category === "EATERY";
+  return {
+    ...mark,
+    label: eatery ? `Eatery: ${mark.label}` : mark.label,
+    Icon: eatery ? Food16Regular : mark.Icon,
+    Marker: eatery ? Food16Regular : Circle16Regular,
+    Star: mark.tone === "star" ? mark.Icon : undefined
+  };
 };
 
 const AttractionCard = ({
@@ -103,7 +119,7 @@ const AttractionCard = ({
   const addButton = useRef<HTMLButtonElement>(null);
   const eatery = attraction.category === "EATERY";
   const { Icon, tone, label } = attractionImportance(attraction);
-  const { interaction, nameButton, dragHandle } = useItineraryCard({
+  const { interaction, nameButton } = useItineraryCard({
     item: { kind: "pool", attraction },
     blocked: scheduleBlocked,
     onGrab,
@@ -114,7 +130,7 @@ const AttractionCard = ({
     <Card
       role="article"
       size="small"
-      appearance="outline"
+      appearance="filled-alternative"
       focusMode="off"
       aria-labelledby={attractionNameId(attraction.attractionId)}
       aria-describedby={factsId}
@@ -124,10 +140,14 @@ const AttractionCard = ({
       <CardHeader
         className={classes.unscheduledCardHeader}
         header={{
-          className: classes.iconLabel,
+          className: mergeClasses(
+            classes.iconLabel,
+            classes.unscheduledName,
+            attraction.attractionGroup === "SECONDARY" &&
+              classes.unscheduledSecondaryName
+          ),
           children: (
             <>
-              {dragHandle}
               <Icon aria-hidden className={classes[tone]} />
               {nameButton}
             </>
@@ -145,36 +165,39 @@ const AttractionCard = ({
             </>
           )
         }}
-        action={
-          <Menu>
-            <MenuTrigger disableButtonEnhancement>
-              <Button
-                ref={addButton}
-                id={`itinerary-add-${attraction.attractionId}`}
-                appearance="subtle"
-                size="small"
-                icon={<Add16Regular />}
-                aria-label={`Add ${attraction.name}`}
-                disabledFocusable={scheduleBlocked}
-              />
-            </MenuTrigger>
-            <MenuPopover>
-              <MenuList className={classes.dateList}>
-                {days.map((day) => (
-                  <MenuItem
-                    key={day.id}
-                    disabled={scheduleBlocked}
-                    onClick={() =>
-                      onSchedule(attraction, day, addButton.current)
-                    }
-                  >
-                    {formatDate(day.date)}
-                  </MenuItem>
-                ))}
-              </MenuList>
-            </MenuPopover>
-          </Menu>
-        }
+        action={{
+          className: classes.unscheduledAdd,
+          children: (
+            <Menu>
+              <MenuTrigger disableButtonEnhancement>
+                <Button
+                  ref={addButton}
+                  id={`itinerary-add-${attraction.attractionId}`}
+                  appearance="subtle"
+                  size="small"
+                  icon={<Add16Regular />}
+                  aria-label={`Add ${attraction.name}`}
+                  disabledFocusable={scheduleBlocked}
+                />
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList className={classes.dateList}>
+                  {days.map((day) => (
+                    <MenuItem
+                      key={day.id}
+                      disabled={scheduleBlocked}
+                      onClick={() =>
+                        onSchedule(attraction, day, addButton.current)
+                      }
+                    >
+                      {formatDate(day.date)}
+                    </MenuItem>
+                  ))}
+                </MenuList>
+              </MenuPopover>
+            </Menu>
+          )
+        }}
       />
     </Card>
   );
@@ -201,8 +224,41 @@ const groupByPlace = (
   );
 };
 
+const citySection = (
+  group: Attraction["attractionGroup"],
+  place: string
+): string => `${group}:${place}`;
+
+interface PoolSections {
+  openItems: (sections: string[]) => string[];
+  onToggle: AccordionToggleEventHandler<string>;
+  reveal: (attraction: Attraction) => void;
+}
+
+export function usePoolSections(): PoolSections {
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  return {
+    openItems: (sections) => sections.filter((key) => !collapsed.includes(key)),
+    onToggle: (_event, { value, openItems }) =>
+      setCollapsed((current) =>
+        openItems.includes(value)
+          ? current.filter((key) => key !== value)
+          : [...current, value]
+      ),
+    reveal: ({ attractionGroup, place }) =>
+      setCollapsed((current) =>
+        current.filter(
+          (key) =>
+            key !== attractionGroup &&
+            key !== citySection(attractionGroup, place)
+        )
+      )
+  };
+}
+
 export const UnscheduledAttractions = ({
   attractions,
+  sections,
   boardPlaceOrder,
   prepareBlocked,
   onPrepare,
@@ -216,6 +272,7 @@ export const UnscheduledAttractions = ({
   onDropMember
 }: {
   attractions: Attraction[];
+  sections: PoolSections;
   boardPlaceOrder: readonly string[];
   prepareBlocked: boolean;
   onPrepare: () => void;
@@ -229,11 +286,10 @@ export const UnscheduledAttractions = ({
   onDropMember?: () => void;
 }): ReactElement => {
   const classes = useClasses();
-  const titleId = useId();
   return (
     <Card
       role="region"
-      aria-labelledby={titleId}
+      aria-label="Unscheduled attractions"
       className={classes.unscheduledAttractions}
       onDragOver={(event) => {
         if (!onDropMember) return;
@@ -246,9 +302,20 @@ export const UnscheduledAttractions = ({
         onDropMember();
       }}
     >
-      <Subtitle2 as="h2" id={titleId} className={classes.unscheduledHeading}>
-        Unscheduled attractions
-      </Subtitle2>
+      <CardHeader
+        header={
+          <Subtitle2 as="h2" className={classes.unscheduledTitle}>
+            Unscheduled <Badge color="informative">{attractions.length}</Badge>
+          </Subtitle2>
+        }
+        description={
+          attractions.length > 0 ? (
+            <Caption1 className={classes.unscheduledHint}>
+              From your board. Drag one onto a day.
+            </Caption1>
+          ) : undefined
+        }
+      />
       {attractions.length === 0 && (
         <>
           <Text>No attractions are available to schedule.</Text>
@@ -262,63 +329,98 @@ export const UnscheduledAttractions = ({
           </Button>
         </>
       )}
-      {columns.map(({ group, title, marked, unmarked }) => {
-        const places = groupByPlace(
-          attractions.filter(
+      <Accordion
+        multiple
+        collapsible
+        openItems={sections.openItems(columns.map(({ group }) => group))}
+        onToggle={sections.onToggle}
+        className={classes.unscheduledColumns}
+      >
+        {columns.map(({ group, title, marked, unmarked }) => {
+          const inColumn = attractions.filter(
             (attraction) => attraction.attractionGroup === group
-          ),
-          boardPlaceOrder
-        );
-        if (!places.length) return null;
-        return (
-          <section
-            aria-label={title}
-            className={classes.unscheduledGroup}
-            key={group}
-          >
-            <Text
-              as="h3"
-              weight="semibold"
-              className={classes.unscheduledHeading}
+          );
+          const places = groupByPlace(inColumn, boardPlaceOrder);
+          if (!places.length) return null;
+          return (
+            <AccordionItem
+              value={group}
+              role="region"
+              aria-label={title}
+              key={group}
             >
-              {title}
-            </Text>
-            <List className={classes.unscheduledLegend}>
-              {[marked, unmarked].map(({ label, Icon, tone }) => (
-                <ListItem key={label}>
-                  <Caption1 className={classes.iconLabel}>
-                    <Icon aria-hidden className={classes[tone]} /> {label}
-                  </Caption1>
-                </ListItem>
-              ))}
-            </List>
-            {places.map(([place, cards]) => (
-              <div className={classes.unscheduledGroup} key={place}>
-                <Caption1Strong as="h4" className={classes.unscheduledHeading}>
-                  {place}
-                </Caption1Strong>
-                {/* Fluent List expects grid navigation for focusable children. */}
-                <ul className={classes.unscheduledCards}>
-                  {cards.map((attraction) => (
-                    <li key={attraction.attractionId}>
-                      <AttractionCard
-                        attraction={attraction}
-                        days={days}
-                        formatDate={formatDate}
-                        scheduleBlocked={scheduleBlocked}
-                        onSchedule={onSchedule}
-                        onGrab={onGrab}
-                        onRelease={onRelease}
-                        onOpenFacts={onOpenFacts}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </section>
-        );
-      })}
+              <Divider className={classes.unscheduledDivider} />
+              <AccordionHeader
+                as="h3"
+                size="small"
+                button={{ className: classes.unscheduledToggle }}
+              >
+                <span className={classes.unscheduledTitle}>
+                  <Body1Strong>{title}</Body1Strong>{" "}
+                  <Badge color="informative">{inColumn.length}</Badge>
+                </span>
+              </AccordionHeader>
+              <AccordionPanel className={classes.unscheduledPanel}>
+                <div className={classes.unscheduledGroup}>
+                  <List className={classes.unscheduledLegend}>
+                    {[marked, unmarked].map(({ label, Icon, tone }) => (
+                      <ListItem key={label}>
+                        <Caption1 className={classes.iconLabel}>
+                          <Icon aria-hidden className={classes[tone]} /> {label}
+                        </Caption1>
+                      </ListItem>
+                    ))}
+                  </List>
+                  <Accordion
+                    multiple
+                    collapsible
+                    openItems={sections.openItems(
+                      places.map(([place]) => citySection(group, place))
+                    )}
+                    onToggle={sections.onToggle}
+                  >
+                    {places.map(([place, cards]) => (
+                      <AccordionItem
+                        value={citySection(group, place)}
+                        key={place}
+                      >
+                        <AccordionHeader
+                          as="h4"
+                          size="small"
+                          button={{ className: classes.unscheduledToggle }}
+                        >
+                          <Caption1Strong className={classes.unscheduledCity}>
+                            {place}
+                          </Caption1Strong>
+                        </AccordionHeader>
+                        <AccordionPanel className={classes.unscheduledPanel}>
+                          {/* Fluent List expects grid navigation for focusable children. */}
+                          <ul className={classes.unscheduledCards}>
+                            {cards.map((attraction) => (
+                              <li key={attraction.attractionId}>
+                                <AttractionCard
+                                  attraction={attraction}
+                                  days={days}
+                                  formatDate={formatDate}
+                                  scheduleBlocked={scheduleBlocked}
+                                  onSchedule={onSchedule}
+                                  onGrab={onGrab}
+                                  onRelease={onRelease}
+                                  onOpenFacts={onOpenFacts}
+                                />
+                              </li>
+                            ))}
+                          </ul>
+                        </AccordionPanel>
+                      </AccordionItem>
+                    ))}
+                  </Accordion>
+                </div>
+              </AccordionPanel>
+            </AccordionItem>
+          );
+        })}
+      </Accordion>
     </Card>
   );
 };

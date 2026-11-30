@@ -41,18 +41,20 @@ import type {
 } from "../../clients/manager";
 import {
   attractionImportance,
-  UnscheduledAttractions
+  UnscheduledAttractions,
+  usePoolSections
 } from "./UnscheduledAttractions";
 import { AttractionFactsDialog } from "./AttractionFactsDialog";
 import { ItineraryEntryDraft } from "./ItineraryEntryDraft";
 import { InitialZoneEditor } from "./ItineraryZoneDialogs";
-import { DayNoteEditor, ItineraryDayNote } from "./ItineraryDayNote";
+import { DayNoteEditor, ItineraryDayActions } from "./ItineraryDayNote";
 import {
   ItineraryItemDialog,
   ItineraryItemMenu,
+  type ItineraryItemMenuChoice,
   type ItemChoice
 } from "./ItineraryItemDialog";
-import { ItineraryWarning, warningCountLabel } from "./ItineraryWarning";
+import { DayDateWithWarnings } from "./ItineraryWarning";
 import {
   EntryGrouping,
   JoinAttractionDialog,
@@ -76,8 +78,8 @@ import {
   dropSlot,
   gapSuggestion,
   groupedDropTarget,
+  ItineraryDragArea,
   type DraggedItineraryItem,
-  type ItineraryAttraction,
   type OpenAttractionFacts
 } from "./ItineraryDrag";
 import {
@@ -88,12 +90,13 @@ import { useItineraryDayNotes } from "./useItineraryDayNotes";
 import {
   editKind,
   useItineraryTimingEdit,
+  visitDurationKey,
   type ItineraryTimingEditing
 } from "./useItineraryTimingEdit";
 import { entryTargetId, TimelineEntry } from "./TimelineEntry";
 import { elapsedMinutes, freeTimeLabel } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
-import { isAttractionEntry } from "./itineraryEntries";
+import { isAttractionEntry, locateAttraction } from "./itineraryEntries";
 import { fetchTripItinerary } from "./infra/TripApi";
 import {
   usePlanningDraft,
@@ -136,28 +139,6 @@ type TransferRemovalChoice = {
 );
 
 const dayTargetId = (date: string): string => `itinerary-day-${date}`;
-
-function locateAttraction(
-  itinerary: GetItineraryResponse | undefined,
-  attractionId: number
-): { attraction: ItineraryAttraction; date?: string } | undefined {
-  if (!itinerary) return;
-  for (const day of itinerary.days) {
-    for (const entry of day.entries) {
-      if (!isAttractionEntry(entry)) continue;
-      if (entry.attractionId === attractionId)
-        return { attraction: entry, date: day.date };
-      const member = entry.groupedAttractions?.find(
-        (item) => item.attractionId === attractionId
-      );
-      if (member) return { attraction: member, date: day.date };
-    }
-  }
-  const attraction = itinerary.unscheduledAttractions.find(
-    (item) => item.attractionId === attractionId
-  );
-  if (attraction) return { attraction };
-}
 
 interface ItineraryView {
   saved?: GetItineraryResponse;
@@ -596,6 +577,7 @@ export const ItineraryContent = ({
   const [hovered, setHovered] = useState<{ date: string; slot: number }>();
   const [hoveredGroup, setHoveredGroup] = useState<number>();
   const [actionStatus, setActionStatus] = useState("");
+  const poolSections = usePoolSections();
   const [memberChoice, setMemberChoice] = useState<GroupMemberChoice>();
   const [itemChoice, setItemChoice] = useState<ItemChoice>();
   const [initialZoneTrigger, setInitialZoneTrigger] =
@@ -625,6 +607,8 @@ export const ItineraryContent = ({
   const factsAttraction =
     factsTarget &&
     locateAttraction(itinerary.saved, factsTarget.attractionId)?.attraction;
+  const durationEditKey =
+    factsAttraction && visitDurationKey(factsAttraction.attractionId);
   const openFacts: OpenAttractionFacts = (attractionId, trigger) => {
     trigger.focus({ preventScroll: true });
     setFactsTarget({ attractionId, trigger });
@@ -710,6 +694,9 @@ export const ItineraryContent = ({
     } = memberChoice;
     const target = locateAttraction(saved, member.attractionId);
     setMemberChoice(undefined);
+    if (target && !target.date && "place" in target.attraction) {
+      poolSections.reveal(target.attraction);
+    }
     focusItineraryTarget(
       {
         date: target?.date ?? host.timing.start.slice(0, 10),
@@ -1008,6 +995,18 @@ export const ItineraryContent = ({
           key={factsAttraction.attractionId}
           attraction={factsAttraction}
           importance={attractionImportance(factsAttraction).label}
+          editing={timingEditing}
+          blocked={interactionBlocked}
+          onDurationSaved={(duration) => {
+            itinerary.onDurationCorrected(
+              factsAttraction.attractionId,
+              duration
+            );
+            setActionStatus(
+              `Visit duration updated for ${factsAttraction.name}.`
+            );
+            closeFacts();
+          }}
           onClose={closeFacts}
           onEditTripData={() => {
             setFactsTarget(undefined);
@@ -1078,6 +1077,7 @@ export const ItineraryContent = ({
         const kind = editKind(edit);
         if (
           (kind === "initial-zone" && initialZoneTrigger) ||
+          kind === durationEditKey ||
           kind === itemChoice?.action ||
           (kind === "move" && moveChoice?.entry.entryId === entryId) ||
           (kind === transferRemoval?.action &&
@@ -1111,6 +1111,7 @@ export const ItineraryContent = ({
         );
       })}
       {pending?.recovery &&
+        editKind(pending.edit) !== durationEditKey &&
         !transferEdit &&
         !grouping.pending &&
         !memberChoice &&
@@ -1143,9 +1144,14 @@ export const ItineraryContent = ({
         newer={newer && !failed}
         staleMessage="Days and unscheduled attractions may be out of date."
       />
-      <div className={classes.itineraryColumns} aria-busy={loading}>
+      <ItineraryDragArea
+        className={classes.itineraryColumns}
+        aria-busy={loading}
+        dragged={dragged}
+      >
         <UnscheduledAttractions
           attractions={unscheduledAttractions}
+          sections={poolSections}
           boardPlaceOrder={boardPlaceOrder}
           prepareBlocked={
             prepareBlocked ||
@@ -1190,47 +1196,31 @@ export const ItineraryContent = ({
           {renderedDays.map((day) => {
             const date = new Date(day.date);
             const label = formatItineraryDate(day.date);
-            const warnings = day.entries.reduce(
-              (count, entry) =>
-                count +
-                entry.warnings.length +
-                (isAttractionEntry(entry)
-                  ? (entry.groupedAttractions?.reduce(
-                      (sum, member) => sum + member.warnings.length,
-                      0
-                    ) ?? 0)
-                  : 0),
-              0
-            );
             const hidden = !visibleDays.includes(day);
             const activeSlot =
               hovered?.date === day.date ? hovered.slot : undefined;
-            const slotClass = (slot: number, gap = false): string =>
+            const slotClass = (slot: number): string =>
               mergeClasses(
                 classes.dropSlot,
-                gap && classes.freeTime,
+                classes.timelineConnector,
                 slot === activeSlot && classes.activeDropSlot
               );
-            const addItemMenu = (
-              after: Entry | undefined,
-              top = false
-            ): ReactElement => (
+            const addItemAfter =
+              (after?: Entry): ItineraryItemMenuChoice =>
+              (kind, trigger) =>
+                setItemChoice({
+                  action: "add-item",
+                  kind,
+                  trigger,
+                  date: day.date,
+                  dayLabel: label,
+                  afterEntryId: after?.entryId
+                });
+            const addItemMenu = (after: Entry): ReactElement => (
               <ItineraryItemMenu
-                label={
-                  top ? `Add item to ${label}` : `Add item after ${after?.name}`
-                }
-                showText={top}
+                label={`Add item after ${after.name}`}
                 blocked={interactionBlocked}
-                onChoose={(kind, trigger) =>
-                  setItemChoice({
-                    action: "add-item",
-                    kind,
-                    trigger,
-                    date: day.date,
-                    dayLabel: label,
-                    afterEntryId: after?.entryId
-                  })
-                }
+                onChoose={addItemAfter(after)}
               />
             );
             return (
@@ -1242,9 +1232,7 @@ export const ItineraryContent = ({
                 className={mergeClasses(
                   classes.day,
                   hidden && classes.hiddenDragSource,
-                  activeSlot !== undefined &&
-                    day.entries.length === 0 &&
-                    classes.activeDropTarget
+                  activeSlot !== undefined && classes.activeDropTarget
                 )}
                 onDragOver={(event) => dragOver(event, day)}
                 onDragLeave={(event) => {
@@ -1273,29 +1261,38 @@ export const ItineraryContent = ({
                 >
                   <time dateTime={day.date} className={classes.dayLabel}>
                     <Caption1>{weekday.format(date)}</Caption1>
-                    <Text weight="semibold" className={classes.dateNumber}>
-                      {date.getUTCDate()}
-                    </Text>
+                    <DayDateWithWarnings
+                      day={day}
+                      className={mergeClasses(
+                        classes.dateNumber,
+                        activeSlot !== undefined && classes.activeDropDate
+                      )}
+                    />
                     <Caption1>{month.format(date)}</Caption1>
                   </time>
                 </Text>
-                <Divider />
-                <div>{addItemMenu(day.entries.at(-1), true)}</div>
-                {warnings > 0 && (
-                  <ItineraryWarning>
-                    {warningCountLabel(warnings)}
-                  </ItineraryWarning>
-                )}
-                <ItineraryDayNote
+                <Divider className={classes.dayDivider} />
+                <ItineraryDayActions
                   subject={label}
                   value={day.note}
                   blocked={interactionBlocked}
                   saved={dayNotes.savedDate === day.date}
-                  onEdit={(button) =>
-                    dayNotes.open(day.date, label, day.note, button)
+                  onChooseItem={addItemAfter(day.entries.at(-1))}
+                  onEditNote={(restoreFocus) =>
+                    dayNotes.open(day.date, label, day.note, restoreFocus)
                   }
                 />
-                {day.entries.length > 0 && (
+                {day.entries.length === 0 ? (
+                  <Caption1
+                    data-itinerary-slot={0}
+                    className={mergeClasses(
+                      classes.emptyDropSlot,
+                      activeSlot === 0 && classes.activeEmptyDropSlot
+                    )}
+                  >
+                    Drag attractions here
+                  </Caption1>
+                ) : (
                   <ol className={classes.timeline} aria-label="Main path">
                     {day.entries.map((entry, index) => {
                       const previous = day.entries[index - 1];
@@ -1309,8 +1306,15 @@ export const ItineraryContent = ({
                         <Fragment key={entry.entryId}>
                           <li
                             data-itinerary-slot={index}
-                            aria-hidden={!previous || undefined}
-                            className={slotClass(index, gap > 0)}
+                            aria-hidden={
+                              (!previous && activeSlot !== index) || undefined
+                            }
+                            aria-label={
+                              activeSlot === index
+                                ? `Drop before ${entry.name}`
+                                : undefined
+                            }
+                            className={slotClass(index)}
                           >
                             {previous && (
                               <TransferLine
@@ -1328,10 +1332,10 @@ export const ItineraryContent = ({
                             )}
                             {previous && (
                               <div className={classes.gapItemActions}>
+                                {addItemMenu(previous)}
                                 {gap > 0 && (
                                   <Caption1>{freeTimeLabel(gap)}</Caption1>
                                 )}
-                                {addItemMenu(previous)}
                               </div>
                             )}
                           </li>
@@ -1366,29 +1370,37 @@ export const ItineraryContent = ({
                                 />
                               ) : undefined
                             }
-                            actions={
+                            renderActions={(openTiming) => (
                               <ItineraryEntryActions
                                 entry={entry}
                                 day={day}
                                 index={index}
                                 days={days}
                                 blocked={interactionBlocked}
+                                onEditTiming={openTiming}
                                 formatDate={formatItineraryDate}
                                 onMove={(position) => move(entry, position)}
                                 onRemove={(removal) =>
                                   remove(entry, day, removal)
                                 }
                               />
-                            }
+                            )}
                           />
                         </Fragment>
                       );
                     })}
                     <li
                       data-itinerary-slot={day.entries.length}
+                      aria-label={
+                        activeSlot === day.entries.length
+                          ? "Drop at the end of the day"
+                          : undefined
+                      }
                       className={slotClass(day.entries.length)}
                     >
-                      {addItemMenu(day.entries.at(-1))}
+                      <div className={classes.gapItemActions}>
+                        {addItemMenu(day.entries[day.entries.length - 1])}
+                      </div>
                     </li>
                   </ol>
                 )}
@@ -1397,7 +1409,7 @@ export const ItineraryContent = ({
             );
           })}
         </section>
-      </div>
+      </ItineraryDragArea>
     </div>
   );
 };

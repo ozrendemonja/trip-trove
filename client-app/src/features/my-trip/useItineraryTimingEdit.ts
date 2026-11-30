@@ -13,8 +13,17 @@ import {
   type AddItemEdit,
   type EntryEdit
 } from "./infra/ItinerarySchedulingApi";
-import { PlanningSaveError, saveWithZoneReview } from "./infra/PlanningApi";
-import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
+import {
+  PLANNING_REQUEST_TIMEOUT_MS,
+  PlanningSaveError,
+  savePlanningChange,
+  saveWithZoneReview
+} from "./infra/PlanningApi";
+import {
+  isAttractionEntry,
+  locateAttraction,
+  type ItineraryEntry
+} from "./itineraryEntries";
 import type { PlanningWorkspace } from "./useTripPlanningWorkspace";
 import {
   clockEditInput,
@@ -27,10 +36,21 @@ import {
 type ReloadOutcome = "unconfirmed" | "refresh";
 
 type InitialZoneEdit = { action: "initial-zone"; timeZone: string };
+type VisitDurationEdit = {
+  action: "visit-duration";
+  attractionId: number;
+  duration: string;
+};
+export const visitDurationKey = (
+  attractionId: number
+): `visit-duration:${number}` => `visit-duration:${attractionId}`;
 
 type EditTarget =
   | { entryId: number; edit: EntryEdit }
-  | { entryId?: undefined; edit: AddItemEdit | InitialZoneEdit };
+  | {
+      entryId?: undefined;
+      edit: AddItemEdit | InitialZoneEdit | VisitDurationEdit;
+    };
 
 type PendingEdit = EditTarget & {
   tripId: number;
@@ -53,12 +73,17 @@ interface RejectedEdit {
 type EditKind =
   | TimingField
   | "fixed-start"
-  | AddItemEdit["action"]
-  | InitialZoneEdit["action"]
-  | Extract<EntryEdit, { action: string }>["action"];
+  | ReturnType<typeof visitDurationKey>
+  | Exclude<
+      Extract<EditTarget["edit"], { action: string }>["action"],
+      "visit-duration"
+    >;
 
 export function editKind(edit: EditTarget["edit"]): EditKind {
-  if ("action" in edit) return edit.action;
+  if ("action" in edit)
+    return edit.action === "visit-duration"
+      ? visitDurationKey(edit.attractionId)
+      : edit.action;
   return clockEditInput(edit)?.field ?? "fixed-start";
 }
 
@@ -83,6 +108,11 @@ export interface ItineraryTimingEditing {
   ) => Promise<EntryEditError | undefined>;
   correctInitialZone: (
     timeZone: string,
+    onReload: PendingEdit["onReload"]
+  ) => Promise<EntryEditError | undefined>;
+  saveVisitDuration: (
+    attractionId: number,
+    duration: string,
     onReload: PendingEdit["onReload"]
   ) => Promise<EntryEditError | undefined>;
   inspect: () => Promise<void>;
@@ -140,6 +170,12 @@ function editIsReflected(
   const entry = day?.entries.find((item) => item.entryId === entryId);
   if ("action" in edit) {
     if (edit.action === "initial-zone") return edit.timeZone === saved.timeZone;
+    if (edit.action === "visit-duration") {
+      const target = locateAttraction(saved, edit.attractionId);
+      return (
+        !!target && (target.attraction.visitDuration ?? "") === edit.duration
+      );
+    }
     if (edit.action === "add-item") {
       const { request, previousEntryIds } = edit;
       const entries =
@@ -274,7 +310,9 @@ export function useItineraryTimingEdit(
 ): ItineraryTimingEditing {
   const [state, setState] = useState<PendingEdit>();
   const [rejections, setRejections] = useState<RejectedEdit[]>([]);
-  const [clockInputs, setClockInputs] = useState(new Map<string, string>());
+  // The row renders the live text. The rest of the trip only needs to know if a draft exists.
+  const clockInputs = useRef(new Map<string, string>());
+  const [hasClockInputs, setHasClockInputs] = useState(false);
   const [feedback, setFeedback] = useState<{
     tripId: number;
     entryId: number;
@@ -301,13 +339,10 @@ export function useItineraryTimingEdit(
     field,
     value
   ) => {
-    setClockInputs((previous) => {
-      const next = new Map(previous);
-      const key = editKey(entryId, field);
-      if (value === undefined) next.delete(key);
-      else next.set(key, value);
-      return next;
-    });
+    const key = editKey(entryId, field);
+    if (value === undefined) clockInputs.current.delete(key);
+    else clockInputs.current.set(key, value);
+    setHasClockInputs(clockInputs.current.size > 0);
   };
 
   const reload = async (
@@ -386,6 +421,15 @@ export function useItineraryTimingEdit(
               proposal.edit.timeZone,
               review
             );
+          if (proposal.edit.action === "visit-duration") {
+            const { attractionId, duration } = proposal.edit;
+            return savePlanningChange(
+              tripId,
+              { type: "visit-time", attractionId, visitTime: duration || null },
+              AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS),
+              review
+            );
+          }
           return saveItemAddition(tripId, proposal.edit.request, review);
         }, workspace.reviewZone);
         if (!committed) {
@@ -424,18 +468,25 @@ export function useItineraryTimingEdit(
     pending,
     rejections,
     feedback: feedback?.tripId === tripId ? feedback : undefined,
-    hasClockInputs: clockInputs.size > 0,
-    getClockInput: (entryId, field) => clockInputs.get(editKey(entryId, field)),
+    hasClockInputs,
+    getClockInput: (entryId, field) =>
+      clockInputs.current.get(editKey(entryId, field)),
     setClockInput,
     save: (entryId, edit, onReload) => submit({ entryId, edit }, onReload),
     addItem: (edit, onReload) => submit({ edit }, onReload),
     correctInitialZone: (timeZone, onReload) =>
       submit({ edit: { action: "initial-zone", timeZone } }, onReload),
+    saveVisitDuration: (attractionId, duration, onReload) =>
+      submit(
+        { edit: { action: "visit-duration", attractionId, duration } },
+        onReload
+      ),
     inspect,
     discardRejection,
     discardDrafts: () => {
       setRejections([]);
-      setClockInputs(new Map());
+      clockInputs.current.clear();
+      setHasClockInputs(false);
     }
   };
 }

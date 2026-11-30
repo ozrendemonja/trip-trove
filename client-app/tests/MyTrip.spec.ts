@@ -388,7 +388,7 @@ for (const scenario of [
 test("Unscheduled attractions fit beside the days and every card and add menu is tabbable", async ({
   page
 }) => {
-  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.setViewportSize({ width: 1120, height: 800 });
   await page.goto(
     "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--shows-unscheduled-attractions-in-board-order"
   );
@@ -433,15 +433,43 @@ test("Unscheduled attractions fit beside the days and every card and add menu is
   );
 
   await page.getByRole("button", { name: "Review", exact: true }).focus();
-  for (const name of ["Zurich Zoo", "Arcade", "Temple", "Viewpoint", "Bistro"]) {
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Set initial time zone" })).toBeFocused();
+  for (const { title, cities } of [
+    {
+      title: "Top Attractions",
+      cities: [
+        { place: "Zurich", names: ["Zurich Zoo", "Arcade"] },
+        { place: "Athens", names: ["Temple"] }
+      ]
+    },
+    {
+      title: "Secondary Spots",
+      cities: [
+        { place: "Zurich", names: ["Viewpoint"] },
+        { place: "Athens", names: ["Bistro"] }
+      ]
+    }
+  ]) {
+    const group = unscheduled.getByRole("region", { name: title });
     await page.keyboard.press("Tab");
-    await expect(
-      unscheduled.getByRole("article", { name, exact: true })
-    ).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(
-      unscheduled.getByRole("button", { name: `Add ${name}`, exact: true })
-    ).toBeFocused();
+    await expect(group.getByRole("button", { name: title })).toBeFocused();
+    for (const { place, names } of cities) {
+      await page.keyboard.press("Tab");
+      await expect(
+        group.getByRole("button", { name: place, exact: true })
+      ).toBeFocused();
+      for (const name of names) {
+        await page.keyboard.press("Tab");
+        await expect(
+          group.getByRole("button", { name, exact: true })
+        ).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(
+          group.getByRole("button", { name: `Add ${name}`, exact: true })
+        ).toBeFocused();
+      }
+    }
   }
   expect(
     await unscheduled.evaluate(

@@ -1,7 +1,6 @@
 import {
   Button,
   Caption1,
-  Caption1Strong,
   Dialog,
   DialogActions,
   DialogBody,
@@ -16,14 +15,18 @@ import {
   useId
 } from "@fluentui/react-components";
 import {
-  Add16Regular,
   ArrowClockwise16Regular,
-  Edit16Regular
+  Edit16Regular,
+  Note16Regular
 } from "@fluentui/react-icons";
 import { useRef, type ReactElement } from "react";
 import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
 import "../AI-table/styles/AttractionItem.css";
 import { useClasses } from "./Itinerary.styles";
+import {
+  ItineraryItemMenu,
+  type ItineraryItemMenuChoice
+} from "./ItineraryItemDialog";
 import { MarkedPlanningChange } from "./MarkedPlanningChange";
 import {
   dayNoteField,
@@ -31,46 +34,64 @@ import {
   type useItineraryDayNotes
 } from "./useItineraryDayNotes";
 
-export function ItineraryDayNote({
+export function ItineraryDayActions({
   subject,
   value,
   blocked,
   saved,
-  onEdit
+  onEditNote,
+  onChooseItem
 }: {
   subject: string;
   value?: string;
   blocked: boolean;
   saved: boolean;
-  onEdit: (trigger: HTMLButtonElement) => void;
+  onEditNote: (restoreFocus: () => void) => void;
+  onChooseItem: ItineraryItemMenuChoice;
 }): ReactElement {
   const classes = useClasses();
   const { label } = dayNoteField;
+  const addItem = useRef<HTMLButtonElement>(null);
+  const editNote = useRef<HTMLButtonElement>(null);
+  const openNote = (): void =>
+    onEditNote(() => (editNote.current ?? addItem.current)?.focus());
   return (
     <div className={classes.noteControl}>
+      <ItineraryItemMenu
+        triggerRef={addItem}
+        label={`Add item to ${subject}`}
+        blocked={blocked}
+        showText
+        onChoose={onChooseItem}
+        onAddDayNote={value ? undefined : openNote}
+      />
       {value && (
         <div
           role="note"
           aria-label={label}
-          className={mergeClasses("sticky-note", classes.note)}
+          className={mergeClasses(
+            "sticky-note",
+            classes.timelineNote,
+            classes.note
+          )}
         >
-          <Caption1Strong block>{label}</Caption1Strong>
-          <Caption1 block className={classes.notePreview}>
-            {value}
-          </Caption1>
+          <Note16Regular aria-hidden />
+          <Caption1 className={classes.notePreview}>{value}</Caption1>
+          <Button
+            ref={editNote}
+            appearance="subtle"
+            size="small"
+            icon={<Edit16Regular />}
+            aria-label="Edit day note"
+            title="Edit day note"
+            aria-description={subject}
+            aria-haspopup="dialog"
+            disabledFocusable={blocked}
+            className={classes.noteEdit}
+            onClick={openNote}
+          />
         </div>
       )}
-      <Button
-        appearance="subtle"
-        size="small"
-        icon={value ? <Edit16Regular /> : <Add16Regular />}
-        disabledFocusable={blocked}
-        aria-haspopup="dialog"
-        aria-description={subject}
-        onClick={({ currentTarget }) => onEdit(currentTarget)}
-      >
-        {value ? "Edit day note" : "Add day note"}
-      </Button>
       {saved && (
         <MarkedPlanningChange
           feedback={{

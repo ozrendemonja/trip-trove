@@ -109,6 +109,7 @@ const schedulingPosts = fn();
 const checkPosts = fn();
 const itineraryNoteWrites = fn();
 const timingPuts = fn();
+const visitDurationPuts = fn();
 const compositionWrites = fn();
 const itemWrites = fn();
 const itineraryUrl = "http://localhost:8080/trips/1/itinerary";
@@ -212,6 +213,73 @@ const setupUser = (): User =>
 // dialog content is queried through the document.
 const overlay = (canvasElement: HTMLElement): ReturnType<typeof within> =>
   within(canvasElement.ownerDocument.body);
+
+type CheckState =
+  | "Not yet checked"
+  | "Manually checked"
+  | "Changed since last check"
+  | "Check state unavailable";
+
+// The header shows the check state as a sign whose accessible name starts
+// with the state, followed by the last check and what is open.
+const findCheckSign = (
+  canvasElement: HTMLElement,
+  state?: CheckState
+): Promise<HTMLElement> =>
+  within(canvasElement).findByRole("button", {
+    name: new RegExp(
+      `^(${state ?? "Not yet checked|Manually checked|Changed since last check|Check state unavailable"})`
+    )
+  });
+
+// "Check itinerary" is in the check details dialog that the sign opens.
+async function openCheckDetails(
+  canvasElement: HTMLElement,
+  user: User
+): Promise<ReturnType<typeof within>> {
+  await user.click(await findCheckSign(canvasElement));
+  const details = await overlay(canvasElement).findByRole("dialog", {
+    name: "Itinerary check details"
+  });
+  await waitFor(() => expect(details).toBeVisible());
+  return within(details);
+}
+
+// The rest of the page stays hidden from assistive technology until the
+// modal has finished closing.
+async function closeCheckDetails(
+  canvasElement: HTMLElement,
+  user: User,
+  details: ReturnType<typeof within>
+): Promise<void> {
+  await user.click(details.getByRole("button", { name: "Close" }));
+  await waitFor(() =>
+    expect(
+      overlay(canvasElement).queryByRole("dialog", {
+        name: "Itinerary check details"
+      })
+    ).not.toBeInTheDocument()
+  );
+}
+
+async function openEntryTiming(
+  canvasElement: HTMLElement,
+  user: User,
+  name: string
+): Promise<ReturnType<typeof within>> {
+  const body = overlay(canvasElement);
+  await user.click(
+    within(canvasElement).getByRole("button", { name: `Actions for ${name}` })
+  );
+  await user.click(
+    await body.findByRole("menuitem", { name: "Edit timing..." })
+  );
+  const timing = await body.findByRole("dialog", {
+    name: `Timing for ${name}`
+  });
+  await waitFor(() => expect(timing).toBeVisible());
+  return within(timing);
+}
 
 const openSearchForAttraction = async (
   canvasElement: HTMLElement,
@@ -500,12 +568,13 @@ export const CancelsAnInlineAttractionDraft: Story = {
     await user.type(await draft.findByLabelText("Visit duration"), "1h");
     await expect(draft.getByLabelText("Start clock")).toBeVisible();
     await expect(draft.getByLabelText("Itinerary time zone")).toHaveValue("");
+    const blocked = await openCheckDetails(canvasElement, user);
     await expect(
-      canvas.getByRole("button", { name: "Check itinerary" })
+      blocked.getByRole("button", { name: "Check itinerary" })
     ).toHaveAccessibleDescription(
       "Finish or cancel adding the attraction first."
     );
-    await user.click(canvas.getByRole("button", { name: "Check details" }));
+    await user.click(blocked.getByRole("button", { name: "Check details" }));
     const details = within(
       await overlay(canvasElement).findByRole("group", {
         name: "Check details"
@@ -517,14 +586,16 @@ export const CancelsAnInlineAttractionDraft: Story = {
       ).toBeVisible()
     );
     await user.keyboard("{Escape}");
+    await closeCheckDetails(canvasElement, user, blocked);
     await user.click(draft.getByRole("button", { name: "Cancel" }));
     await expect(days.queryByRole("form")).not.toBeInTheDocument();
     await expect(
       canvas.getByText("Visit duration: Ask at the desk")
     ).toBeVisible();
     await expect(schedulingPosts).not.toHaveBeenCalled();
+    const ready = await openCheckDetails(canvasElement, user);
     await expect(
-      canvas.getByRole("button", { name: "Check itinerary" })
+      ready.getByRole("button", { name: "Check itinerary" })
     ).not.toHaveAttribute("aria-disabled", "true");
   }
 };
@@ -579,6 +650,80 @@ function compositionTimeline(): ItineraryFixture {
   });
   return saved;
 }
+
+export const ShortAndBusyDaysFillFromTheTop: Story = {
+  decorators: [
+    (Story) => (
+      <div style={{ width: "1200px" }}>
+        <Story />
+      </div>
+    )
+  ],
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = compositionTimeline();
+      saved.days[1].entries.push({
+        entryId: 44,
+        attractionId: 7,
+        name: "Colosseum",
+        attractionGroup: "PRIMARY",
+        category: "HISTORIC_SITE",
+        fixedStart: false,
+        mustVisit: true,
+        warnings: [],
+        timing: {
+          start: "2099-06-11T09:00:15+02:00",
+          end: "2099-06-11T10:00:15+02:00",
+          zone: "Europe/Rome"
+        }
+      });
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const busyDay = await canvas.findByRole("article", {
+      name: /Jun 10, 2099/
+    });
+    const pool = canvas.getByRole("region", {
+      name: "Unscheduled attractions"
+    });
+    await expect(pool.getBoundingClientRect().bottom).toBeCloseTo(
+      busyDay.getBoundingClientRect().bottom,
+      0
+    );
+    const museum = await canvas.findByRole("listitem", { name: "Museum" });
+    const garden = canvas.getByRole("listitem", { name: "Garden" });
+    const firstEntryOffset =
+      museum.getBoundingClientRect().top - busyDay.getBoundingClientRect().top;
+    await expect(garden.getBoundingClientRect().top).toBeGreaterThan(
+      museum.getBoundingClientRect().bottom
+    );
+
+    await user.click(canvas.getByRole("button", { name: /^Days? .* of 15$/ }));
+    await user.click(
+      await overlay(canvasElement).findByRole("menuitem", {
+        name: /Jun 11, 2099/
+      })
+    );
+    const shortDay = await canvas.findByRole("article", {
+      name: /Jun 11, 2099/
+    });
+    const colosseum = await within(shortDay).findByRole("listitem", {
+      name: "Colosseum"
+    });
+    await expect(
+      colosseum.getBoundingClientRect().top -
+        shortDay.getBoundingClientRect().top
+    ).toBeCloseTo(firstEntryOffset, 0);
+    for (const clock of within(colosseum).getAllByRole("textbox")) {
+      await expect(clock.scrollWidth).toBeLessThanOrEqual(clock.clientWidth);
+    }
+  }
+};
 
 const mealSuggestionCases = [
   {
@@ -695,7 +840,7 @@ export const ChoosesAMealAndStartTogetherOnAnEmptyDay: Story = {
               entryId: 55,
               kind: "MEAL",
               name: "Lunch",
-              fixedStart: true,
+              fixedStart: false,
               warnings: [],
               timing: {
                 start: "2099-06-10T13:15+02:00",
@@ -738,7 +883,6 @@ export const ChoosesAMealAndStartTogetherOnAnEmptyDay: Story = {
       dialog.getByRole("combobox", { name: "Itinerary time zone" }),
       "Europe/Rome"
     );
-    await user.click(dialog.getByRole("switch", { name: "Lock start" }));
     await expect(itemWrites).not.toHaveBeenCalled();
     await user.click(add);
     await expect(
@@ -750,7 +894,7 @@ export const ChoosesAMealAndStartTogetherOnAnEmptyDay: Story = {
       startTime: "13:15",
       timeZone: "Europe/Rome",
       kind: "MEAL",
-      item: { name: "Lunch", plannedMinutes: 60, fixedStart: true }
+      item: { name: "Lunch", plannedMinutes: 60, fixedStart: false }
     });
   }
 };
@@ -812,6 +956,7 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
         }
       };
       itemWrites.mockClear();
+      timingPuts.mockClear();
       server.get(itineraryUrl, () => saved, { timing: 0 });
       server.post(
         `${itineraryUrl}/items`,
@@ -820,6 +965,43 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
           const approval =
             request.requestHeaders["x-itinerary-zone-review"] ?? "preview";
           return replies[approval]?.() ?? new MirageResponse(400);
+        },
+        { timing: 0 }
+      );
+      server.put(
+        `${entryUrl}/fixed-start`,
+        (_schema, request) => {
+          const body: { fixedStart: boolean } = JSON.parse(request.requestBody);
+          timingPuts(request.params.entryId, body);
+          saved.days[0].entries[0].fixedStart = body.fixedStart;
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+      server.put(
+        `${entryUrl}/transport`,
+        (_schema, request) => {
+          itemWrites(JSON.parse(request.requestBody));
+          return new MirageResponse(
+            409,
+            {},
+            {
+              errorCode: "RESOURCE_HAS_DEPENDENCIES",
+              zonePreview: {
+                approval: "clear-arrival-zone",
+                entries: [
+                  {
+                    name,
+                    before: {
+                      ...timing,
+                      destinationZone: route.destinationZone
+                    },
+                    after: { ...timing, end: "2099-06-11T00:00+02:00" }
+                  }
+                ]
+              }
+            }
+          );
         },
         { timing: 0 }
       );
@@ -899,6 +1081,41 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
         }
       }
     });
+
+    const lock = entry.getByRole("button", {
+      name: "Lock start for Belgrade \u2192 Lisbon"
+    });
+    await user.click(lock);
+    await waitFor(() => expect(lock).toHaveAttribute("aria-pressed", "true"));
+    await expect(timingPuts).toHaveBeenCalledWith("55", { fixedStart: true });
+
+    const flight = entry.getByRole("button", {
+      name: "Flight Belgrade \u2192 Lisbon"
+    });
+    await user.click(flight);
+    const edit = within(
+      await body.findByRole("dialog", { name: "Edit transport" })
+    );
+    await user.clear(edit.getByLabelText("Destination time zone"));
+    const note = edit.getByRole("textbox", { name: "Entry note" });
+    await user.type(note, "Terminal 2");
+    await user.click(edit.getByRole("button", { name: "Save" }));
+    const review = within(
+      await body.findByRole("dialog", { name: "Map the days" })
+    );
+    await user.click(review.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(edit.getByRole("button", { name: "Save" })).toBeEnabled()
+    );
+    await expect(note).toHaveValue("Terminal 2");
+    await expect(itemWrites).toHaveBeenLastCalledWith({
+      route: { mode: "FLIGHT", origin: "Belgrade", destination: "Lisbon" },
+      plannedMinutes: 180,
+      fixedStart: true,
+      note: "Terminal 2"
+    });
+    await user.click(edit.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(flight).toHaveFocus());
   }
 };
 
@@ -1025,28 +1242,79 @@ export const RecoversAnOvernightTransportAddedByArrival: Story = {
     const entry = within(
       day.getByRole("listitem", { name: "Rome \u2192 Milan" })
     );
-    await expect(
-      entry.getByRole("textbox", {
-        name: "Arrival clock for Rome \u2192 Milan"
-      })
-    ).toHaveValue("02:00");
+    const arrival = entry.getByRole("textbox", {
+      name: "Arrival clock for Rome \u2192 Milan"
+    });
+    await expect(arrival).toHaveValue("02:00");
+    await expect(arrival).toHaveAccessibleDescription(
+      /Planned length: 180 min\./
+    );
     await expect(entry.getByText("11 Jun")).toBeVisible();
     await expect(
-      entry.getByRole("textbox", {
-        name: "Planned length for Rome \u2192 Milan"
-      })
-    ).toHaveValue("180");
+      entry.queryByRole("textbox", { name: /Planned length/ })
+    ).not.toBeInTheDocument();
 
-    const route = entry.getByRole("button", { name: "Rome \u2192 Milan" });
+    const route = entry.getByRole("button", {
+      name: "Train Rome \u2192 Milan"
+    });
     const departure = entry.getByRole("textbox", {
       name: "Departure clock for Rome \u2192 Milan"
     });
-    await expect(route.getBoundingClientRect().left).toBeGreaterThan(
+    const marker = entry
+      .getByTitle("Drag Rome \u2192 Milan")
+      .getBoundingClientRect();
+    await expect(marker.left).toBeGreaterThan(
       departure.getBoundingClientRect().right
     );
+    await expect(route.getBoundingClientRect().left).toBeGreaterThan(
+      marker.right
+    );
+    await expect(arrival.getBoundingClientRect().top).toBeGreaterThan(
+      departure.getBoundingClientRect().top
+    );
     await user.click(route);
+    const surface = await body.findByRole("dialog", { name: "Edit transport" });
+    const firstEdit = within(surface);
+    await waitFor(() => {
+      const anchor = route.getBoundingClientRect();
+      const editor = surface.getBoundingClientRect();
+      const distanceFromAnchor = Math.min(
+        Math.abs(editor.top - anchor.bottom),
+        Math.abs(editor.bottom - anchor.top),
+        Math.abs(editor.left - anchor.right),
+        Math.abs(editor.right - anchor.left)
+      );
+      expect(distanceFromAnchor).toBeLessThan(16);
+    });
+    await waitFor(() =>
+      expect(firstEdit.getByText(/Jun 11, 2099 02:00/)).toBeVisible()
+    );
+    const editorBox = surface.getBoundingClientRect();
+    const originBox = firstEdit
+      .getByRole("textbox", { name: "Origin" })
+      .getBoundingClientRect();
+    const destinationBox = firstEdit
+      .getByRole("textbox", { name: "Destination" })
+      .getBoundingClientRect();
+    const plannedLengthBox = firstEdit
+      .getByRole("textbox", { name: "Planned length (minutes)" })
+      .getBoundingClientRect();
+    await expect(originBox.right).toBeLessThanOrEqual(destinationBox.left);
+    await expect(destinationBox.right).toBeLessThanOrEqual(editorBox.right);
+    await expect(plannedLengthBox.right).toBeLessThanOrEqual(editorBox.right);
+    const note = firstEdit.getByRole("textbox", { name: "Entry note" });
+    await user.clear(note);
+    await user.type(note, "Not saved");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(route).toHaveFocus());
+    await expect(itemWrites).toHaveBeenCalledTimes(1);
+
+    await user.keyboard("{Enter}");
     const edit = within(
       await body.findByRole("dialog", { name: "Edit transport" })
+    );
+    await expect(edit.getByRole("textbox", { name: "Entry note" })).toHaveValue(
+      "Carriage 4"
     );
     await expect(edit.getByRole("combobox", { name: "Mode" })).toHaveValue(
       "TRAIN"
@@ -1062,12 +1330,14 @@ export const RecoversAnOvernightTransportAddedByArrival: Story = {
     const length = edit.getByRole("textbox", {
       name: "Planned length (minutes)"
     });
+    await expect(length).toHaveValue("180");
     await user.clear(length);
     await user.type(length, "120");
     await user.click(edit.getByRole("button", { name: "Save" }));
     const updated = within(
       await day.findByRole("listitem", { name: "Rome \u2192 Florence" })
     );
+    await waitFor(() => expect(route).toHaveFocus());
     await expect(
       updated.getByRole("textbox", {
         name: "Arrival clock for Rome \u2192 Florence"
@@ -1175,8 +1445,8 @@ export const OnlySavesAShorterMealWhenTheUserChoosesIt: Story = {
       await canvas.findByRole("listitem", { name: "Breakfast" })
     );
     await expect(
-      meal.getByRole("textbox", { name: "Planned length for Breakfast" })
-    ).toHaveValue("10");
+      meal.getByRole("textbox", { name: "End clock for Breakfast" })
+    ).toHaveAccessibleDescription(/Planned length: 10 min\./);
     await expect(itemWrites).toHaveBeenNthCalledWith(2, {
       date: "2099-06-10",
       afterEntryId: 42,
@@ -1334,8 +1604,8 @@ export const OtherItemsKeepTheirNameLengthAndNoteWhenReordered: Story = {
     });
 
     dropItineraryItem(
-      canvas.getByTitle("Drag Collect keys"),
-      canvas.getByRole("article", { name: /Jun 10, 2099/ })
+      canvas.getByRole("button", { name: "Collect keys" }),
+      canvas.getByRole("button", { name: "Add item after Garden" })
     );
     await waitFor(() =>
       expect(
@@ -1347,8 +1617,8 @@ export const OtherItemsKeepTheirNameLengthAndNoteWhenReordered: Story = {
     });
     const item = within(canvas.getByRole("listitem", { name: "Collect keys" }));
     await expect(
-      item.getByRole("textbox", { name: "Planned length for Collect keys" })
-    ).toHaveValue("1");
+      item.getByRole("textbox", { name: "End clock for Collect keys" })
+    ).toHaveAccessibleDescription(/Planned length: 1 min\./);
     await expect(
       item.getByRole("note", { name: "Entry note" })
     ).toHaveTextContent("Ring the bell.");
@@ -1387,6 +1657,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
       );
       const [entry] = saved.days[0].entries;
       entry.visitDuration = "30m";
+      server.get("http://localhost:8080/attractions/5", () => museumCatalogue);
       server.get(
         "http://localhost:8080/trips/1/attractions",
         () => [
@@ -1423,7 +1694,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     await waitFor(() => expect(itinerary).toBeEnabled());
     await user.click(itinerary);
     await waitFor(() =>
-      expect(museum().getByText("Visit duration: 30m")).toBeVisible()
+      expect(museum().getByText("Art museum · 30m")).toBeVisible()
     );
 
     await user.click(canvas.getByRole("button", { name: "Edit" }));
@@ -1439,12 +1710,104 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
 
     await user.click(canvas.getByRole("button", { name: "Itinerary" }));
     await waitFor(() =>
-      expect(museum().getByText("Visit duration: 2h")).toBeVisible()
+      expect(museum().getByText("Art museum · 2h")).toBeVisible()
     );
+
+    await user.click(museum().getByRole("button", { name: "Museum" }));
+    const dialog = within(
+      await overlay(canvasElement).findByRole("dialog", { name: "Museum" })
+    );
+    const visit = dialog.getByRole("textbox", { name: "Visit duration" });
+    await expect(visit).toHaveValue("2h");
+    await user.clear(visit);
+    await user.type(visit, "1h 30m-2h");
+    await expect(
+      dialog.queryByRole("button", { name: "Edit trip data on board" })
+    ).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(museum().getByText("Art museum · 1h 30m-2h")).toBeVisible()
+    );
+    await expect(
+      museum().getByRole("textbox", { name: "Start clock for Museum" })
+    ).toHaveValue("09:00");
+    await expect(
+      museum().getByRole("textbox", { name: "End clock for Museum" })
+    ).toHaveValue("09:30");
+
+    await user.click(museum().getByRole("button", { name: "Museum" }));
+    const reopened = within(
+      await overlay(canvasElement).findByRole("dialog", { name: "Museum" })
+    );
+    await expect(
+      reopened.getByRole("textbox", { name: "Visit duration" })
+    ).toHaveValue("1h 30m-2h");
+    await user.click(
+      reopened.getByRole("button", { name: "Edit trip data on board" })
+    );
+    await expect(
+      await canvas.findByText("1h 30m-2h", { exact: true })
+    ).toBeVisible();
   }
 };
 
-export const AttractionFactsOpenFromTheCardBodyAndKeyboard: Story = {
+export const InspectsAnUnconfirmedVisitDurationWithoutResendingIt: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      visitDurationPuts.mockClear();
+      const saved = compositionTimeline();
+      const [cafe] = saved.unscheduledAttractions;
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.get("http://localhost:8080/attractions/8", () => ({
+        ...museumCatalogue,
+        attractionId: 8,
+        attractionName: cafe.name
+      }));
+      server.put(
+        "http://localhost:8080/trips/1/attractions/8/visit-time",
+        (_schema, request) => {
+          const { visitTime }: UpdateTripAttractionVisitTimeRequest =
+            JSON.parse(request.requestBody);
+          visitDurationPuts(visitTime);
+          cafe.visitDuration = visitTime ?? undefined;
+          return new MirageResponse(503);
+        }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const cafe = within(
+      await canvas.findByRole("article", { name: "Luna Cafe" })
+    );
+    const name = cafe.getByRole("button", { name: "Luna Cafe" });
+    await user.click(name);
+    const dialog = within(
+      await body.findByRole("dialog", { name: "Luna Cafe" })
+    );
+    const visit = dialog.getByRole("textbox", { name: "Visit duration" });
+    await user.clear(visit);
+    await user.type(visit, "45m");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    const inspect = await dialog.findByRole("button", {
+      name: "Inspect saved itinerary"
+    });
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    await expect(visit).toHaveValue("45m");
+    await user.click(inspect);
+    await waitFor(() => expect(name).toHaveFocus());
+    await expect(cafe.getByText("Visit duration: 45m")).toBeVisible();
+    await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
+    await expect(visitDurationPuts).toHaveBeenCalledWith("45m");
+  }
+};
+
+export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
   parameters: {
     savedAttractions: [
       ...SAVED_ATTRACTIONS,
@@ -1468,7 +1831,8 @@ export const AttractionFactsOpenFromTheCardBodyAndKeyboard: Story = {
         ...museumCatalogue,
         attractionId: 8,
         attractionName: "Luna Cafe",
-        attractionCategory: "EATERY"
+        attractionCategory: "EATERY",
+        permanentlyClosedAt: undefined
       }));
     }
   },
@@ -1476,6 +1840,14 @@ export const AttractionFactsOpenFromTheCardBodyAndKeyboard: Story = {
     const canvas = within(canvasElement);
     const dialogs = overlay(canvasElement);
     const user = setupUser();
+    const factsFor = async (
+      name: string
+    ): Promise<ReturnType<typeof within>> => {
+      const dialog: HTMLElement = await dialogs.findByRole("dialog", { name });
+      // Synthetic inputs can finish before Chromium paints Fluent's entrance.
+      dialog.getAnimations().forEach((animation) => animation.finish());
+      return within(dialog);
+    };
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
 
     const cafe = within(
@@ -1487,10 +1859,14 @@ export const AttractionFactsOpenFromTheCardBodyAndKeyboard: Story = {
     await expect(dialogs.queryByRole("dialog")).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     await user.click(cafe.getByText("Visit duration: 30m"));
-    const poolFacts = within(
-      await dialogs.findByRole("dialog", { name: "Luna Cafe" })
-    );
+    await expect(dialogs.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(cafeName);
+    const poolFacts = await factsFor("Luna Cafe");
     await waitFor(() => expect(poolFacts.getByText("Eatery")).toBeVisible());
+    await expect(poolFacts.getByText("Eatery: If passing by")).toBeVisible();
+    await expect(
+      poolFacts.queryByText(/permanent.*clos/i)
+    ).not.toBeInTheDocument();
     await expect(
       poolFacts.queryByText("Planned length")
     ).not.toBeInTheDocument();
@@ -1504,11 +1880,12 @@ export const AttractionFactsOpenFromTheCardBodyAndKeyboard: Story = {
     await user.tab({ shift: true });
     await expect(cafeName).toHaveFocus();
     await user.keyboard("{Enter}");
-    const cafeFacts = within(
-      await dialogs.findByRole("dialog", { name: "Luna Cafe" })
+    const cafeFacts = await factsFor("Luna Cafe");
+    const cafeTrip = within(
+      cafeFacts.getByRole("region", { name: "Trip data" })
     );
     await user.click(
-      cafeFacts.getByRole("button", { name: "Edit trip data on board" })
+      cafeTrip.getByRole("button", { name: "Edit trip data on board" })
     );
     await canvas.findByRole("link", { name: "Luna Cafe" });
     await user.click(
@@ -1529,13 +1906,18 @@ export const AttractionFactsOpenFromTheCardBodyAndKeyboard: Story = {
     await expect(
       canvas.getByRole("textbox", { name: "End clock for Museum" })
     ).toHaveFocus();
+    await user.tab();
+    await expect(
+      canvas.getByRole("button", { name: "Lock start for Museum" })
+    ).toHaveFocus();
     const museum = canvas.getByRole("button", { name: /^Museum$/ });
     await user.tab();
     await expect(museum).toHaveFocus();
     await user.keyboard("{Enter}");
-    const entryFacts = within(
-      await dialogs.findByRole("dialog", { name: "Museum" })
-    );
+    const entryFacts = await factsFor("Museum");
+    await expect(
+      entryFacts.getByRole("textbox", { name: "Visit duration" })
+    ).toHaveFocus();
     const catalogue = within(
       await entryFacts.findByRole("region", { name: "Catalogue facts" })
     );
@@ -1543,6 +1925,7 @@ export const AttractionFactsOpenFromTheCardBodyAndKeyboard: Story = {
     await waitFor(() =>
       expect(catalogue.getByText("1 Museum Street")).toBeVisible()
     );
+    await expect(catalogue.queryByText("Museum")).not.toBeInTheDocument();
     await expect(catalogue.getByText("41.9028, 12.4964")).toBeVisible();
     await expect(catalogue.getByText("Rome, Lazio, Italy")).toBeVisible();
     await expect(catalogue.getByText("National Gallery")).toBeVisible();
@@ -1553,7 +1936,10 @@ export const AttractionFactsOpenFromTheCardBodyAndKeyboard: Story = {
     await expect(trip.getByText("Trip note")).toBeVisible();
     await expect(trip.getByText("Try the side entrance")).toBeVisible();
     await expect(trip.getByText("09:00-17:00")).toBeVisible();
-    await expect(trip.getByText("45-60m")).toBeVisible();
+    await expect(
+      trip.getByRole("textbox", { name: "Visit duration" })
+    ).toHaveValue("45-60m");
+    await expect(trip.queryByText("Must-visit")).not.toBeInTheDocument();
     await expect(trip.getByText("Must see")).toBeVisible();
     await expect(entryFacts.getByText("30 min")).toBeVisible();
     await user.keyboard("{Escape}");
@@ -1564,9 +1950,7 @@ export const AttractionFactsOpenFromTheCardBodyAndKeyboard: Story = {
       tip: "Use the courtyard"
     }));
     await user.keyboard(" ");
-    const reopened = within(
-      await dialogs.findByRole("dialog", { name: "Museum" })
-    );
+    const reopened = await factsFor("Museum");
     await waitFor(() =>
       expect(reopened.getByText("Use the courtyard")).toBeVisible()
     );
@@ -1655,6 +2039,65 @@ async function expectLunaCafeScheduled(
   ).not.toBeInTheDocument();
 }
 
+export const PreviewsTheCarriedCardAndInsertionUntilCancelled: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      compositionWrites.mockClear();
+      const saved = compositionTimeline();
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.put(`${entryUrl}/position`, () => {
+        compositionWrites();
+        return new MirageResponse(204);
+      });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await setupUser().click(
+      await canvas.findByRole("button", { name: "Itinerary" })
+    );
+    const row = within(await canvas.findByRole("listitem", { name: "Museum" }));
+    const card = row.getByRole("group");
+    const clock = row.getByRole("textbox", { name: "Start clock for Museum" });
+    const title = row.getByRole("button", { name: "Museum" });
+    const dataTransfer = new DataTransfer();
+    const snapshot = fn<(image: HTMLElement, x: number, y: number) => void>();
+    dataTransfer.setDragImage = snapshot;
+
+    fireEvent.pointerDown(clock);
+    fireEvent.dragStart(card, { dataTransfer });
+    await expect(snapshot).not.toHaveBeenCalled();
+    fireEvent.pointerUp(clock);
+    fireEvent.pointerDown(title);
+    fireEvent.dragStart(card, { dataTransfer });
+    const [[image]] = snapshot.mock.calls;
+    await expect(image).toHaveTextContent("Museum");
+    await expect(
+      within(image).getByLabelText("Start clock for Museum")
+    ).toHaveValue("09:00");
+    await expect(card).toHaveStyle({ opacity: "0.35" });
+
+    const garden = canvas.getByRole("listitem", { name: "Garden" });
+    const { top, bottom } = garden.getBoundingClientRect();
+    fireEvent.dragOver(garden, { dataTransfer, clientY: top + 1 });
+    await expect(
+      canvas.getByRole("listitem", { name: "Drop before Garden" })
+    ).toBeVisible();
+    fireEvent.dragOver(garden, { dataTransfer, clientY: bottom - 1 });
+    await expect(
+      canvas.getByRole("listitem", { name: "Drop at the end of the day" })
+    ).toBeVisible();
+
+    fireEvent.dragEnd(card, { dataTransfer });
+    await expect(
+      canvas.queryByRole("listitem", { name: /^Drop / })
+    ).not.toBeInTheDocument();
+    await expect(card).toHaveStyle({ opacity: "1" });
+    await expect(compositionWrites).not.toHaveBeenCalled();
+  }
+};
+
 export const PoolDropOpensTheGapClockAndOnlySavesOnBlur: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,
@@ -1678,9 +2121,12 @@ export const PoolDropOpensTheGapClockAndOnlySavesOnBlur: Story = {
     const canvas = within(canvasElement);
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
-    const drag = await canvas.findByTitle("Drag Luna Cafe");
+    const drag = await canvas.findByRole("article", { name: "Luna Cafe" });
 
-    dropItineraryItem(drag, canvas.getByText("Unscheduled attractions"));
+    dropItineraryItem(
+      drag,
+      canvas.getByRole("region", { name: "Unscheduled attractions" })
+    );
     await expect(
       canvas.queryByRole("form", { name: "Add Luna Cafe" })
     ).not.toBeInTheDocument();
@@ -1858,7 +2304,7 @@ export const ListsOnlyTheTransferToRemoveWhenAddingFromThePool: Story = {
     const body = overlay(canvasElement);
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
-    const drag = await canvas.findByTitle("Drag Luna Cafe");
+    const drag = await canvas.findByRole("article", { name: "Luna Cafe" });
     const gap = canvas.getByText("1h 10m free");
     dropItineraryItem(drag, gap);
     const first = within(
@@ -1932,7 +2378,7 @@ export const PoolDropCollectsMissingDurationAndKeepsTheEditedClock: Story = {
     const canvas = within(canvasElement);
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
-    const drag = await canvas.findByTitle("Drag Luna Cafe");
+    const drag = await canvas.findByRole("article", { name: "Luna Cafe" });
     const gap = canvas.getByText("1h 30m free");
     dropItineraryItem(drag, gap);
     const firstDraft = within(
@@ -2010,7 +2456,7 @@ export const PoolDropKeepsAnOverlapDraftAndBlursTheCorrectedClock: Story = {
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
     dropItineraryItem(
-      await canvas.findByTitle("Drag Luna Cafe"),
+      await canvas.findByRole("article", { name: "Luna Cafe" }),
       canvas.getByText("1h 30m free")
     );
     const draft = within(
@@ -2279,7 +2725,7 @@ export const CancelsRemovalThenFindsTheSavedRemovalAfterALostResponse: Story = {
       await canvas.findByText("Museum removed from the itinerary.")
     ).toHaveAttribute("role", "status");
     await expect(
-      await canvas.findByRole("button", { name: "Add Museum" })
+      await canvas.findByRole("article", { name: "Museum" })
     ).toBeVisible();
     await expect(compositionWrites).toHaveBeenNthCalledWith(1, "42");
     await expect(compositionWrites).toHaveBeenCalledTimes(1);
@@ -2287,7 +2733,7 @@ export const CancelsRemovalThenFindsTheSavedRemovalAfterALostResponse: Story = {
       canvas.queryByRole("listitem", { name: "Museum" })
     ).not.toBeInTheDocument();
     await user.click(
-      await canvas.findByRole("button", { name: "1 change to check" })
+      await canvas.findByRole("button", { name: /1 change to check/ })
     );
     const changes = within(
       await parent.findByRole("dialog", { name: "Itinerary check details" })
@@ -2443,17 +2889,15 @@ export const LocksAndUnlocksTheStartFromTheKeyboard: Story = {
     const end = museum.getByRole("textbox", { name: "End clock for Museum" });
     const lock = museum.getByRole("button", { name: "Lock start for Museum" });
     await expect(lock).toHaveAttribute("aria-pressed", "false");
-    await expect(museum.queryByText("Fixed start")).not.toBeInTheDocument();
-
+    await expect(lock).toHaveTextContent("Lock");
     await user.click(end);
-    await user.tab();
-    await expect(museum.getByRole("button", { name: "Museum" })).toHaveFocus();
     await user.tab();
     await expect(lock).toHaveFocus();
     await user.keyboard(" ");
 
-    await expect(await museum.findByText("Fixed start")).toBeVisible();
-    await expect(lock).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(lock).toHaveAttribute("aria-pressed", "true"));
+    await expect(lock).toHaveTextContent("Fixed");
+    await expect(lock).toHaveAccessibleName("Fixed start for Museum");
     await expect(start).toHaveValue("09:00");
     await expect(end).toHaveValue("09:30");
 
@@ -2463,7 +2907,8 @@ export const LocksAndUnlocksTheStartFromTheKeyboard: Story = {
     await expect(lock).toHaveFocus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(lock).toHaveAttribute("aria-pressed", "false"));
-    await expect(museum.queryByText("Fixed start")).not.toBeInTheDocument();
+    await expect(lock).toHaveTextContent("Lock");
+    await expect(lock).toHaveAccessibleName("Lock start for Museum");
     await expect(start).toHaveValue("09:00");
     await expect(end).toHaveValue("09:30");
     await expect(timingPuts).toHaveBeenCalledTimes(2);
@@ -2474,7 +2919,9 @@ export const LocksAndUnlocksTheStartFromTheKeyboard: Story = {
       fixedStart: false
     });
 
-    await user.click(canvas.getByRole("button", { name: "1 change to check" }));
+    await user.tab();
+    await expect(museum.getByRole("button", { name: "Museum" })).toHaveFocus();
+    await user.click(canvas.getByRole("button", { name: /1 change to check/ }));
     const changes = within(
       await overlay(canvasElement).findByRole("dialog", {
         name: "Itinerary check details"
@@ -2557,7 +3004,7 @@ export const EditsSavedTimingAndShowsUpdatedFreeTime: Story = {
             saved.checkState = "CHANGED_SINCE_LAST_CHECK";
             return new MirageResponse(204);
           },
-          { timing: 0 }
+          { timing: 500 }
         );
       }
     }
@@ -2572,27 +3019,52 @@ export const EditsSavedTimingAndShowsUpdatedFreeTime: Story = {
       name: "Start clock for Museum"
     });
     const end = museum.getByRole("textbox", { name: "End clock for Museum" });
-    const length = museum.getByRole("textbox", {
-      name: "Planned length for Museum"
-    });
     await expect(museum.queryByText("10 Jun")).not.toBeInTheDocument();
+    await expect(start).toHaveValue("09:00");
+    await expect(end).toHaveValue("09:30");
 
-    await user.clear(start);
-    await user.type(start, "09:10{Enter}");
+    for (const clock of [start, end]) {
+      await expect(clock.scrollWidth).toBeLessThanOrEqual(clock.clientWidth);
+    }
+
+    await user.click(start);
+    await user.keyboard("{End}{Backspace}{Backspace}10");
+    await expect(start).toHaveFocus();
+    await expect(start).toHaveValue("09:10");
+    await expect(timingPuts).not.toHaveBeenCalled();
+    await user.keyboard("{Enter}");
+    await expect(end).toHaveAttribute("readonly");
+    await user.click(end);
+    await user.keyboard("88");
+    await expect(end).toHaveValue("09:30");
     await expect(await canvas.findByText("20m free")).toBeVisible();
     await expect(start).toHaveValue("09:10");
-    await expect(length).toHaveValue("30");
+    await expect(end).toHaveAccessibleDescription(/Planned length: 30 min\./);
 
-    await user.clear(end);
-    await user.type(end, "10:15");
+    await waitFor(() => expect(end).not.toHaveAttribute("readonly"));
+    await user.keyboard("1015");
+    await expect(end).toHaveFocus();
+    await expect(end).toHaveValue("1015");
     await user.tab();
     const gardenStart = canvas.getByRole("textbox", {
       name: "Start clock for Garden"
     });
     await waitFor(() => expect(gardenStart).toHaveValue("10:15"));
-    await expect(length).toHaveValue("65");
+    await expect(end).toHaveValue("10:15");
+    await expect(end).toHaveAccessibleDescription(/Planned length: 65 min\./);
     await expect(canvas.queryByText(/m free$/)).not.toBeInTheDocument();
 
+    const timing = await openEntryTiming(canvasElement, user, "Museum");
+    const length = timing.getByRole("textbox", {
+      name: "Planned length for Museum"
+    });
+    await expect(length).toHaveValue("65");
+    await user.clear(length);
+    await user.type(length, "-1{Enter}");
+    await expect(await timing.findByRole("alert")).toHaveTextContent(
+      "Enter a planned length in whole minutes"
+    );
+    await expect(timingPuts).toHaveBeenCalledTimes(2);
     await user.clear(length);
     await user.type(length, "30{Enter}");
     await expect(await canvas.findByText("35m free")).toBeVisible();
@@ -2614,9 +3086,11 @@ export const EditsSavedTimingAndShowsUpdatedFreeTime: Story = {
       }
     );
 
-    await expect(canvas.getByText("Changed since last check")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Changed since last check")
+    ).toBeVisible();
     await user.click(
-      canvas.getByRole("button", { name: "2 changes to check" })
+      canvas.getByRole("button", { name: /2 changes to check/ })
     );
     const notice = within(
       await overlay(canvasElement).findByRole("dialog", {
@@ -2706,19 +3180,18 @@ export const RejectsASavedClockThenAcceptsAnExplicitOvernightEnd: Story = {
     await user.click(end);
     await expect(museum.getByRole("alert")).toBeVisible();
     await expect(end).toHaveValue("01:00");
-    await user.click(canvas.getByRole("button", { name: "Check itinerary" }));
+    await user.click(await findCheckSign(canvasElement));
     const dialog = await overlay(canvasElement).findByRole("dialog", {
-      name: "Check itinerary"
+      name: "Itinerary check details"
     });
     await waitFor(() => expect(dialog).toBeVisible());
     await user.keyboard("{Escape}");
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     await expect(museum.queryByRole("alert")).not.toBeInTheDocument();
 
-    await user.click(
-      museum.getByRole("button", { name: "Lock start for Museum" })
-    );
-    await museum.findByText("Fixed start");
+    const lock = museum.getByRole("button", { name: "Lock start for Museum" });
+    await user.click(lock);
+    await waitFor(() => expect(lock).toHaveAttribute("aria-pressed", "true"));
     await user.click(end);
     await expect(end).toHaveValue("01:00");
     await expect(timingPuts).toHaveBeenCalledTimes(1);
@@ -2727,9 +3200,7 @@ export const RejectsASavedClockThenAcceptsAnExplicitOvernightEnd: Story = {
     await user.type(end, "2099-06-11 01:00{Enter}");
     await expect(await museum.findByText("11 Jun")).toBeVisible();
     await expect(end).toHaveValue("01:00");
-    await expect(
-      museum.getByRole("textbox", { name: "Planned length for Museum" })
-    ).toHaveValue("120");
+    await expect(end).toHaveAccessibleDescription(/Planned length: 120 min\./);
     await expect(timingPuts).toHaveBeenNthCalledWith(1, "end", "42", {
       endDate: "2099-06-10",
       endTime: "01:00"
@@ -2764,10 +3235,11 @@ export const ChecksAnEmptyItineraryExplicitly: Story = {
     const canvas = within(canvasElement);
     const user = setupUser();
     const body = overlay(canvasElement);
-    await canvas.findByText("Not yet checked");
+    await findCheckSign(canvasElement, "Not yet checked");
     await user.click(canvas.getByRole("button", { name: "Itinerary" }));
-    const trigger = canvas.getByRole("button", { name: "Check itinerary" });
     const plan = canvas.getByRole("button", { name: /^Plan$/ });
+    const details = await openCheckDetails(canvasElement, user);
+    const trigger = details.getByRole("button", { name: "Check itinerary" });
     await waitFor(() =>
       expect(trigger).not.toHaveAttribute("aria-disabled", "true")
     );
@@ -2786,10 +3258,15 @@ export const ChecksAnEmptyItineraryExplicitly: Story = {
       ).toBeVisible();
     });
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(trigger).toHaveFocus());
+    const sign = await findCheckSign(canvasElement, "Not yet checked");
+    await waitFor(() => expect(sign).toHaveFocus());
     await expect(checkPosts).not.toHaveBeenCalled();
 
-    await user.click(trigger);
+    await user.click(
+      (await openCheckDetails(canvasElement, user)).getByRole("button", {
+        name: "Check itinerary"
+      })
+    );
     await user.click(
       await body.findByRole("button", { name: "Mark empty itinerary checked" })
     );
@@ -2798,10 +3275,14 @@ export const ChecksAnEmptyItineraryExplicitly: Story = {
     await expect(
       canvas.getByRole("button", { name: "Itinerary" })
     ).toHaveAttribute("aria-current", "step");
-    await expect(await canvas.findByText("Manually checked")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Manually checked")
+    ).toBeVisible();
     await expect(checkPosts).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(plan).toHaveAttribute("aria-current", "step"));
-    await expect(canvas.getByText("Manually checked")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Manually checked")
+    ).toBeVisible();
   }
 };
 
@@ -2864,7 +3345,11 @@ export const ChecksANoteOnlyItineraryWithoutReviewingDayNotes: Story = {
       day.queryByRole("list", { name: "Main path" })
     ).not.toBeInTheDocument();
 
-    await user.click(canvas.getByRole("button", { name: "Check itinerary" }));
+    await user.click(
+      (await openCheckDetails(canvasElement, user)).getByRole("button", {
+        name: "Check itinerary"
+      })
+    );
     const check = within(
       await body.findByRole("dialog", { name: "Check itinerary" })
     );
@@ -2879,10 +3364,14 @@ export const ChecksANoteOnlyItineraryWithoutReviewingDayNotes: Story = {
     await user.click(
       check.getByRole("button", { name: "Mark empty itinerary checked" })
     );
-    await canvas.findByText("Manually checked");
+    await findCheckSign(canvasElement, "Manually checked");
     await expect(checkPosts).toHaveBeenCalledTimes(1);
 
-    await user.click(await day.findByRole("button", { name: "Edit day note" }));
+    await user.click(
+      within(day.getByRole("note", { name: "Day note" })).getByRole("button", {
+        name: "Edit day note"
+      })
+    );
     const editor = within(
       await body.findByRole("dialog", { name: "Edit day note" })
     );
@@ -2906,7 +3395,9 @@ export const ChecksANoteOnlyItineraryWithoutReviewingDayNotes: Story = {
     await expect(
       await day.findByRole("status", { name: /^Marked change for Day note/ })
     ).toHaveTextContent("Saved");
-    await expect(canvas.getByText("Manually checked")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Manually checked")
+    ).toBeVisible();
 
     await user.click(await day.findByRole("button", { name: "Edit day note" }));
     const reopened = within(
@@ -2918,15 +3409,26 @@ export const ChecksANoteOnlyItineraryWithoutReviewingDayNotes: Story = {
     );
     await user.clear(savedText);
     await user.click(reopened.getByRole("button", { name: "Save" }));
-    await day.findByRole("button", { name: "Add day note" });
+    const addItem = await day.findByRole("button", { name: /Add item to/ });
+    await waitFor(() => expect(addItem).toHaveFocus());
     await expect(
       day.queryByRole("note", { name: "Day note" })
     ).not.toBeInTheDocument();
+    await expect(
+      day.queryByRole("button", { name: "Add day note" })
+    ).not.toBeInTheDocument();
+    await user.click(addItem);
+    await waitFor(() =>
+      expect(body.getByRole("menuitem", { name: "Day note..." })).toBeVisible()
+    );
+    await user.keyboard("{Escape}");
     await expect(itineraryNoteWrites.mock.calls).toEqual([
       [{ note: "Bring the tickets.\nBring an ID too.  " }],
       [{ note: "" }]
     ]);
-    await expect(canvas.getByText("Manually checked")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Manually checked")
+    ).toBeVisible();
     await expect(
       canvas.queryByRole("button", { name: /changes? to check/ })
     ).not.toBeInTheDocument();
@@ -2973,8 +3475,22 @@ export const InspectsADayNoteSaveWithoutChangingTheTripNote: Story = {
       museum.queryByRole("button", { name: /note/i })
     ).not.toBeInTheDocument();
 
-    const add = day.getByRole("button", { name: "Add day note" });
+    await user.click(
+      day.getByRole("button", { name: "Add item after Museum" })
+    );
+    const gapMenu = within(
+      await body.findByRole("menu", { name: "Add item after Museum" })
+    );
+    await expect(
+      gapMenu.queryByRole("menuitem", { name: "Day note..." })
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    const add = day.getByRole("button", { name: /Add item to/ });
     await user.click(add);
+    const dayMenu = within(
+      await body.findByRole("menu", { name: /Add item to/ })
+    );
+    await user.click(dayMenu.getByRole("menuitem", { name: "Day note..." }));
     const editor = within(
       await body.findByRole("dialog", { name: "Edit day note" })
     );
@@ -3013,6 +3529,12 @@ export const InspectsADayNoteSaveWithoutChangingTheTripNote: Story = {
     ).toHaveValue(note);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(edit).toHaveFocus());
+    await user.click(add);
+    const menu = within(await body.findByRole("menu"));
+    await expect(
+      menu.queryByRole("menuitem", { name: "Day note..." })
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
   }
 };
 
@@ -3103,17 +3625,30 @@ export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
     const user = setupUser();
     const body = overlay(canvasElement);
     const header = await canvas.findByRole("region", { name: "Trip overview" });
-    await expect(
-      await within(header).findByText("Changed since last check")
-    ).toBeVisible();
+    const changes = await findCheckSign(
+      canvasElement,
+      "Changed since last check"
+    );
+    await expect(changes).toBeVisible();
+    await expect(changes).toHaveAccessibleName(
+      /^Changed since last check\. Last checked Jun 1, 2025, .+\. 2 changes to check$/
+    );
     await expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
-    const changes = within(header).getByRole("button", {
-      name: "2 changes to check"
-    });
-    changes.focus();
+    within(header).getByRole("button", { name: "My Trips" }).focus();
+    await user.tab();
+    await expect(changes).toHaveFocus();
+    const tooltip = await body.findByRole("tooltip");
+    await expect(tooltip).toHaveTextContent("Changed since last check");
+    await expect(tooltip).toHaveTextContent(/Last checked Jun 1, 2025/);
+    await expect(tooltip).toHaveTextContent("2 changes to check");
     await user.keyboard("{Enter}");
     const dialog = within(
       await body.findByRole("dialog", { name: "Itinerary check details" })
+    );
+    await waitFor(() =>
+      expect(
+        dialog.getByText("Changed since last check on Jun 1, 2025")
+      ).toBeVisible()
     );
     const tab = dialog.getByRole("tab", { name: "Changes to check (2)" });
     await expect(tab).toHaveAttribute("aria-selected", "true");
@@ -3137,7 +3672,8 @@ export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
       canvas.getByRole("heading", { name: "Friday, Jun 20, 2025" })
     ).toBeVisible();
 
-    const check = canvas.getByRole("button", { name: "Check itinerary" });
+    const details = await openCheckDetails(canvasElement, user);
+    const check = details.getByRole("button", { name: "Check itinerary" });
     await waitFor(() =>
       expect(check).not.toHaveAttribute("aria-disabled", "true")
     );
@@ -3149,23 +3685,33 @@ export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
       name: "Inspect saved check state"
     });
     await expect(
-      canvas.getByText("Changed since last check")
+      await findCheckSign(canvasElement, "Changed since last check")
     ).toBeInTheDocument();
-    await expect(canvas.getByText("2 changes to check")).toBeInTheDocument();
     await expect(
-      within(entry).getByRole("button", { name: "Lock start for Garden" })
+      canvas.getByRole("button", { name: /2 changes to check/ })
+    ).toBeInTheDocument();
+    await expect(
+      within(entry).getByRole("button", { name: "Actions for Garden" })
     ).toHaveAttribute("aria-disabled", "true");
     await user.click(canvas.getByRole("button", { name: "Refresh itinerary" }));
     await canvas.findByText(/Newer itinerary data is available/);
     await expect(inspect).toBeVisible();
-    await expect(canvas.getByText("Changed since last check")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Changed since last check")
+    ).toBeVisible();
     await user.click(inspect);
     await expect(
       await canvas.findByText("The saved itinerary has a newer manual check.")
     ).toBeVisible();
-    await expect(canvas.getByText("Manually checked")).toBeVisible();
     await expect(
-      canvas.queryByText("2 changes to check")
+      await findCheckSign(canvasElement, "Manually checked")
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: /2 changes to check/ })
+    ).not.toBeInTheDocument();
+    const checked = await openCheckDetails(canvasElement, user);
+    await expect(
+      checked.queryByRole("button", { name: "Check itinerary" })
     ).not.toBeInTheDocument();
     await expect(checkPosts).toHaveBeenCalledTimes(1);
   }
@@ -3206,7 +3752,10 @@ export const InspectsAnUnconfirmedCheckBeforeConfirmingAgain: Story = {
     const body = overlay(canvasElement);
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
-    const trigger = canvas.getByRole("button", { name: "Check itinerary" });
+    const trigger = (await openCheckDetails(canvasElement, user)).getByRole(
+      "button",
+      { name: "Check itinerary" }
+    );
     await waitFor(() =>
       expect(trigger).not.toHaveAttribute("aria-disabled", "true")
     );
@@ -3218,27 +3767,44 @@ export const InspectsAnUnconfirmedCheckBeforeConfirmingAgain: Story = {
     const inspect = await canvas.findByRole("button", {
       name: "Inspect saved check state"
     });
-    await expect(trigger).toHaveAttribute("aria-disabled", "true");
-    await expect(trigger).toHaveAccessibleDescription(
+    const unconfirmed = await openCheckDetails(canvasElement, user);
+    const blocked = unconfirmed.getByRole("button", {
+      name: "Check itinerary"
+    });
+    await expect(blocked).toHaveAttribute("aria-disabled", "true");
+    await expect(blocked).toHaveAccessibleDescription(
       "Inspect the saved check state before confirming again."
     );
+    await closeCheckDetails(canvasElement, user, unconfirmed);
     await user.click(inspect);
     await expect(
       await canvas.findByText(/The saved check state couldn't be loaded/)
     ).toBeVisible();
-    await expect(trigger).toHaveAttribute("aria-disabled", "true");
+    const stillUnconfirmed = await openCheckDetails(canvasElement, user);
+    await expect(
+      stillUnconfirmed.getByRole("button", { name: "Check itinerary" })
+    ).toHaveAttribute("aria-disabled", "true");
+    await closeCheckDetails(canvasElement, user, stillUnconfirmed);
 
     await user.click(inspect);
     await expect(
       await canvas.findByText(/No newer check was found/)
     ).toBeVisible();
-    await expect(canvas.getByText("Not yet checked")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Not yet checked")
+    ).toBeVisible();
     await expect(checkPosts).toHaveBeenCalledTimes(1);
-    await user.click(trigger);
+    await user.click(
+      (await openCheckDetails(canvasElement, user)).getByRole("button", {
+        name: "Check itinerary"
+      })
+    );
     await user.click(
       await body.findByRole("button", { name: "Mark empty itinerary checked" })
     );
-    await expect(await canvas.findByText("Manually checked")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Manually checked")
+    ).toBeVisible();
     await expect(checkPosts).toHaveBeenCalledTimes(2);
   }
 };
@@ -3319,7 +3885,7 @@ export const ShowsWatchedSourceValuesAndKeepsLaterNotices: Story = {
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
     await user.click(
-      await canvas.findByRole("button", { name: "1 change to check" })
+      await canvas.findByRole("button", { name: /1 change to check/ })
     );
     const notices = within(
       await body.findByRole("dialog", { name: "Itinerary check details" })
@@ -3334,11 +3900,8 @@ export const ShowsWatchedSourceValuesAndKeepsLaterNotices: Story = {
     ).toBeVisible();
     await expect(notices.getByText("Not recorded")).toBeVisible();
     await expect(notices.getByText("Enter from the courtyard")).toBeVisible();
-    await user.click(notices.getByRole("button", { name: "Close" }));
 
-    const check = await canvas.findByRole("button", {
-      name: "Check itinerary"
-    });
+    const check = notices.getByRole("button", { name: "Check itinerary" });
     await waitFor(() =>
       expect(check).not.toHaveAttribute("aria-disabled", "true")
     );
@@ -3353,12 +3916,14 @@ export const ShowsWatchedSourceValuesAndKeepsLaterNotices: Story = {
     await expect(
       await canvas.findByText("The saved itinerary has a newer manual check.")
     ).toBeVisible();
-    await expect(canvas.getByText("Changed since last check")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Changed since last check")
+    ).toBeVisible();
     await expect(checkPosts).toHaveBeenCalledTimes(1);
     await expect(checkPosts).toHaveBeenCalledWith({
       checkContext: "displayed-itinerary"
     });
-    await user.click(canvas.getByRole("button", { name: "1 change to check" }));
+    await user.click(canvas.getByRole("button", { name: /1 change to check/ }));
     const later = within(
       await body.findByRole("dialog", { name: "Itinerary check details" })
     );
@@ -3368,6 +3933,57 @@ export const ShowsWatchedSourceValuesAndKeepsLaterNotices: Story = {
     await expect(later.getByText("Use the main gate")).toBeVisible();
     await expect(later.getByText("May 1, 2026 to Sep 1, 2026")).toBeVisible();
     await expect(later.queryByText("Working hours")).not.toBeInTheDocument();
+  }
+};
+
+export const OpensOnlyTheSelectedDaysWarnings: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = groupedCompositionTimeline();
+      const [museum] = saved.days[0].entries;
+      museum.warnings = ["MISSING_TRANSFER"];
+      museum.groupedAttractions![1].warnings = ["PERMANENTLY_CLOSED"];
+      saved.days[1].entries.push({
+        ...savedCasinoEntry,
+        warnings: ["UNUSABLE_SOURCE_DURATION"]
+      });
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const day = within(
+      await canvas.findByRole("heading", { name: /Jun 10, 2099/ })
+    );
+    const badge = day.getByRole("button", { name: /2 warnings/ });
+    const count = within(badge).getByText("2");
+    count.scrollIntoView({ block: "center" });
+    const { left, top, width, height } = count.getBoundingClientRect();
+    const hit = canvasElement.ownerDocument.elementFromPoint(
+      left + width / 2,
+      top + height / 2
+    );
+    await expect(hit?.closest("button")).toBe(badge);
+    await user.click(count);
+    const details = within(
+      await overlay(canvasElement).findByRole("dialog", {
+        name: /Jun 10, 2099: 2 warnings/
+      })
+    );
+    const [transfer, member] = details.getAllByRole("listitem");
+    await waitFor(() =>
+      expect(within(transfer).getByText("Missing transfer")).toBeVisible()
+    );
+    await expect(within(transfer).getByText("Museum to Garden")).toBeVisible();
+    await expect(within(member).getByText("Courtyard")).toBeVisible();
+    await expect(within(member).getByText("Permanently closed")).toBeVisible();
+    await expect(details.getAllByRole("listitem")).toHaveLength(2);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(badge).toHaveFocus());
+    await expect(badge).toHaveAttribute("aria-expanded", "false");
   }
 };
 
@@ -3427,7 +4043,7 @@ export const AcceptsTwoWarningsOnOneEntryWithoutClearingThem: Story = {
     const length =
       "Planned length is outside the current visit duration range.";
     await expect(
-      await canvas.findByRole("button", { name: "1 change to check" })
+      await canvas.findByRole("button", { name: /1 change to check/ })
     ).toBeVisible();
     const warnings = await canvas.findByRole("button", { name: "2 warnings" });
     await user.click(warnings);
@@ -3460,11 +4076,17 @@ export const AcceptsTwoWarningsOnOneEntryWithoutClearingThem: Story = {
     const museum = await canvas.findByRole("listitem", { name: "Museum" });
     await waitFor(() => expect(museum).toHaveFocus());
     const day = within(canvas.getByRole("article", { name: /Jun 20, 2099/ }));
-    await expect(day.getByText("2 warnings")).toBeVisible();
+    const date = within(day.getByRole("heading", { name: /Jun 20, 2099/ }));
+    await expect(
+      date.getByRole("button", { name: /Jun 20, 2099: 2 warnings/ })
+    ).toBeVisible();
     await expect(within(museum).getByText(closure)).toBeVisible();
     await expect(within(museum).getByText(length)).toBeVisible();
 
-    const check = canvas.getByRole("button", { name: "Check itinerary" });
+    const check = (await openCheckDetails(canvasElement, user)).getByRole(
+      "button",
+      { name: "Check itinerary" }
+    );
     await waitFor(() =>
       expect(check).not.toHaveAttribute("aria-disabled", "true")
     );
@@ -3483,7 +4105,9 @@ export const AcceptsTwoWarningsOnOneEntryWithoutClearingThem: Story = {
       })
     );
 
-    await expect(await canvas.findByText("Manually checked")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Manually checked")
+    ).toBeVisible();
     await expect(
       await canvas.findByRole("textbox", { name: "End clock for Museum" })
     ).toHaveValue("11:30");
@@ -3497,10 +4121,19 @@ export const AcceptsTwoWarningsOnOneEntryWithoutClearingThem: Story = {
     await expect(checkPosts).toHaveBeenCalledWith({
       checkContext: "displayed-itinerary"
     });
-    await user.click(remaining);
     await expect(
-      await body.findByRole("tab", { name: "Warnings (2)" })
+      await findCheckSign(canvasElement, "Manually checked")
+    ).toHaveAccessibleName(/Nothing has changed since\. 2 warnings remain$/);
+    await user.click(remaining);
+    const accepted = within(
+      await body.findByRole("dialog", { name: "Itinerary check details" })
+    );
+    await expect(
+      accepted.getByRole("tab", { name: "Warnings (2)" })
     ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      accepted.queryByRole("button", { name: "Check itinerary" })
+    ).not.toBeInTheDocument();
   }
 };
 
@@ -3568,7 +4201,10 @@ export const RefreshesAStaleCheckBeforeAllowingFreshConfirmation: Story = {
     const body = overlay(canvasElement);
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
-    const check = canvas.getByRole("button", { name: "Check itinerary" });
+    const check = (await openCheckDetails(canvasElement, user)).getByRole(
+      "button",
+      { name: "Check itinerary" }
+    );
     await waitFor(() =>
       expect(check).not.toHaveAttribute("aria-disabled", "true")
     );
@@ -3580,28 +4216,39 @@ export const RefreshesAStaleCheckBeforeAllowingFreshConfirmation: Story = {
     const refresh = await canvas.findByRole("button", {
       name: "Refresh before checking"
     });
-    await expect(check).toHaveAccessibleDescription(
-      "Refresh the itinerary before confirming again."
-    );
-    await expect(check).toHaveAttribute("aria-disabled", "true");
     await expect(
       canvas.getByText(/The itinerary or its attraction sources changed/)
     ).toBeVisible();
+    const stale = await openCheckDetails(canvasElement, user);
+    const blocked = stale.getByRole("button", { name: "Check itinerary" });
+    await expect(blocked).toHaveAccessibleDescription(
+      "Refresh the itinerary before confirming again."
+    );
+    await expect(blocked).toHaveAttribute("aria-disabled", "true");
+    await closeCheckDetails(canvasElement, user, stale);
     await user.click(refresh);
 
     await expect(
-      await canvas.findByRole("button", { name: "1 change to check" })
+      await canvas.findByRole("button", { name: /1 change to check/ })
     ).toBeVisible();
-    await expect(canvas.getByText("Not yet checked")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Not yet checked")
+    ).toBeVisible();
     await expect(checkPosts).toHaveBeenCalledTimes(1);
     await expect(checkPosts).toHaveBeenCalledWith({
       checkContext: "displayed-itinerary"
     });
-    await user.click(check);
+    const refreshed = await openCheckDetails(canvasElement, user);
+    await waitFor(() => expect(refreshed.getByText("Museum")).toBeVisible());
+    await user.click(
+      refreshed.getByRole("button", { name: "Check itinerary" })
+    );
     await user.click(
       await body.findByRole("button", { name: "Mark as checked" })
     );
-    await expect(await canvas.findByText("Manually checked")).toBeVisible();
+    await expect(
+      await findCheckSign(canvasElement, "Manually checked")
+    ).toBeVisible();
     await expect(checkPosts).toHaveBeenNthCalledWith(2, {
       checkContext: "after-catalogue-edit"
     });
@@ -3613,9 +4260,15 @@ export const NewerDataRequiresAFreshCheckConfirmation: Story = {
     savedAttractions: SAVED_ATTRACTIONS,
     configureTripServer: (server: Server) => {
       checkPosts.mockClear();
-      server.get(itineraryUrl, () =>
-        savedTimeline("2099-06-10T09:00+02:00", "2099-06-10T09:30+02:00")
-      );
+      server.get(itineraryUrl, () => {
+        const saved = savedTimeline(
+          "2099-06-10T09:00+02:00",
+          "2099-06-10T09:30+02:00"
+        );
+        delete saved.lastCheckedAt;
+        saved.checkState = "NOT_YET_CHECKED";
+        return saved;
+      });
       server.post(`${itineraryUrl}/check`, () => {
         checkPosts();
         return new MirageResponse(204);
@@ -3627,7 +4280,10 @@ export const NewerDataRequiresAFreshCheckConfirmation: Story = {
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
     await canvas.findByRole("listitem", { name: "Museum" });
-    const check = canvas.getByRole("button", { name: "Check itinerary" });
+    const check = (await openCheckDetails(canvasElement, user)).getByRole(
+      "button",
+      { name: "Check itinerary" }
+    );
     await waitFor(() =>
       expect(check).not.toHaveAttribute("aria-disabled", "true")
     );
@@ -3642,6 +4298,8 @@ export const NewerDataRequiresAFreshCheckConfirmation: Story = {
       "2099-06-10T10:00+02:00",
       "2099-06-10T10:30+02:00"
     );
+    delete newer.lastCheckedAt;
+    newer.checkState = "NOT_YET_CHECKED";
     newer.days[0].entries[0].name = "Renamed Museum";
     server.get(itineraryUrl, () => newer);
     const document = canvasElement.ownerDocument;
@@ -3668,7 +4326,11 @@ export const NewerDataRequiresAFreshCheckConfirmation: Story = {
     await expect(
       await canvas.findByRole("listitem", { name: "Renamed Museum" })
     ).toBeVisible();
-    await expect(check).not.toHaveAttribute("aria-disabled", "true");
+    await expect(
+      (await openCheckDetails(canvasElement, user)).getByRole("button", {
+        name: "Check itinerary"
+      })
+    ).not.toHaveAttribute("aria-disabled", "true");
   }
 };
 
@@ -4090,6 +4752,8 @@ export const InspectsALostSuccessfulAdditionWithoutSubmittingAgain: Story = {
     configureTripServer: (server: Server) => {
       schedulingPosts.mockClear();
       let saved = compositionTimeline();
+      delete saved.lastCheckedAt;
+      saved.checkState = "NOT_YET_CHECKED";
       const scheduled = timelineWithScheduledLunaCafe(saved, {
         start: "08:00",
         end: "08:30",
@@ -4125,9 +4789,11 @@ export const InspectsALostSuccessfulAdditionWithoutSubmittingAgain: Story = {
     const inspect = await draft.findByRole("button", {
       name: "Inspect saved itinerary"
     });
+    const details = await openCheckDetails(canvasElement, user);
     await expect(
-      canvas.getByRole("button", { name: "Check itinerary" })
+      details.getByRole("button", { name: "Check itinerary" })
     ).toHaveAttribute("aria-disabled", "true");
+    await closeCheckDetails(canvasElement, user, details);
 
     await user.click(canvas.getByRole("button", { name: "Refresh itinerary" }));
     await canvas.findByText(/Newer itinerary data is available/);
@@ -4396,9 +5062,18 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
     const unscheduled = within(
       await canvas.findByRole("region", { name: "Unscheduled attractions" })
     );
+    await expect(
+      unscheduled.getByRole("heading", { level: 2, name: "Unscheduled 5" })
+    ).toBeVisible();
+    await expect(
+      unscheduled.getByText("From your board. Drag one onto a day.")
+    ).toBeVisible();
     const top = within(
       unscheduled.getByRole("region", { name: "Top Attractions" })
     );
+    await expect(
+      top.getByRole("button", { name: "Top Attractions 3" })
+    ).toBeVisible();
     const [zoo, arcade, temple] = top.getAllByRole("article");
     await expect(zoo).toHaveAccessibleName("Zurich Zoo");
     await expect(zoo).toHaveAccessibleDescription(/Must see/);
@@ -4415,11 +5090,103 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
       unscheduled.getByRole("region", { name: "Secondary Spots" })
     );
     await expect(
+      secondary.getByRole("button", { name: "Secondary Spots 2" })
+    ).toBeVisible();
+    await expect(
       secondary.getByRole("article", { name: "Viewpoint" })
     ).toHaveAccessibleDescription(/Fit in nearby/);
     await expect(
       secondary.getByRole("article", { name: "Bistro" })
     ).toHaveAccessibleDescription(/Eatery.*If passing by/);
+  }
+};
+
+export const CollapsesUnscheduledGroupsIndependently: Story = {
+  parameters: ShowsUnscheduledAttractionsInBoardOrder.parameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const top = within(
+      await canvas.findByRole("region", { name: "Top Attractions" })
+    );
+    const secondary = within(
+      canvas.getByRole("region", { name: "Secondary Spots" })
+    );
+    const topToggle = top.getByRole("button", { name: "Top Attractions 3" });
+    await user.click(topToggle);
+    await expect(topToggle).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() =>
+      expect(top.queryByRole("article")).not.toBeInTheDocument()
+    );
+    await user.click(secondary.getByRole("button", { name: "Add Bistro" }));
+    const firstDay = await overlay(canvasElement).findByRole("menuitem", {
+      name: /Jun 10, 2025/
+    });
+    await waitFor(() => expect(firstDay).toBeVisible());
+    await user.keyboard("{Escape}");
+    await user.click(
+      secondary.getByRole("button", { name: "Secondary Spots 2" })
+    );
+    await user.click(topToggle);
+    await waitFor(() =>
+      expect(top.getByRole("article", { name: "Zurich Zoo" })).toBeVisible()
+    );
+    await waitFor(() =>
+      expect(secondary.queryByRole("article")).not.toBeInTheDocument()
+    );
+  }
+};
+
+export const CollapsesCitiesWithinEachUnscheduledGroup: Story = {
+  parameters: ShowsUnscheduledAttractionsInBoardOrder.parameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const top = within(
+      await canvas.findByRole("region", { name: "Top Attractions" })
+    );
+    const secondary = within(
+      canvas.getByRole("region", { name: "Secondary Spots" })
+    );
+
+    await user.click(top.getByRole("button", { name: "Zurich" }));
+    await waitFor(() =>
+      expect(
+        top.queryByRole("button", { name: "Add Zurich Zoo" })
+      ).not.toBeInTheDocument()
+    );
+    await expect(top.getByRole("article", { name: "Temple" })).toBeVisible();
+    await expect(
+      secondary.getByRole("article", { name: "Viewpoint" })
+    ).toBeVisible();
+    await user.click(top.getByRole("button", { name: "Athens" }));
+    const topToggle = top.getByRole("button", { name: "Top Attractions 3" });
+    await user.click(topToggle);
+    await waitFor(() =>
+      expect(
+        top.queryByRole("button", { name: "Zurich" })
+      ).not.toBeInTheDocument()
+    );
+    await user.click(topToggle);
+
+    const zurich = await top.findByRole("button", { name: "Zurich" });
+    await expect(zurich).toHaveAttribute("aria-expanded", "false");
+    zurich.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(top.getByRole("article", { name: "Arcade" })).toBeVisible()
+    );
+    await expect(top.getByRole("button", { name: "Athens" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    await user.click(top.getByRole("button", { name: "Add Zurich Zoo" }));
+    const nextDay = await overlay(canvasElement).findByRole("menuitem", {
+      name: /Jun 11, 2025/
+    });
+    await waitFor(() => expect(nextDay).toBeVisible());
   }
 };
 
@@ -4549,6 +5316,12 @@ export const GoesToPrepareWithoutUnscheduledAttractions: Story = {
       await canvas.findByRole("region", { name: "Unscheduled attractions" })
     );
     await expect(
+      unscheduled.getByRole("heading", { level: 2, name: "Unscheduled 0" })
+    ).toBeVisible();
+    await expect(
+      unscheduled.queryByText("From your board. Drag one onto a day.")
+    ).not.toBeInTheDocument();
+    await expect(
       unscheduled.getByText("No attractions are available to schedule.")
     ).toBeVisible();
     await user.click(
@@ -4610,7 +5383,7 @@ export const ReloadsTheItineraryAndKeepsStaleDaysVisible: Story = {
     const day = "Tuesday, Jun 10, 2025";
     const stale =
       "The itinerary couldn't be refreshed. Days and unscheduled attractions may be out of date.";
-    await canvas.findByText("Check state unavailable");
+    await findCheckSign(canvasElement, "Check state unavailable");
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
     await canvas.findByText("The itinerary couldn't be loaded.");
     await expect(
@@ -4648,11 +5421,13 @@ export const ReloadsTheItineraryAndKeepsStaleDaysVisible: Story = {
       fireEvent(ownerDocument, new Event("visibilitychange"));
       await canvas.findByText(stale);
       await expect(canvas.getByText("Refresh needed")).toBeVisible();
+      const details = await openCheckDetails(canvasElement, user);
       await expect(
-        canvas.getByRole("button", { name: "Check itinerary" })
+        details.getByRole("button", { name: "Check itinerary" })
       ).toHaveAccessibleDescription(
         "Refresh the itinerary before checking it."
       );
+      await closeCheckDetails(canvasElement, user, details);
     } finally {
       Reflect.deleteProperty(ownerDocument, "visibilityState");
     }
@@ -4960,7 +5735,7 @@ export const ReloadingSavedPlanningAlsoRefreshesUnscheduledAttractions: Story =
     play: async ({ canvasElement }) => {
       const canvas = within(canvasElement);
       const user = setupUser();
-      await canvas.findByText("Not yet checked");
+      await findCheckSign(canvasElement, "Not yet checked");
       await user.click(await canvas.findByTitle("Mark must visit"));
       await canvas.findByText("Save unconfirmed.");
 
@@ -4975,7 +5750,7 @@ export const ReloadingSavedPlanningAlsoRefreshesUnscheduledAttractions: Story =
       );
       await canvas.findByTitle("Unmark must visit");
       await expect(
-        await canvas.findByText("Changed since last check")
+        await findCheckSign(canvasElement, "Changed since last check")
       ).toBeVisible();
       await user.click(canvas.getByRole("button", { name: "Itinerary" }));
       const card = await canvas.findByRole("article", {
@@ -5114,6 +5889,8 @@ export const RevealsTheBoardCardAndReturnsToItsCurrentItineraryEntry: Story = {
     await user.click(await canvas.findByRole("button", { name: "Next day" }));
 
     await user.click(await canvas.findByText("Original note"));
+    await expect(dialogs.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(canvas.getByRole("button", { name }));
     const facts = within(await dialogs.findByRole("dialog", { name }));
     await user.click(
       facts.getByRole("button", { name: "Edit trip data on board" })
@@ -5441,7 +6218,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
     const user = setupUser();
     const scheduledStatus = /^Scheduled \u00b7 Day /;
     await canvas.findByRole("link", { name: "Garden" });
-    await canvas.findByText("Not yet checked");
+    await findCheckSign(canvasElement, "Not yet checked");
     await expect(
       canvas.getByRole("button", { name: "Review" })
     ).toHaveAttribute("aria-current", "step");
@@ -5921,8 +6698,8 @@ export const EditsAndCancelsTheSavedContributionFromTheMembersRow: Story = {
       canvas.getByRole("textbox", { name: "End clock for Museum" })
     ).toHaveValue("10:02");
     await expect(
-      canvas.getByRole("textbox", { name: "Planned length for Museum" })
-    ).toHaveValue("62");
+      canvas.getByRole("textbox", { name: "End clock for Museum" })
+    ).toHaveAccessibleDescription(/Planned length: 62 min\./);
     const members = within(
       canvas.getByRole("list", { name: "Grouped attractions on Museum" })
     );
@@ -5936,7 +6713,7 @@ export const EditsAndCancelsTheSavedContributionFromTheMembersRow: Story = {
     await expect(members.getByText("Use the side door.")).toBeVisible();
     await expect(
       canvas.getByRole("button", {
-        name: "Lock start for Museum",
+        name: "Fixed start for Museum",
         pressed: true
       })
     ).toBeVisible();
@@ -6055,7 +6832,7 @@ export const KeepsARejectedContributionEditAvailableOnTheMembersRow: Story = {
     );
     await expect(members.getByText(/Eatery.*2 min/)).toBeVisible();
     await expect(
-      canvas.queryByText("Changed since last check")
+      canvas.queryByRole("button", { name: /^Changed since last check/ })
     ).not.toBeInTheDocument();
     await expect(compositionWrites).toHaveBeenCalledTimes(1);
   }
@@ -6257,6 +7034,64 @@ export const ReordersGroupedAttractionsWithoutChangingTheHostClock: Story = {
   }
 };
 
+export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = groupedCompositionTimeline();
+      const [host] = saved.days[0].entries;
+      const [cafe, courtyard] = host.groupedAttractions ?? [];
+      const returned = { ...cafe, place: "Rome" };
+      saved.unscheduledAttractions = [
+        { ...returned, attractionId: 9, name: "Market" },
+        { ...returned, attractionId: 10, place: "Florence", name: "Bakery" }
+      ];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.delete(
+        `${itineraryUrl}/entries/42/grouped-attractions/8`,
+        () => {
+          host.groupedAttractions = [courtyard];
+          host.timing.end = "2099-06-10T09:40+02:00";
+          saved.unscheduledAttractions.push(returned);
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const dialogs = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const pool = within(
+      await canvas.findByRole("region", { name: "Secondary Spots" })
+    );
+    await user.click(pool.getByRole("button", { name: "Rome" }));
+    await user.click(pool.getByRole("button", { name: "Florence" }));
+    await user.click(pool.getByRole("button", { name: "Secondary Spots 2" }));
+    await user.click(
+      canvas.getByRole("button", { name: "Actions for Luna Cafe" })
+    );
+    await user.click(
+      await dialogs.findByRole("menuitem", { name: "Remove from group" })
+    );
+    const confirm = within(
+      await dialogs.findByRole("dialog", { name: "Remove Luna Cafe?" })
+    );
+    await user.click(
+      confirm.getByRole("button", { name: "Remove attraction" })
+    );
+
+    await waitFor(() =>
+      expect(pool.getByRole("button", { name: "Luna Cafe" })).toHaveFocus()
+    );
+    await expect(
+      pool.getByRole("button", { name: "Florence" })
+    ).toHaveAttribute("aria-expanded", "false");
+  }
+};
+
 export const ExtractsAGroupedAttractionToAnEmptyDayOnlyAfterConfirmation: Story =
   {
     parameters: {
@@ -6346,15 +7181,13 @@ export const ExtractsAGroupedAttractionToAnEmptyDayOnlyAfterConfirmation: Story 
       await expect(
         extracted.getByRole("textbox", { name: "Start clock for Luna Cafe" })
       ).toHaveValue("13:15");
+      const timing = await openEntryTiming(canvasElement, user, "Luna Cafe");
       await expect(
-        extracted.getByRole("textbox", { name: "Planned length for Luna Cafe" })
+        timing.getByRole("textbox", { name: "Planned length for Luna Cafe" })
       ).toHaveValue("5");
       await expect(
-        extracted.getByRole("button", {
-          name: "Lock start for Luna Cafe",
-          pressed: false
-        })
-      ).toBeVisible();
+        extracted.getByRole("button", { name: "Lock start for Luna Cafe" })
+      ).toHaveAttribute("aria-pressed", "false");
       await expect(extracted.getByText("Use the side door.")).toBeVisible();
       await expect(compositionWrites).toHaveBeenCalledTimes(1);
       await expect(compositionWrites).toHaveBeenCalledWith("8", {

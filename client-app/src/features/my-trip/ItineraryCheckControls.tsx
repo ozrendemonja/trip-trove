@@ -9,24 +9,25 @@ import {
   DialogSurface,
   DialogTitle,
   DialogTrigger,
+  Divider,
   Popover,
   PopoverSurface,
   PopoverTrigger,
+  Spinner,
   Tab,
   TabList,
   Text,
   makeStyles,
-  shorthands,
+  mergeClasses,
   tokens,
   useId,
   useModalAttributes
 } from "@fluentui/react-components";
 import {
-  Alert16Regular,
   ArrowClockwise16Regular,
   Warning16Regular
 } from "@fluentui/react-icons";
-import { useState, type ReactElement } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import type {
   ChangeNotice,
   GetItineraryResponse,
@@ -38,23 +39,23 @@ import {
   recordedFactValue
 } from "./AttractionFactsDialog";
 import type { ItineraryTarget } from "./Itinerary";
+import { ItineraryCheckSign } from "./ItineraryCheckSign";
+import {
+  checkSign,
+  checkSummary,
+  remainingWarningsLabel
+} from "./itineraryCheckState";
 import { formatItineraryDate } from "./itineraryDateLabel";
 import { useClasses as useItineraryStyles } from "./Itinerary.styles";
 import {
-  entryWarningLabels,
-  ItineraryWarning,
+  dayWarningRows,
+  WarningRows,
   warningCountLabel,
-  type EntryWarning
+  type WarningRow
 } from "./ItineraryWarning";
-import { isAttractionEntry } from "./itineraryEntries";
 import type { useItineraryCheck } from "./useItineraryCheck";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
-const stateLabels: Record<GetItineraryResponse["checkState"], string> = {
-  NOT_YET_CHECKED: "Not yet checked",
-  MANUALLY_CHECKED: "Manually checked",
-  CHANGED_SINCE_LAST_CHECK: "Changed since last check"
-};
 const reasonLabels: Record<ChangeNotice["reasons"][number], string> = {
   ATTRACTION_ADDED: "Added to the itinerary",
   START_CHANGED: "Start clock changed",
@@ -116,23 +117,66 @@ const sourceValue = (field: SourceChange["field"], value?: string): string => {
   }
 };
 
+// Each quiet action carries its own leading dot. The list is shifted left by
+// one dot and clipped there, so a dot that starts a wrapped line never shows.
+const DOT = "12px";
+
 const useStyles = makeStyles({
-  group: {
-    display: "flex",
-    flexWrap: "wrap",
+  cluster: {
+    display: "inline-flex",
     alignItems: "center",
-    gap: `${tokens.spacingVerticalXXS} ${tokens.spacingHorizontalM}`,
-    paddingBlock: tokens.spacingVerticalXS,
+    columnGap: tokens.spacingHorizontalS,
     minWidth: 0
   },
-  changes: {
-    color: tokens.colorPaletteRedForeground1,
-    backgroundColor: tokens.colorPaletteRedBackground1,
-    ...shorthands.borderColor(tokens.colorPaletteRedBorder1),
-    ":hover": { color: tokens.colorPaletteRedForeground1 },
-    ":active": { color: tokens.colorPaletteRedForeground1 }
+  separator: {
+    alignSelf: "stretch",
+    flexGrow: 0,
+    "@container (max-width: 850px)": { display: "none" }
   },
-  qualification: { color: tokens.colorPaletteRedForeground1 },
+  actions: {
+    display: "inline-flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    minWidth: 0,
+    marginInlineStart: `-${DOT}`,
+    clipPath: `inset(-8px -8px -8px ${DOT})`,
+    color: tokens.colorNeutralForeground2
+  },
+  item: {
+    display: "inline-flex",
+    alignItems: "center",
+    minWidth: 0
+  },
+  dot: {
+    display: "inline-block",
+    flexShrink: 0,
+    width: DOT,
+    textAlign: "center",
+    color: tokens.colorNeutralForeground3
+  },
+  action: {
+    minWidth: 0,
+    minHeight: "20px",
+    paddingInline: tokens.spacingHorizontalXXS,
+    fontWeight: tokens.fontWeightRegular,
+    color: tokens.colorNeutralForeground2,
+    "&[aria-disabled='true']": { color: tokens.colorNeutralForegroundDisabled }
+  },
+  warningAction: {
+    "& .fui-Button__icon": { color: tokens.colorStatusWarningForeground3 }
+  },
+  activity: {
+    display: "inline-flex",
+    alignItems: "center",
+    columnGap: tokens.spacingHorizontalXS,
+    paddingInline: tokens.spacingHorizontalXXS
+  },
+  summary: {
+    display: "grid",
+    rowGap: tokens.spacingVerticalXXS,
+    marginBottom: tokens.spacingVerticalL
+  },
+  hint: { color: tokens.colorNeutralForeground3 },
   details: { maxWidth: "min(300px, 85vw)" },
   hidden: {
     position: "absolute",
@@ -167,77 +211,8 @@ const useStyles = makeStyles({
 
 type DetailTab = "changes" | "warnings";
 
-type WarningRow = {
-  entryId: number;
-  attractionId?: number;
-  date: string;
-  subject: string;
-  warning: EntryWarning;
-};
-
 const warningRows = (itinerary?: GetItineraryResponse): WarningRow[] =>
-  itinerary?.days.flatMap((day) =>
-    day.entries.flatMap((entry, index) => [
-      ...entry.warnings.map((warning) => ({
-        entryId: entry.entryId,
-        attractionId: isAttractionEntry(entry) ? entry.attractionId : undefined,
-        date: day.date,
-        subject:
-          warning === "MISSING_TRANSFER" && day.entries[index + 1]
-            ? `${entry.name} to ${day.entries[index + 1].name}`
-            : entry.name,
-        warning
-      })),
-      ...(isAttractionEntry(entry)
-        ? (entry.groupedAttractions?.flatMap((member) =>
-            member.warnings.map((warning) => ({
-              entryId: entry.entryId,
-              attractionId: member.attractionId,
-              date: day.date,
-              subject: member.name,
-              warning
-            }))
-          ) ?? [])
-        : [])
-    ])
-  ) ?? [];
-
-function WarningRows({
-  rows,
-  onJump,
-  jumpBlocked
-}: {
-  rows: WarningRow[];
-  onJump?: (target: ItineraryTarget) => void;
-  jumpBlocked?: boolean;
-}): ReactElement {
-  const classes = useStyles();
-  return (
-    <ul className={classes.notices}>
-      {rows.map((row) => (
-        <li
-          className={classes.notice}
-          key={`${row.entryId}:${row.attractionId}:${row.warning}`}
-        >
-          <Text weight="semibold">{row.subject}</Text>
-          <Caption1>{formatItineraryDate(row.date)}</Caption1>
-          <ItineraryWarning>{entryWarningLabels[row.warning]}</ItineraryWarning>
-          {onJump && (
-            <DialogTrigger action="close" disableButtonEnhancement>
-              <Button
-                size="small"
-                disabledFocusable={jumpBlocked}
-                onClick={() => onJump(row)}
-              >
-                Go to entry
-              </Button>
-            </DialogTrigger>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
+  itinerary?.days.flatMap(dayWarningRows) ?? [];
 
 function SourceChanges({
   baseline,
@@ -303,7 +278,7 @@ export function ItineraryCheckControls({
 }: Props): ReactElement {
   const classes = useStyles();
   const { triggerAttributes } = useModalAttributes();
-  const detailsId = useId("check-availability");
+  const reasonId = useId("check-availability");
   const changesId = useId("check-changes");
   const warningsId = useId("check-warnings");
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -319,10 +294,24 @@ export function ItineraryCheckControls({
     (confirmation !== saved
       ? "The saved itinerary was refreshed. Close this dialog and confirm again."
       : undefined);
+  const checkInput = { saved, failed, warnings: warnings.length };
+  const summary = checkSummary(checkInput);
+  // Any relevant change makes a checked itinerary "changed" again, so a
+  // second check of a checked itinerary would confirm nothing new.
+  const canCheck = showAction && saved?.checkState !== "MANUALLY_CHECKED";
 
-  const openDetails = (target: DetailTab): void => {
-    setTab(target);
+  const openDetails = (target?: DetailTab): void => {
+    setTab(
+      target ??
+        (notices.length === 0 && warnings.length > 0 ? "warnings" : "changes")
+    );
     setDetailsOpen(true);
+  };
+
+  const openConfirmation = (): void => {
+    if (!saved || unavailableReason) return;
+    setDetailsOpen(false);
+    setConfirmation(saved);
   };
 
   const hasTarget = (notice: ChangeNotice): boolean => {
@@ -334,315 +323,366 @@ export function ItineraryCheckControls({
     );
   };
 
-  return (
-    <div className={classes.group}>
-      <Caption1 role="status">
-        {saved
-          ? stateLabels[saved.checkState]
-          : failed
-            ? "Check state unavailable"
-            : "Loading check state..."}
-      </Caption1>
-      {failed && saved && (
-        <Caption1 className={classes.qualification}>Refresh needed</Caption1>
-      )}
-      {!showAction && failed && (
+  const actions: { key: string; node: ReactNode }[] = [];
+  if (failed)
+    actions.push({
+      key: "retry",
+      node: (
         <Button
           size="small"
-          appearance="subtle"
+          appearance="transparent"
           icon={<ArrowClockwise16Regular />}
           disabledFocusable={loading}
-          aria-label="Retry loading check state"
-          title="Retry loading check state"
+          aria-label={
+            saved
+              ? "Refresh needed: retry loading check state"
+              : "Retry loading check state"
+          }
+          className={classes.action}
           onClick={onRetry}
-        />
-      )}
-      {notices.length > 0 && (
-        <Button
-          {...triggerAttributes}
-          size="small"
-          appearance="outline"
-          aria-haspopup="dialog"
-          icon={<Alert16Regular />}
-          className={classes.changes}
-          onClick={() => openDetails("changes")}
         >
-          {notices.length} {notices.length === 1 ? "change" : "changes"} to
-          check
+          {saved ? "Refresh needed" : "Retry"}
         </Button>
-      )}
-      {warnings.length > 0 && (
+      )
+    });
+  if (warnings.length > 0)
+    actions.push({
+      key: "warnings",
+      node: (
         <Button
           {...triggerAttributes}
           size="small"
-          appearance="outline"
+          appearance="transparent"
           aria-haspopup="dialog"
           icon={<Warning16Regular />}
+          className={mergeClasses(classes.action, classes.warningAction)}
           onClick={() => openDetails("warnings")}
         >
-          {warningCountLabel(warnings.length)}
-          {saved?.checkState === "MANUALLY_CHECKED" &&
-            (warnings.length === 1 ? " remains" : " remain")}
+          {saved?.checkState === "MANUALLY_CHECKED"
+            ? remainingWarningsLabel(warnings.length)
+            : warningCountLabel(warnings.length)}
         </Button>
+      )
+    });
+  if (showAction && (check.activity || check.message))
+    actions.push({
+      key: "activity",
+      node: (
+        <Caption1 role="status" className={classes.activity}>
+          {check.activity && <Spinner size="extra-tiny" />}
+          {check.activity === "saving"
+            ? "Saving check..."
+            : check.activity === "inspecting"
+              ? "Loading saved check state..."
+              : check.message}
+        </Caption1>
+      )
+    });
+  if (showAction && check.unconfirmed)
+    actions.push({
+      key: "inspect",
+      node: (
+        <Button
+          size="small"
+          appearance="transparent"
+          icon={<ArrowClockwise16Regular />}
+          disabledFocusable={!!check.activity}
+          className={classes.action}
+          onClick={() => void check.inspect()}
+        >
+          Inspect saved check state
+        </Button>
+      )
+    });
+  if (showAction && check.requiresRefresh)
+    actions.push({
+      key: "refresh",
+      node: (
+        <Button
+          size="small"
+          appearance="transparent"
+          icon={<ArrowClockwise16Regular />}
+          disabledFocusable={loading}
+          className={classes.action}
+          onClick={onRetry}
+        >
+          Refresh before checking
+        </Button>
+      )
+    });
+  if (showAction && check.rejected)
+    actions.push({
+      key: "dismiss",
+      node: (
+        <Button
+          size="small"
+          appearance="transparent"
+          className={classes.action}
+          onClick={check.discardRejection}
+        >
+          Dismiss check error
+        </Button>
+      )
+    });
+
+  return (
+    <>
+      <ItineraryCheckSign
+        sign={checkSign(checkInput)}
+        onOpen={() => openDetails()}
+      />
+      {actions.length > 0 && (
+        <span className={classes.cluster}>
+          <Divider vertical className={classes.separator} />
+          <span className={classes.actions}>
+            {actions.map((action) => (
+              <span key={action.key} className={classes.item}>
+                <Caption1 aria-hidden="true" className={classes.dot}>
+                  &middot;
+                </Caption1>
+                {action.node}
+              </span>
+            ))}
+          </span>
+        </span>
       )}
-      {(detailsOpen || notices.length > 0 || warnings.length > 0) && (
+      <Dialog
+        open={detailsOpen}
+        onOpenChange={(_event, info) => setDetailsOpen(info.open)}
+      >
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Itinerary check details</DialogTitle>
+            <DialogContent>
+              <div className={classes.summary}>
+                <Text block size={400} weight="semibold">
+                  {summary.heading}
+                </Text>
+                <Text block>{summary.sentence}</Text>
+                {summary.lastChecked && (
+                  <Caption1 block className={classes.hint}>
+                    {summary.lastChecked}
+                  </Caption1>
+                )}
+                {!showAction &&
+                  saved &&
+                  saved.checkState !== "MANUALLY_CHECKED" && (
+                    <Caption1 block className={classes.hint}>
+                      Check the itinerary in the Itinerary step.
+                    </Caption1>
+                  )}
+              </div>
+              {(notices.length > 0 || warnings.length > 0) && (
+                <>
+                  <TabList
+                    selectedValue={tab}
+                    onTabSelect={(_event, { value }) => {
+                      if (value !== "changes" && value !== "warnings") {
+                        throw new Error("Unknown itinerary check details tab.");
+                      }
+                      setTab(value);
+                    }}
+                    aria-label="Check information"
+                  >
+                    <Tab
+                      value="changes"
+                      id={changesId}
+                      aria-controls={`${changesId}-panel`}
+                    >
+                      Changes to check ({notices.length})
+                    </Tab>
+                    <Tab
+                      value="warnings"
+                      id={warningsId}
+                      aria-controls={`${warningsId}-panel`}
+                    >
+                      Warnings ({warnings.length})
+                    </Tab>
+                  </TabList>
+                  <div
+                    role="tabpanel"
+                    id={`${changesId}-panel`}
+                    aria-labelledby={changesId}
+                    hidden={tab !== "changes"}
+                  >
+                    {notices.length === 0 && <p>No changes to check.</p>}
+                    <ul className={classes.notices}>
+                      {notices.map((notice, index) => {
+                        const sourceBaseline = notice.sourceBaseline;
+                        return (
+                          <li
+                            key={
+                              notice.entryId ??
+                              `${notice.date}:${notice.subject}:${index}`
+                            }
+                            className={classes.notice}
+                          >
+                            <Text weight="semibold">{notice.subject}</Text>
+                            <Caption1>
+                              {formatItineraryDate(notice.date)}
+                            </Caption1>
+                            {notice.reasons.length > 0 && (
+                              <ul className={classes.reasons}>
+                                {notice.reasons.map((reason) => (
+                                  <li key={reason}>{reasonLabels[reason]}</li>
+                                ))}
+                              </ul>
+                            )}
+                            {sourceBaseline && notice.sourceChanges && (
+                              <SourceChanges
+                                baseline={sourceBaseline}
+                                changes={notice.sourceChanges}
+                              />
+                            )}
+                            {notice.groupedSourceChanges?.map((member) => (
+                              <div key={member.attractionId}>
+                                <Caption1Strong block>
+                                  {member.subject}
+                                </Caption1Strong>
+                                <SourceChanges
+                                  baseline={member.sourceBaseline}
+                                  changes={member.sourceChanges}
+                                />
+                              </div>
+                            ))}
+                            {hasTarget(notice) && (
+                              <DialogTrigger
+                                action="close"
+                                disableButtonEnhancement
+                              >
+                                <Button
+                                  size="small"
+                                  disabledFocusable={jumpBlocked}
+                                  onClick={() => onJump(notice)}
+                                >
+                                  {notice.entryId === undefined
+                                    ? "Go to day"
+                                    : "Go to entry"}
+                                </Button>
+                              </DialogTrigger>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                  <div
+                    role="tabpanel"
+                    id={`${warningsId}-panel`}
+                    aria-labelledby={warningsId}
+                    hidden={tab !== "warnings"}
+                  >
+                    {warnings.length > 0 ? (
+                      <WarningRows
+                        rows={warnings}
+                        onJump={onJump}
+                        jumpBlocked={jumpBlocked}
+                      />
+                    ) : (
+                      <p>No current-condition warnings.</p>
+                    )}
+                  </div>
+                </>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <DialogTrigger action="close" disableButtonEnhancement>
+                <Button>Close</Button>
+              </DialogTrigger>
+              {canCheck && (
+                <>
+                  <Button
+                    appearance="primary"
+                    aria-haspopup="dialog"
+                    disabledFocusable={!!unavailableReason}
+                    aria-describedby={unavailableReason ? reasonId : undefined}
+                    onClick={openConfirmation}
+                  >
+                    Check itinerary
+                  </Button>
+                  {unavailableReason && (
+                    <>
+                      <span id={reasonId} className={classes.hidden}>
+                        {unavailableReason}
+                      </span>
+                      <Popover>
+                        <PopoverTrigger disableButtonEnhancement>
+                          <Button appearance="subtle">Check details</Button>
+                        </PopoverTrigger>
+                        <PopoverSurface
+                          aria-label="Check details"
+                          className={classes.details}
+                        >
+                          <Text>{unavailableReason}</Text>
+                        </PopoverSurface>
+                      </Popover>
+                    </>
+                  )}
+                </>
+              )}
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+      {showAction && (
         <Dialog
-          open={detailsOpen}
-          onOpenChange={(_event, info) => setDetailsOpen(info.open)}
+          open={!!confirmation}
+          onOpenChange={(_event, info) => {
+            if (!info.open) setConfirmation(undefined);
+          }}
         >
           <DialogSurface>
             <DialogBody>
-              <DialogTitle>Itinerary check details</DialogTitle>
+              <DialogTitle>Check itinerary</DialogTitle>
               <DialogContent>
-                <TabList
-                  selectedValue={tab}
-                  onTabSelect={(_event, { value }) => {
-                    if (value !== "changes" && value !== "warnings") {
-                      throw new Error("Unknown itinerary check details tab.");
-                    }
-                    setTab(value);
-                  }}
-                  aria-label="Check information"
-                >
-                  <Tab
-                    value="changes"
-                    id={changesId}
-                    aria-controls={`${changesId}-panel`}
-                  >
-                    Changes to check ({notices.length})
-                  </Tab>
-                  <Tab
-                    value="warnings"
-                    id={warningsId}
-                    aria-controls={`${warningsId}-panel`}
-                  >
-                    Warnings ({warnings.length})
-                  </Tab>
-                </TabList>
-                <div
-                  role="tabpanel"
-                  id={`${changesId}-panel`}
-                  aria-labelledby={changesId}
-                  hidden={tab !== "changes"}
-                >
-                  {notices.length === 0 && <p>No changes to check.</p>}
-                  <ul className={classes.notices}>
-                    {notices.map((notice, index) => {
-                      const sourceBaseline = notice.sourceBaseline;
-                      return (
-                        <li
-                          key={
-                            notice.entryId ??
-                            `${notice.date}:${notice.subject}:${index}`
-                          }
-                          className={classes.notice}
-                        >
-                          <Text weight="semibold">{notice.subject}</Text>
-                          <Caption1>
-                            {formatItineraryDate(notice.date)}
-                          </Caption1>
-                          {notice.reasons.length > 0 && (
-                            <ul className={classes.reasons}>
-                              {notice.reasons.map((reason) => (
-                                <li key={reason}>{reasonLabels[reason]}</li>
-                              ))}
-                            </ul>
-                          )}
-                          {sourceBaseline && notice.sourceChanges && (
-                            <SourceChanges
-                              baseline={sourceBaseline}
-                              changes={notice.sourceChanges}
-                            />
-                          )}
-                          {notice.groupedSourceChanges?.map((member) => (
-                            <div key={member.attractionId}>
-                              <Caption1Strong block>
-                                {member.subject}
-                              </Caption1Strong>
-                              <SourceChanges
-                                baseline={member.sourceBaseline}
-                                changes={member.sourceChanges}
-                              />
-                            </div>
-                          ))}
-                          {hasTarget(notice) && (
-                            <DialogTrigger
-                              action="close"
-                              disableButtonEnhancement
-                            >
-                              <Button
-                                size="small"
-                                disabledFocusable={jumpBlocked}
-                                onClick={() => onJump(notice)}
-                              >
-                                {notice.entryId === undefined
-                                  ? "Go to day"
-                                  : "Go to entry"}
-                              </Button>
-                            </DialogTrigger>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-                <div
-                  role="tabpanel"
-                  id={`${warningsId}-panel`}
-                  aria-labelledby={warningsId}
-                  hidden={tab !== "warnings"}
-                >
-                  {warnings.length > 0 ? (
-                    <WarningRows
-                      rows={warnings}
-                      onJump={onJump}
-                      jumpBlocked={jumpBlocked}
-                    />
-                  ) : (
-                    <p>No current-condition warnings.</p>
-                  )}
-                </div>
+                <p>
+                  This records your assessment of the whole itinerary, not just
+                  the visible days. It does not guarantee that the itinerary is
+                  feasible.
+                </p>
+                {empty && (
+                  <p>
+                    No attractions or other items are scheduled. This marks the
+                    empty itinerary as checked.
+                  </p>
+                )}
+                {acceptingWarnings.length > 0 && (
+                  <>
+                    <p>
+                      Accepting these warnings does not repair or retime
+                      anything.
+                    </p>
+                    <WarningRows rows={acceptingWarnings} />
+                  </>
+                )}
+                {confirmationProblem && (
+                  <Text role="status">{confirmationProblem}</Text>
+                )}
               </DialogContent>
               <DialogActions>
                 <DialogTrigger action="close" disableButtonEnhancement>
-                  <Button>Close</Button>
+                  <Button>Cancel</Button>
                 </DialogTrigger>
+                <Button
+                  appearance="primary"
+                  disabledFocusable={!!confirmationProblem}
+                  onClick={() => {
+                    if (!confirmation || confirmationProblem) return;
+                    setConfirmation(undefined);
+                    void check.submit(confirmation);
+                  }}
+                >
+                  {acceptingWarnings.length > 0
+                    ? "Accept warnings and mark checked"
+                    : empty
+                      ? "Mark empty itinerary checked"
+                      : "Mark as checked"}
+                </Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>
         </Dialog>
       )}
-      {showAction && (
-        <>
-          <Dialog
-            open={!!confirmation}
-            onOpenChange={(_event, info) =>
-              setConfirmation(info.open ? saved : undefined)
-            }
-          >
-            <DialogTrigger disableButtonEnhancement>
-              <Button
-                size="small"
-                appearance="subtle"
-                disabledFocusable={!!unavailableReason}
-                aria-describedby={unavailableReason ? detailsId : undefined}
-              >
-                Check itinerary
-              </Button>
-            </DialogTrigger>
-            <DialogSurface>
-              <DialogBody>
-                <DialogTitle>Check itinerary</DialogTitle>
-                <DialogContent>
-                  <p>
-                    This records your assessment of the whole itinerary, not
-                    just the visible days. It does not guarantee that the
-                    itinerary is feasible.
-                  </p>
-                  {empty && (
-                    <p>
-                      No attractions or other items are scheduled. This marks
-                      the empty itinerary as checked.
-                    </p>
-                  )}
-                  {acceptingWarnings.length > 0 && (
-                    <>
-                      <p>
-                        Accepting these warnings does not repair or retime
-                        anything.
-                      </p>
-                      <WarningRows rows={acceptingWarnings} />
-                    </>
-                  )}
-                  {confirmationProblem && (
-                    <Text role="status">{confirmationProblem}</Text>
-                  )}
-                </DialogContent>
-                <DialogActions>
-                  <DialogTrigger action="close" disableButtonEnhancement>
-                    <Button>Cancel</Button>
-                  </DialogTrigger>
-                  <Button
-                    appearance="primary"
-                    disabledFocusable={!!confirmationProblem}
-                    onClick={() => {
-                      if (!confirmation || confirmationProblem) return;
-                      setConfirmation(undefined);
-                      void check.submit(confirmation);
-                    }}
-                  >
-                    {acceptingWarnings.length > 0
-                      ? "Accept warnings and mark checked"
-                      : empty
-                        ? "Mark empty itinerary checked"
-                        : "Mark as checked"}
-                  </Button>
-                </DialogActions>
-              </DialogBody>
-            </DialogSurface>
-          </Dialog>
-          {unavailableReason && (
-            <>
-              <span id={detailsId} className={classes.hidden}>
-                {unavailableReason}
-              </span>
-              <Popover>
-                <PopoverTrigger disableButtonEnhancement>
-                  <Button appearance="subtle" size="small">
-                    Check details
-                  </Button>
-                </PopoverTrigger>
-                <PopoverSurface
-                  aria-label="Check details"
-                  className={classes.details}
-                >
-                  <Text>{unavailableReason}</Text>
-                </PopoverSurface>
-              </Popover>
-            </>
-          )}
-          {check.unconfirmed && (
-            <Button
-              appearance="subtle"
-              size="small"
-              icon={<ArrowClockwise16Regular />}
-              disabledFocusable={!!check.activity}
-              onClick={() => void check.inspect()}
-            >
-              Inspect saved check state
-            </Button>
-          )}
-          {check.requiresRefresh && (
-            <Button
-              appearance="subtle"
-              size="small"
-              icon={<ArrowClockwise16Regular />}
-              disabledFocusable={loading}
-              onClick={onRetry}
-            >
-              Refresh before checking
-            </Button>
-          )}
-          {(check.activity || check.message) && (
-            <Caption1 role="status">
-              {check.activity === "saving"
-                ? "Saving check..."
-                : check.activity === "inspecting"
-                  ? "Loading saved check state..."
-                  : check.message}
-            </Caption1>
-          )}
-          {check.rejected && (
-            <Button
-              size="small"
-              appearance="subtle"
-              onClick={check.discardRejection}
-            >
-              Dismiss check error
-            </Button>
-          )}
-        </>
-      )}
-    </div>
+    </>
   );
 }

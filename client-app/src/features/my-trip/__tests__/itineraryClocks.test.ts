@@ -12,6 +12,26 @@ describe("elapsed timing for saved timeline display", () => {
 });
 
 describe("duration and clock input", () => {
+  it("accepts shorthand clocks and preserves explicit dates and seconds", () => {
+    expect(parseTimingEdit("start", "935", "2027-03-29")).toEqual({
+      startTime: "09:35"
+    });
+    expect(parseTimingEdit("end", "2027-03-30 1.15", "2027-03-29")).toEqual({
+      endDate: "2027-03-30",
+      endTime: "01:15"
+    });
+    expect(parseTimingEdit("end", "01:15:30", "2027-03-30")).toEqual({
+      endDate: "2027-03-30",
+      endTime: "01:15:30"
+    });
+  });
+
+  it.each(["9:3", "1260", "24.00"])("rejects an invalid clock %s", (text) => {
+    expect(parseTimingEdit("start", text, "2027-03-29")).toMatch(
+      /Enter a start clock/
+    );
+  });
+
   it("uses the displayed end date unless the user supplies another", () => {
     expect(parseTimingEdit("end", "01:00", "2027-03-29")).toEqual({
       endTime: "01:00",

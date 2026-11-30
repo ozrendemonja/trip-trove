@@ -1,6 +1,6 @@
-import { makeStyles, tokens } from "@fluentui/react-components";
+import { makeStyles, shorthands, tokens } from "@fluentui/react-components";
 
-export const DAY_COLUMN_MIN_WIDTH = 208;
+export const DAY_COLUMN_MIN_WIDTH = 270;
 export const DAY_COLUMN_GAP = 12;
 
 export const useClasses = makeStyles({
@@ -25,6 +25,8 @@ export const useClasses = makeStyles({
     flexGrow: 1,
     gridTemplateColumns: "minmax(0, 232px) minmax(0, 1fr)",
     gap: `${DAY_COLUMN_GAP}px`,
+    "& [draggable=true]": { cursor: "grab" },
+    "& [data-itinerary-dragging]": { opacity: 0.35 },
     "@media (max-width: 600px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
       gridTemplateRows: "auto 1fr"
@@ -32,32 +34,57 @@ export const useClasses = makeStyles({
   },
   unscheduledAttractions: {
     minWidth: 0,
-    alignSelf: "start",
-    maxHeight: "70dvh",
+    minHeight: 0,
+    contain: "size",
     overflowY: "auto",
     overflowWrap: "anywhere",
     "@media (max-width: 600px)": {
+      contain: "none",
       maxHeight: "42dvh"
     }
   },
-  unscheduledHeading: {
+  unscheduledTitle: {
+    display: "flex",
+    alignItems: "center",
+    columnGap: tokens.spacingHorizontalSNudge,
     margin: 0
+  },
+  unscheduledHint: {
+    color: tokens.colorNeutralForeground3
   },
   unscheduledPrepare: {
     minWidth: 0,
     maxWidth: "100%",
     whiteSpace: "normal"
   },
+  unscheduledColumns: {
+    display: "grid",
+    rowGap: tokens.spacingVerticalM
+  },
+  unscheduledDivider: {
+    marginBottom: tokens.spacingVerticalXS
+  },
+  unscheduledToggle: {
+    paddingLeft: 0
+  },
+  unscheduledCity: {
+    color: tokens.colorNeutralForeground3,
+    letterSpacing: "0.08em",
+    textTransform: "uppercase"
+  },
   unscheduledLegend: {
     display: "flex",
     flexWrap: "wrap",
     columnGap: tokens.spacingHorizontalS,
-    color: tokens.colorNeutralForeground2
+    color: tokens.colorNeutralForeground3
   },
   unscheduledGroup: {
     display: "grid",
     minWidth: 0,
     gap: tokens.spacingVerticalXS
+  },
+  unscheduledPanel: {
+    margin: 0
   },
   unscheduledCards: {
     display: "grid",
@@ -68,13 +95,38 @@ export const useClasses = makeStyles({
   },
   unscheduledCard: {
     minWidth: 0,
+    padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalXS} ${tokens.spacingVerticalSNudge} ${tokens.spacingHorizontalS}`,
+    boxShadow: "none",
     ":focus-visible": {
       outline: `2px solid ${tokens.colorStrokeFocus2}`,
       outlineOffset: "-2px"
+    },
+    "@media (hover: hover) and (pointer: fine)": {
+      "&:not(:hover):not(:focus-within) .fui-CardHeader__action [aria-haspopup=menu]:not([aria-expanded=true])":
+        {
+          opacity: 0
+        }
     }
   },
   unscheduledCardHeader: {
     rowGap: tokens.spacingVerticalXXS
+  },
+  unscheduledName: {
+    "& svg": { alignSelf: "start", marginTop: tokens.spacingVerticalXXS },
+    "& .fui-Button": {
+      minHeight: 0,
+      fontSize: tokens.fontSizeBase300,
+      lineHeight: tokens.lineHeightBase300
+    }
+  },
+  unscheduledSecondaryName: {
+    "& .fui-Button": { fontWeight: tokens.fontWeightRegular }
+  },
+  // The add button keeps to the name's line, so the facts below get the
+  // card's full width.
+  unscheduledAdd: {
+    gridRowStart: "1",
+    marginLeft: tokens.spacingHorizontalXS
   },
   attractionName: {
     minWidth: 0,
@@ -91,39 +143,32 @@ export const useClasses = makeStyles({
     columnGap: tokens.spacingHorizontalXS,
     "& svg": { flexShrink: 0, alignSelf: "center" }
   },
-  dragHandle: {
-    display: "inline-flex",
-    flexShrink: 0,
-    alignSelf: "center",
-    padding: tokens.spacingHorizontalXXS,
-    touchAction: "none",
-    "[draggable='true'] &": { cursor: "grab" }
-  },
   dragPreview: {
     position: "fixed",
-    top: 0,
-    left: 0,
-    zIndex: 1,
+    zIndex: 1000,
+    boxSizing: "content-box",
     pointerEvents: "none",
-    maxWidth: "min(240px, 90vw)",
-    backgroundColor: tokens.colorNeutralBackground1,
-    color: tokens.colorNeutralForeground1,
-    boxShadow: tokens.shadow8,
-    borderRadius: tokens.borderRadiusMedium,
-    padding: tokens.spacingHorizontalS,
-    fontSize: tokens.fontSizeBase200,
-    overflowWrap: "anywhere"
+    padding: "12px",
+    margin: "-12px",
+    "& > *": {
+      transform: "rotate(-2deg)",
+      borderRadius: tokens.borderRadiusMedium,
+      backgroundColor: tokens.colorNeutralBackground1,
+      boxShadow: tokens.shadow8
+    }
   },
   unscheduledFacts: {
     display: "flex",
     flexDirection: "column",
-    color: tokens.colorNeutralForeground2
+    gridColumnEnd: "span 2",
+    color: tokens.colorNeutralForeground3
   },
   factsSections: {
     display: "grid",
     rowGap: tokens.spacingVerticalM,
     overflowWrap: "anywhere"
   },
+  factsAction: { textAlign: "end" },
   factsList: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) minmax(0, 2fr)",
@@ -161,10 +206,14 @@ export const useClasses = makeStyles({
     height: 0,
     overflow: "hidden"
   },
-  activeDropTarget: { outline: `2px solid ${tokens.colorBrandStroke1}` },
+  activeDropTarget: { outline: `2px solid ${tokens.colorBrandBackground}` },
+  activeDropDate: { backgroundColor: tokens.colorBrandBackground },
   dayHeading: {
     margin: 0,
     textAlign: "center"
+  },
+  dayDivider: {
+    flexGrow: 0
   },
   dayLabel: {
     display: "flex",
@@ -183,6 +232,13 @@ export const useClasses = makeStyles({
     boxSizing: "border-box",
     paddingBlockStart: tokens.spacingVerticalS
   },
+  // Tucked into the note's top-right corner without making the first line taller.
+  noteEdit: {
+    flexShrink: 0,
+    marginInlineStart: "auto",
+    marginBlock: "-4px",
+    marginInlineEnd: "-6px"
+  },
   notePreview: {
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
@@ -197,79 +253,279 @@ export const useClasses = makeStyles({
     "& textarea": { whiteSpace: "pre-wrap" }
   },
   dateNumber: {
+    position: "relative",
+    overflow: "visible",
     display: "grid",
     placeItems: "center",
     width: "34px",
     height: "34px",
+    minWidth: 0,
+    padding: 0,
+    border: 0,
     borderRadius: tokens.borderRadiusCircular,
     backgroundColor: tokens.colorNeutralBackground3
   },
   timeline: {
+    "--clock-width": "max(48px, 5.5ch)",
+    ":has([data-clock-seconds])": { "--clock-width": "8.5ch" },
+    "--rail-width": "28px",
+    "--rail-start": `calc(var(--clock-width) + ${tokens.spacingHorizontalS})`,
+    "--body-start": `calc(var(--rail-start) + var(--rail-width) + ${tokens.spacingHorizontalS})`,
+    position: "relative",
     display: "grid",
     margin: 0,
     padding: 0,
     listStyleType: "none",
-    rowGap: tokens.spacingVerticalXXS
+    rowGap: tokens.spacingVerticalXXS,
+    "::before": {
+      content: '""',
+      position: "absolute",
+      pointerEvents: "none",
+      top: "10px",
+      bottom: "12px",
+      insetInlineStart: "calc(var(--rail-start) + 7px)",
+      width: "2px",
+      backgroundColor: tokens.colorNeutralStroke2
+    }
   },
   transferLine: {
     justifySelf: "start",
     minWidth: 0,
+    padding: 0,
+    border: 0,
+    columnGap: "20px",
+    fontSize: tokens.fontSizeBase200,
+    fontWeight: tokens.fontWeightRegular,
+    color: tokens.colorNeutralForeground2,
+    "& .fui-Button__icon": {
+      width: "16px",
+      margin: 0,
+      backgroundColor: tokens.colorNeutralBackground1,
+      "& svg": { width: "16px", height: "16px" }
+    },
     whiteSpace: "normal",
     textAlign: "start",
     overflowWrap: "anywhere"
   },
   entry: {
-    display: "grid",
-    gridTemplateColumns: "auto minmax(0, 1fr)",
-    columnGap: tokens.spacingHorizontalS,
+    position: "relative",
     ":focus-visible": {
       outline: `2px solid ${tokens.colorStrokeFocus2}`,
       outlineOffset: "2px"
     }
   },
   clocks: {
-    display: "grid",
-    alignContent: "center",
-    width: "76px",
-    color: tokens.colorNeutralForeground2,
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "end",
+    textAlign: "end",
+    color: tokens.colorNeutralForeground3,
     fontVariantNumeric: "tabular-nums"
   },
   clockInput: {
     minWidth: 0,
     width: "100%",
+    minHeight: 0,
+    padding: 0,
+    border: 0,
+    borderRadius: 0,
+    backgroundColor: "transparent",
+    color: "inherit",
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase200,
     fontVariantNumeric: "tabular-nums",
-    "& input": { minWidth: 0 }
-  },
-  endClock: {
+    "& input": {
+      width: "100%",
+      minWidth: 0,
+      padding: 0,
+      color: "inherit",
+      textAlign: "end",
+      cursor: "text"
+    },
+    ":hover": {
+      textDecorationLine: "underline",
+      textDecorationStyle: "dotted"
+    },
     ":focus-within": {
       position: "relative",
       zIndex: 1,
-      width: "20ch",
       backgroundColor: tokens.colorNeutralBackground1
     }
   },
+  attractionClock: {
+    color: tokens.colorNeutralForeground1,
+    fontWeight: tokens.fontWeightSemibold
+  },
+  endClock: {
+    fontSize: tokens.fontSizeBase200
+  },
+  datedClock: {
+    alignSelf: "start",
+    width: "22ch",
+    "& input": { textAlign: "start" }
+  },
+  startLock: {
+    minWidth: 0,
+    minHeight: 0,
+    marginTop: "3px",
+    padding: "1px 0",
+    fontSize: tokens.fontSizeBase100,
+    lineHeight: tokens.lineHeightBase100,
+    "& .fui-Button__icon": {
+      width: "12px",
+      height: "12px",
+      fontSize: "12px",
+      marginRight: "2px",
+      color: "inherit"
+    },
+    "&:not([aria-disabled=true])": {
+      color: tokens.colorNeutralForeground3,
+      "&:hover, &:hover:active": {
+        color: tokens.colorNeutralForeground2,
+        backgroundColor: tokens.colorSubtleBackgroundHover
+      }
+    },
+    "&[aria-pressed=true]:not([aria-disabled=true])": {
+      color: tokens.colorNeutralForeground2
+    }
+  },
+  attractionStartLock: {
+    fontWeight: tokens.fontWeightSemibold
+  },
   entryCard: {
-    minWidth: 0
+    display: "grid",
+    gridTemplateColumns:
+      "var(--clock-width) var(--rail-width) minmax(0, 1fr) auto",
+    columnGap: tokens.spacingHorizontalS,
+    alignItems: "start",
+    borderRadius: tokens.borderRadiusMedium,
+    // Row controls wait for hover or focus; a fixed start's lock and an open
+    // menu's trigger stay visible.
+    "@media (hover: hover) and (pointer: fine)": {
+      "&:not(:hover):not(:focus-within) .fui-ToggleButton[aria-pressed=false], &:not(:hover):not(:focus-within) [aria-haspopup=menu]:not([aria-expanded=true])":
+        {
+          opacity: 0
+        }
+    }
+  },
+  timelineMarker: {
+    display: "grid",
+    placeItems: "center",
+    width: "16px",
+    height: "20px",
+    backgroundColor: tokens.colorNeutralBackground1,
+    color: tokens.colorNeutralForeground2,
+    "& svg": { width: "16px", height: "16px" }
+  },
+  entryBody: {
+    minWidth: 0,
+    "& .fui-Button": {
+      minHeight: 0,
+      border: 0,
+      fontSize: tokens.fontSizeBase300,
+      lineHeight: tokens.lineHeightBase300,
+      ":hover": {
+        textDecorationLine: "underline",
+        textDecorationStyle: "dotted"
+      }
+    }
+  },
+  typedBody: {
+    "& .fui-Button": {
+      color: tokens.colorNeutralForeground2,
+      fontSize: tokens.fontSizeBase200,
+      fontWeight: tokens.fontWeightRegular,
+      lineHeight: tokens.lineHeightBase200
+    }
+  },
+  entryKind: {
+    color: tokens.colorNeutralForeground3
+  },
+  timelineMeta: {
+    color: tokens.colorNeutralForeground3
+  },
+  timelineNote: {
+    display: "inline-flex",
+    alignItems: "flex-start",
+    gap: tokens.spacingHorizontalXS,
+    marginTop: tokens.spacingVerticalXS,
+    maxWidth: "100%",
+    boxSizing: "border-box",
+    paddingBlockStart: tokens.spacingVerticalSNudge,
+    "& svg": { flexShrink: 0, marginTop: "1px" }
+  },
+  compactNote: {
+    padding: `${tokens.spacingVerticalXXS} ${tokens.spacingHorizontalSNudge}`,
+    backgroundColor: "#fffbe0",
+    border: "1px solid #eadc8e",
+    borderRadius: tokens.borderRadiusMedium
   },
   entryGrouping: {
-    gridColumn: 2,
-    paddingInlineStart: tokens.spacingHorizontalM,
+    marginInlineStart: "var(--body-start)",
     minWidth: 0
+  },
+  groupedAttractions: {
+    position: "relative",
+    marginBlock: tokens.spacingVerticalXS,
+    "::before": {
+      content: '""',
+      position: "absolute",
+      insetBlock: 0,
+      insetInlineStart: "7px",
+      width: "2px",
+      backgroundColor: tokens.colorNeutralStroke2
+    }
+  },
+  groupedCaption: {
+    paddingInlineStart: tokens.spacingHorizontalXL,
+    color: tokens.colorNeutralForeground3
   },
   groupedMembers: {
     display: "grid",
     gap: tokens.spacingVerticalXS,
     listStyleType: "none",
     padding: 0,
-    marginBlock: tokens.spacingVerticalXS,
-    borderInlineStartWidth: "2px",
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: tokens.colorNeutralStroke2,
-    paddingInlineStart: tokens.spacingHorizontalS
+    margin: 0
+  },
+  groupedMember: {
+    position: "relative",
+    display: "grid",
+    gridTemplateColumns: "16px minmax(0, 1fr) auto",
+    columnGap: tokens.spacingHorizontalXS,
+    alignItems: "start",
+    "@media (hover: hover) and (pointer: fine)": {
+      "&:not(:hover):not(:focus-within) > [aria-haspopup=menu]:not([aria-expanded=true])":
+        {
+          opacity: 0
+        }
+    }
+  },
+  groupedMarker: {
+    display: "grid",
+    placeItems: "center",
+    height: tokens.lineHeightBase300,
+    "& svg": {
+      width: "12px",
+      height: "12px",
+      borderRadius: tokens.borderRadiusCircular,
+      backgroundColor: tokens.colorNeutralBackground1
+    }
   },
   groupedMemberLabel: {
-    flexWrap: "wrap",
-    minWidth: 0
+    display: "flex",
+    columnGap: tokens.spacingHorizontalXS,
+    "& > div": { minWidth: 0 },
+    "& > svg": {
+      flexShrink: 0,
+      width: "14px",
+      height: "14px",
+      marginTop: tokens.spacingVerticalXXS
+    },
+    "& .fui-Button": {
+      minHeight: 0,
+      border: 0
+    }
   },
   groupingPicker: {
     display: "grid",
@@ -283,28 +539,14 @@ export const useClasses = makeStyles({
     maxHeight: "12rem",
     overflowY: "auto"
   },
-  entryHeader: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: tokens.spacingHorizontalXS
-  },
-  entryActions: {
-    display: "flex",
-    flexShrink: 0,
-    alignItems: "center"
-  },
   positionFields: {
     display: "grid",
     rowGap: tokens.spacingVerticalM
   },
-  plannedLength: {
-    display: "flex",
-    alignItems: "baseline",
-    flexWrap: "wrap",
-    columnGap: tokens.spacingHorizontalXS,
-    "& > span:last-child": { width: "80px", maxWidth: "100%" }
+  timingControls: {
+    display: "grid",
+    justifyItems: "start",
+    gap: tokens.spacingVerticalS
   },
   entryMessage: {
     gridColumn: "1 / -1",
@@ -313,26 +555,65 @@ export const useClasses = makeStyles({
   entryError: {
     color: tokens.colorStatusDangerForeground1
   },
-  freeTime: {
-    color: tokens.colorNeutralForeground2,
-    borderInlineStartColor: tokens.colorNeutralStroke2,
-    borderInlineStartStyle: "solid",
-    borderInlineStartWidth: "1px",
-    paddingInlineStart: tokens.spacingHorizontalS
+  timelineConnector: {
+    position: "relative",
+    paddingInlineStart: "var(--rail-start)"
   },
   gapItemActions: {
     display: "flex",
     alignItems: "center",
-    columnGap: tokens.spacingHorizontalS
+    columnGap: tokens.spacingHorizontalL,
+    fontStyle: "italic",
+    color: tokens.colorNeutralForeground3,
+    "@media (hover: hover) and (pointer: fine)": {
+      "& .fui-Button": { opacity: 0 },
+      "&:hover .fui-Button, & .fui-Button:focus-visible, & .fui-Button[aria-expanded=true]":
+        {
+          opacity: 1
+        }
+    },
+    "& .fui-Button": {
+      minWidth: "24px",
+      width: "24px",
+      minHeight: "24px",
+      marginInlineStart: "-4px",
+      padding: 0,
+      border: 0
+    },
+    "& .fui-Button__icon": {
+      width: "16px",
+      height: "16px",
+      borderRadius: tokens.borderRadiusSmall,
+      border: `1px solid ${tokens.colorNeutralStroke2}`,
+      backgroundColor: tokens.colorNeutralBackground1
+    }
   },
   dropSlot: {
-    minHeight: "6px",
-    borderBlockStartWidth: "2px",
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: "transparent"
+    minHeight: "6px"
   },
   activeDropSlot: {
-    borderBlockStartColor: tokens.colorBrandStroke1,
+    "::after": {
+      content: '""',
+      position: "absolute",
+      pointerEvents: "none",
+      insetInline: 0,
+      bottom: 0,
+      height: "3px",
+      borderRadius: tokens.borderRadiusSmall,
+      backgroundColor: tokens.colorBrandBackground
+    },
+    ":last-child::after": { top: 0, bottom: "auto" }
+  },
+  emptyDropSlot: {
+    display: "grid",
+    placeItems: "center",
+    minHeight: "72px",
+    border: `1px dashed ${tokens.colorNeutralStroke1}`,
+    borderRadius: tokens.borderRadiusMedium,
+    color: tokens.colorNeutralForeground3
+  },
+  activeEmptyDropSlot: {
+    ...shorthands.borderColor(tokens.colorBrandBackground),
     backgroundColor: tokens.colorBrandBackground2
   },
   entryDraft: {

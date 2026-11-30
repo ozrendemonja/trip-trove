@@ -1,7 +1,9 @@
 import { Button } from "@fluentui/react-components";
-import { ReOrderDotsVertical20Regular } from "@fluentui/react-icons";
 import {
+  createContext,
+  useContext,
   useRef,
+  useState,
   type DragEvent,
   type HTMLAttributes,
   type ReactElement
@@ -14,7 +16,11 @@ import type {
 } from "../../clients/manager";
 import { useClasses } from "./Itinerary.styles";
 import { clockOffset, localClock } from "./itineraryClocks";
-import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
+import {
+  isAttractionEntry,
+  type ItineraryAttraction,
+  type ItineraryEntry
+} from "./itineraryEntries";
 
 type Day = GetItineraryResponse["days"][number];
 type Attraction = GetItineraryResponse["unscheduledAttractions"][number];
@@ -33,8 +39,6 @@ export type DraggedItineraryItem =
   | { kind: "entry"; entry: ItineraryEntry }
   | GroupMemberItem;
 
-export type ItineraryAttraction =
-  Attraction | AttractionEntry | GroupedAttraction;
 export type OpenAttractionFacts = (
   attractionId: number,
   trigger: HTMLButtonElement
@@ -51,6 +55,71 @@ export const attractionNameId = (attractionId: number): string =>
 const controlSelector =
   "button, a[href], input, select, textarea, label, [contenteditable], [role='menuitem']";
 
+function identifyCard(item: DraggedItineraryItem): {
+  key: string;
+  subject: ItineraryAttraction | ItineraryEntry;
+} {
+  switch (item.kind) {
+    case "entry":
+      return { key: `entry:${item.entry.entryId}`, subject: item.entry };
+    case "pool":
+      return {
+        key: `pool:${item.attraction.attractionId}`,
+        subject: item.attraction
+      };
+    case "member":
+      return {
+        key: `member:${item.member.attractionId}`,
+        subject: item.member
+      };
+  }
+}
+
+const CarriedCard = createContext<string | undefined>(undefined);
+
+export function ItineraryDragArea({
+  dragged,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & {
+  dragged?: DraggedItineraryItem;
+}): ReactElement {
+  return (
+    <CarriedCard value={dragged && identifyCard(dragged).key}>
+      <div {...props} />
+    </CarriedCard>
+  );
+}
+
+function setCardDragImage(
+  event: DragEvent<HTMLElement>,
+  previewClass: string
+): void {
+  const source = event.currentTarget;
+  const bounds = source.getBoundingClientRect();
+  const preview = source.ownerDocument.createElement("div");
+  preview.className = previewClass;
+  preview.inert = true;
+  preview.setAttribute("aria-hidden", "true");
+  preview.style.width = `${bounds.width}px`;
+  preview.style.left = `${bounds.left}px`;
+  preview.style.top = `${bounds.top}px`;
+
+  const card = source.cloneNode(true) as HTMLElement;
+  card.removeAttribute("id");
+  card.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+  preview.append(card);
+  // Keep the row's inherited grid dimensions and Fluent theme in the snapshot.
+  source.after(preview);
+  const { left, top } = preview.getBoundingClientRect();
+  event.dataTransfer.setDragImage(
+    preview,
+    Math.max(0, event.clientX - left),
+    Math.max(0, event.clientY - top)
+  );
+  // The browser carries the snapshot; don't leave a second card on the page.
+  window.setTimeout(() => preview.remove(), 0);
+}
+
 export function useItineraryCard({
   item,
   blocked,
@@ -58,7 +127,8 @@ export function useItineraryCard({
   onRelease,
   onOpenFacts,
   onOpenItem,
-  description
+  description,
+  displayName
 }: {
   item: DraggedItineraryItem;
   blocked: boolean;
@@ -67,28 +137,24 @@ export function useItineraryCard({
   onOpenFacts: OpenAttractionFacts;
   onOpenItem?: OpenTypedItem;
   description?: string;
+  displayName?: string;
 }): {
   interaction: Pick<
     HTMLAttributes<HTMLElement>,
     | "draggable"
     | "onPointerDown"
     | "onPointerUp"
-    | "onClick"
+    | "onPointerCancel"
     | "onDragStart"
     | "onDragEnd"
-  >;
+  > & { "data-itinerary-dragging"?: true };
   nameButton: ReactElement;
-  dragHandle: ReactElement;
 } {
   const classes = useClasses();
-  const subject =
-    item.kind === "pool"
-      ? item.attraction
-      : item.kind === "entry"
-        ? item.entry
-        : item.member;
+  const { key, subject } = identifyCard(item);
+  const dragging = useContext(CarriedCard) === key;
   const trigger = useRef<HTMLButtonElement>(null);
-  const pressedControl = useRef(false);
+  const [pressedControl, setPressedControl] = useState(false);
   const didDrag = useRef(false);
   const isIndependentControl = (target: Element): boolean => {
     const control = target.closest(controlSelector);
@@ -96,36 +162,22 @@ export function useItineraryCard({
   };
   return {
     interaction: {
-      draggable: !blocked,
+      draggable: !blocked && !pressedControl,
+      "data-itinerary-dragging": dragging || undefined,
       onPointerDown: ({ target }) => {
         didDrag.current = false;
-        pressedControl.current =
-          target instanceof Element && isIndependentControl(target);
+        // Native dragstart targets the draggable ancestor, not the pressed input or button.
+        setPressedControl(
+          target instanceof Element && isIndependentControl(target)
+        );
       },
-      onPointerUp: () => {
-        pressedControl.current = false;
-      },
-      onClick: ({ currentTarget, target, detail, defaultPrevented }) => {
-        if (
-          defaultPrevented ||
-          (detail !== 0 && didDrag.current) ||
-          !(target instanceof Element) ||
-          !currentTarget.contains(target) ||
-          isIndependentControl(target) ||
-          !trigger.current
-        )
-          return;
-        if ("attractionId" in subject) {
-          onOpenFacts(subject.attractionId, trigger.current);
-        } else if (!blocked) {
-          onOpenItem?.(subject, trigger.current);
-        }
-      },
+      onPointerUp: () => setPressedControl(false),
+      onPointerCancel: () => setPressedControl(false),
       onDragStart: (event) => {
         const { dataTransfer, currentTarget, target } = event;
         if (
           blocked ||
-          pressedControl.current ||
+          pressedControl ||
           !(target instanceof Element) ||
           !currentTarget.contains(target) ||
           isIndependentControl(target)
@@ -134,23 +186,12 @@ export function useItineraryCard({
           return;
         }
         didDrag.current = true;
-        const category = (
-          "attractionId" in subject ? subject.category : subject.kind
-        )
-          .toLowerCase()
-          .replaceAll("_", " ");
-        const preview = currentTarget.ownerDocument.createElement("div");
-        preview.className = classes.dragPreview;
-        preview.textContent = `${subject.name} · ${category}`;
-        currentTarget.ownerDocument.body.append(preview);
         dataTransfer.effectAllowed = item.kind === "pool" ? "copy" : "move";
         dataTransfer.setData(
           "application/x-trip-trove-itinerary",
           subject.name
         );
-        dataTransfer.setDragImage(preview, 12, 12);
-        // Keep the element alive for the browser's drag snapshot, not as an overlay.
-        requestAnimationFrame(() => preview.remove());
+        setCardDragImage(event, classes.dragPreview);
         onGrab(item);
       },
       onDragEnd: onRelease
@@ -170,18 +211,17 @@ export function useItineraryCard({
         aria-description={description}
         disabledFocusable={!("attractionId" in subject) && blocked}
         className={classes.attractionName}
+        onClick={({ currentTarget, detail, defaultPrevented }) => {
+          if (defaultPrevented || (detail !== 0 && didDrag.current)) return;
+          if ("attractionId" in subject) {
+            onOpenFacts(subject.attractionId, currentTarget);
+          } else if (!blocked) {
+            onOpenItem?.(subject, currentTarget);
+          }
+        }}
       >
-        {subject.name}
+        {displayName ?? subject.name}
       </Button>
-    ),
-    dragHandle: (
-      <span
-        aria-hidden="true"
-        title={`Drag ${subject.name}`}
-        className={classes.dragHandle}
-      >
-        <ReOrderDotsVertical20Regular />
-      </span>
     )
   };
 }
@@ -221,6 +261,15 @@ export function dropSlot(event: DragEvent<HTMLElement>, day: Day): number {
       const index = Number(entry.dataset.itineraryEntryIndex);
       return event.clientY < top + height / 2 ? index : index + 1;
     }
+  }
+  // The column header and whitespace between rows also have a position.
+  const entries = event.currentTarget.querySelectorAll<HTMLElement>(
+    "[data-itinerary-entry-index]"
+  );
+  for (const entry of entries) {
+    const { top, height } = entry.getBoundingClientRect();
+    if (event.clientY < top + height / 2)
+      return Number(entry.dataset.itineraryEntryIndex);
   }
   return day.entries.length;
 }

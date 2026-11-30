@@ -40,6 +40,10 @@ export const useClasses = makeStyles({
     minHeight: "32px"
   },
   identity: {
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: tokens.spacingHorizontalS,
+    rowGap: tokens.spacingVerticalXXS,
     minWidth: 0
   },
   name: {

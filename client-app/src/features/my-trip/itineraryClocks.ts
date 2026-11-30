@@ -1,3 +1,4 @@
+import type { ItineraryTimingResponse } from "../../clients/manager";
 import type {
   AddItemEdit,
   EntryEdit,
@@ -28,11 +29,61 @@ const datedClockPattern = /^(\d{4}-\d{2}-\d{2})\s+(.+)$/;
 export const isLocalClock = (value: string): boolean =>
   clockPattern.test(value);
 
+export const clockIncludesSeconds = (clock: string): boolean =>
+  clock.split(":").length === 3;
+
+export const startsWithClockDate = (text: string): boolean =>
+  /^\d{4}-/.test(text.trimStart());
+
+function normalizeEnteredClock(value: string): string | undefined {
+  if (isLocalClock(value)) return value;
+  const parts = /^(\d{1,2})[:.]?(\d{2})$/.exec(value);
+  if (!parts) return;
+  const clock = `${parts[1].padStart(2, "0")}:${parts[2]}`;
+  return isLocalClock(clock) ? clock : undefined;
+}
+
 export const clockOffset = (clock: string): string =>
   clock.match(offsetPattern)?.[0] ?? "";
 
 export const localClock = (dateTime: string): string =>
   dateTime.slice(11).replace(offsetPattern, "");
+
+export const utcOffsetLabel = (offset: string): string =>
+  `UTC${offset === "Z" ? "+00:00" : offset}`;
+
+interface DisplayClock {
+  clock: string;
+  date: string;
+  offset?: string;
+  title: string;
+}
+
+export function timelineClockLabels(
+  { start, end, zone, repeatedStart, repeatedEnd }: ItineraryTimingResponse,
+  arrivalZone = zone
+): { start: DisplayClock; end: DisplayClock } {
+  const startOffset = clockOffset(start);
+  const endOffset = clockOffset(end);
+  const label = (
+    iso: string,
+    localZone: string,
+    offset: string,
+    repeated?: boolean
+  ): DisplayClock => ({
+    clock: localClock(iso),
+    date: iso.slice(0, 10),
+    offset:
+      startOffset !== endOffset || repeated
+        ? utcOffsetLabel(offset)
+        : undefined,
+    title: `${iso} (${localZone})`
+  });
+  return {
+    start: label(start, zone, startOffset, repeatedStart),
+    end: label(end, arrivalZone, endOffset, repeatedEnd)
+  };
+}
 
 function instant(dateTime: string): number {
   const offset = clockOffset(dateTime);
@@ -84,14 +135,13 @@ export function parseTimingEdit(
         : "Enter a positive planned length in whole minutes.";
   }
   if (field === "start") {
-    return isLocalClock(value)
-      ? { startTime: value }
-      : "Enter a start clock in HH:mm format.";
+    const startTime = normalizeEnteredClock(value);
+    return startTime ? { startTime } : "Enter a start clock in HH:mm format.";
   }
 
   const datedClock = value.match(datedClockPattern);
-  const endTime = datedClock?.[2] ?? value;
-  return isLocalClock(endTime)
+  const endTime = normalizeEnteredClock(datedClock?.[2] ?? value);
+  return endTime
     ? { endTime, endDate: datedClock?.[1] ?? displayedEndDate }
     : "Enter an end clock as HH:mm, or YYYY-MM-DD HH:mm for another date.";
 }

@@ -8,19 +8,36 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Field,
+  Input,
   MessageBar,
   MessageBarActions,
   MessageBarBody,
   Spinner,
   Subtitle2
 } from "@fluentui/react-components";
-import { Fragment, useEffect, useId, useState, type ReactElement } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useState,
+  type ReactElement,
+  type ReactNode
+} from "react";
+import { PermanentlyClosedSince } from "../../shared/attraction-status/PermanentlyClosedStatus";
+import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
 import type { Attraction } from "../continent/domain/Attraction.types";
 import { getAttractionById } from "../continent/infra/ManagerApi";
 import "../AI-table/styles/AttractionItem.css";
 import { useClasses } from "./Itinerary.styles";
-import type { ItineraryAttraction } from "./ItineraryDrag";
+import type { ItineraryAttraction } from "./itineraryEntries";
 import { elapsedMinutes } from "./itineraryClocks";
+import {
+  editKind,
+  visitDurationKey,
+  type ItineraryTimingEditing
+} from "./useItineraryTimingEdit";
+import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
 export const recordedFactValue = (value?: string): string =>
   value?.trim() ? value : "Not recorded";
@@ -46,11 +63,9 @@ export const formatVisitPeriod = (from?: string, to?: string): string => {
 type Fact = readonly [label: string, value: string];
 
 function catalogueFacts(attraction: Attraction): Fact[] {
-  const { address, destination, optimalVisitPeriod, permanentlyClosedAt } =
-    attraction;
+  const { address, destination, optimalVisitPeriod } = attraction;
   const { countryName, regionName, cityName, isCountrywide } = destination;
   return [
-    ["Name", attraction.name.name],
     ["Address", recordedFactValue(address.streetAddress)],
     [
       "Location",
@@ -78,22 +93,20 @@ function catalogueFacts(attraction: Attraction): Fact[] {
         optimalVisitPeriod?.fromDate,
         optimalVisitPeriod?.toDate
       )
-    ],
-    [
-      "Permanent closure",
-      permanentlyClosedAt
-        ? `Permanently closed since ${formatDate(permanentlyClosedAt)}`
-        : "Not permanently closed"
     ]
   ];
 }
 
 function FactsSection({
   title,
-  facts
+  facts,
+  action,
+  children
 }: {
   title: string;
   facts: Fact[];
+  action?: ReactNode;
+  children?: ReactNode;
 }): ReactElement {
   const classes = useClasses();
   const headingId = useId();
@@ -102,6 +115,7 @@ function FactsSection({
       <Subtitle2 as="h3" id={headingId}>
         {title}
       </Subtitle2>
+      {children}
       <dl className={classes.factsList}>
         {facts.map(([label, value]) => (
           <Fragment key={label}>
@@ -112,6 +126,7 @@ function FactsSection({
           </Fragment>
         ))}
       </dl>
+      {action && <div className={classes.factsAction}>{action}</div>}
     </section>
   );
 }
@@ -165,17 +180,62 @@ type CatalogueRead =
 export function AttractionFactsDialog({
   attraction,
   importance,
+  editing,
+  blocked,
+  onDurationSaved,
   onClose,
   onEditTripData
 }: {
   attraction: ItineraryAttraction;
   importance: string;
+  editing: ItineraryTimingEditing;
+  blocked: boolean;
+  onDurationSaved: (duration: string) => void;
   onClose: () => void;
   onEditTripData: () => void;
 }): ReactElement {
   const classes = useClasses();
-  const { attractionId, workingHours, visitDuration, mustVisit, tripNote } =
-    attraction;
+  const { attractionId, workingHours, visitDuration, tripNote } = attraction;
+  const formId = useId();
+  const [draft, setDraft] = useState<string>();
+  const [error, setError] = useState<string>();
+  const duration = (draft ?? visitDuration ?? "").trim();
+  const changed =
+    draft !== undefined && duration !== (visitDuration?.trim() ?? "");
+  const durationEditKey = visitDurationKey(attractionId);
+  const pending =
+    editing.pending && editKind(editing.pending.edit) === durationEditKey
+      ? editing.pending
+      : undefined;
+  const rejection = editing.rejections.find(
+    ({ edit }) => editKind(edit) === durationEditKey
+  );
+  const problem =
+    pending?.recovery === "unconfirmed"
+      ? "The visit duration save couldn't be confirmed. Inspect the saved itinerary before trying again."
+      : pending?.recovery === "refresh"
+        ? "The visit duration was saved, but the itinerary couldn't be refreshed."
+        : (error ?? rejection?.message);
+  const cancel = (): void => {
+    if (pending) return;
+    if (rejection) editing.discardRejection(undefined, durationEditKey);
+    onClose();
+  };
+  const save = (): void => {
+    if (blocked || !changed) return;
+    setError(undefined);
+    void editing
+      .saveVisitDuration(
+        attractionId,
+        duration,
+        (_saved, _outcome, applied) => {
+          if (applied) onDurationSaved(duration);
+        }
+      )
+      .then((failure) => setError(failure?.message));
+  };
+  usePlanningDraft(changed, cancel);
+  useSaveShortcut(save, changed);
   const [catalogue, setCatalogue] = useState<CatalogueRead>({
     status: "loading"
   });
@@ -196,7 +256,7 @@ export function AttractionFactsDialog({
     <Dialog
       open
       onOpenChange={(_event, data) => {
-        if (!data.open) onClose();
+        if (!data.open) cancel();
       }}
     >
       <DialogSurface>
@@ -211,12 +271,52 @@ export function AttractionFactsDialog({
               title="Trip data"
               facts={[
                 ["Working hours", recordedFactValue(workingHours)],
-                ["Visit duration", recordedFactValue(visitDuration)],
-                ["Must-visit", mustVisit ? "Yes" : "No"],
                 ["Importance", importance],
                 ["Trip note", recordedFactValue(tripNote)]
               ]}
-            />
+              action={
+                !changed &&
+                !pending && (
+                  <Button
+                    appearance="secondary"
+                    size="small"
+                    onClick={onEditTripData}
+                  >
+                    Edit trip data on board
+                  </Button>
+                )
+              }
+            >
+              <form
+                id={formId}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  save();
+                }}
+              >
+                <Field
+                  label="Visit duration"
+                  hint="Suggested time, e.g. 1h 30m-2h. Changing it does not change the scheduled length."
+                >
+                  <Input
+                    value={draft ?? visitDuration ?? ""}
+                    maxLength={64}
+                    readOnly={blocked}
+                    onChange={(_event, { value }) => {
+                      setDraft(value);
+                      setError(undefined);
+                      if (rejection)
+                        editing.discardRejection(undefined, durationEditKey);
+                    }}
+                  />
+                </Field>
+                {problem && (
+                  <MessageBar intent={pending?.recovery ? "warning" : "error"}>
+                    <MessageBarBody>{problem}</MessageBarBody>
+                  </MessageBar>
+                )}
+              </form>
+            </FactsSection>
             {"timing" in attraction && (
               <FactsSection
                 title="Entry data"
@@ -264,14 +364,35 @@ export function AttractionFactsDialog({
               <FactsSection
                 title="Catalogue facts"
                 facts={catalogueFacts(catalogue.value)}
-              />
+              >
+                <PermanentlyClosedSince
+                  closedAt={catalogue.value.permanentlyClosedAt}
+                />
+              </FactsSection>
             )}
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>Close</Button>
-            <Button appearance="primary" onClick={onEditTripData}>
-              Edit trip data on board
+            <Button disabled={!!pending} onClick={cancel}>
+              {changed ? "Cancel" : "Close"}
             </Button>
+            {pending?.recovery ? (
+              <Button
+                appearance="primary"
+                disabled={!!pending.activity}
+                onClick={() => void editing.inspect()}
+              >
+                Inspect saved itinerary
+              </Button>
+            ) : (
+              <Button
+                appearance="primary"
+                form={formId}
+                type="submit"
+                disabled={blocked || !changed}
+              >
+                {pending?.activity ? "Saving..." : "Save"}
+              </Button>
+            )}
           </DialogActions>
         </DialogBody>
       </DialogSurface>

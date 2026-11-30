@@ -1,6 +1,7 @@
 import {
   Button,
   Caption1,
+  Caption2,
   Dialog,
   DialogActions,
   DialogBody,
@@ -295,8 +296,8 @@ function GroupMemberRow({
   const classes = useClasses();
   const menuButton = useRef<HTMLButtonElement>(null);
   const { host, member } = item;
-  const { Icon, tone, label } = attractionImportance(member);
-  const { interaction, nameButton, dragHandle } = useItineraryCard({
+  const { Marker, Star, tone, label } = attractionImportance(member);
+  const { interaction, nameButton } = useItineraryCard({
     item,
     blocked,
     onGrab,
@@ -308,82 +309,91 @@ function GroupMemberRow({
     onChangeMember({ item, action, trigger: menuButton.current ?? undefined });
   };
   return (
-    <li data-itinerary-group-member-index={index} {...interaction}>
-      <div className={classes.entryHeader}>
-        <div
-          className={mergeClasses(
-            classes.iconLabel,
-            classes.groupedMemberLabel
-          )}
-        >
-          {dragHandle}
-          <Icon aria-hidden className={classes[tone]} />
-          {nameButton}
-          <Caption1>
-            {readableFactValue(member.category)} · {member.contributionMinutes}{" "}
-            min
-          </Caption1>
+    <li
+      className={classes.groupedMember}
+      data-itinerary-group-member-index={index}
+      {...interaction}
+    >
+      <span
+        title={`Drag ${member.name}`}
+        className={mergeClasses(
+          classes.groupedMarker,
+          tone === "faint" && classes.faint
+        )}
+      >
+        <Marker aria-hidden />
+      </span>
+      <div>
+        <div className={classes.groupedMemberLabel} title={label}>
+          {Star && <Star aria-hidden className={classes.star} />}
+          <div>
+            {nameButton}
+            <Caption1 block className={classes.timelineMeta}>
+              {readableFactValue(member.category)} ·{" "}
+              {member.contributionMinutes} min
+            </Caption1>
+          </div>
         </div>
-        <Menu>
-          <MenuTrigger disableButtonEnhancement>
-            <Button
-              ref={menuButton}
-              appearance="subtle"
-              size="small"
-              icon={<MoreHorizontal16Regular />}
-              aria-label={`Actions for ${member.name}`}
-              disabledFocusable={blocked}
-            />
-          </MenuTrigger>
-          <MenuPopover>
-            <MenuList>
-              <MenuItem
-                disabled={blocked}
-                aria-haspopup="dialog"
-                onClick={() => choose("edit-group-member-contribution")}
-              >
-                Edit contribution...
-              </MenuItem>
-              <MenuItem
-                disabled={blocked || index === 0}
-                onClick={() => onReorder(host, member.attractionId, index - 1)}
-              >
-                Move up
-              </MenuItem>
-              <MenuItem
-                disabled={blocked || last}
-                onClick={() => onReorder(host, member.attractionId, index + 1)}
-              >
-                Move down
-              </MenuItem>
-              <MenuItem
-                disabled={blocked}
-                onClick={() => choose("extract-group-member")}
-              >
-                Extract to day...
-              </MenuItem>
-              <MenuItem
-                disabled={blocked || !canRegroup}
-                onClick={() => choose("move-group-member")}
-              >
-                Move to another entry...
-              </MenuItem>
-              <MenuItem
-                disabled={blocked}
-                onClick={() => choose("remove-group-member")}
-              >
-                Remove from group
-              </MenuItem>
-            </MenuList>
-          </MenuPopover>
-        </Menu>
+        <TripAttractionNote note={member.tripNote} />
+        {member.warnings.map((warning) => (
+          <ItineraryWarning key={warning}>
+            {entryWarningLabels[warning]}
+          </ItineraryWarning>
+        ))}
       </div>
-      <TripAttractionNote note={member.tripNote} />
-      {member.warnings.map((warning) => (
-        <ItineraryWarning key={warning}>
-          {entryWarningLabels[warning]}
-        </ItineraryWarning>
-      ))}
+      <Menu>
+        <MenuTrigger disableButtonEnhancement>
+          <Button
+            ref={menuButton}
+            appearance="subtle"
+            size="small"
+            icon={<MoreHorizontal16Regular />}
+            aria-label={`Actions for ${member.name}`}
+            disabledFocusable={blocked}
+          />
+        </MenuTrigger>
+        <MenuPopover>
+          <MenuList>
+            <MenuItem
+              disabled={blocked}
+              aria-haspopup="dialog"
+              onClick={() => choose("edit-group-member-contribution")}
+            >
+              Edit contribution...
+            </MenuItem>
+            <MenuItem
+              disabled={blocked || index === 0}
+              onClick={() => onReorder(host, member.attractionId, index - 1)}
+            >
+              Move up
+            </MenuItem>
+            <MenuItem
+              disabled={blocked || last}
+              onClick={() => onReorder(host, member.attractionId, index + 1)}
+            >
+              Move down
+            </MenuItem>
+            <MenuItem
+              disabled={blocked}
+              onClick={() => choose("extract-group-member")}
+            >
+              Extract to day...
+            </MenuItem>
+            <MenuItem
+              disabled={blocked || !canRegroup}
+              onClick={() => choose("move-group-member")}
+            >
+              Move to another entry...
+            </MenuItem>
+            <MenuItem
+              disabled={blocked}
+              onClick={() => choose("remove-group-member")}
+            >
+              Remove from group
+            </MenuItem>
+          </MenuList>
+        </MenuPopover>
+      </Menu>
     </li>
   );
 }
@@ -415,26 +425,31 @@ export function EntryGrouping({
       data-itinerary-group-host={entry.entryId}
     >
       {members.length > 0 && (
-        <ul
-          className={classes.groupedMembers}
-          aria-label={`Grouped attractions on ${entry.name}`}
-        >
-          {members.map((member, index) => (
-            <GroupMemberRow
-              key={member.attractionId}
-              item={{ kind: "member", host: entry, member }}
-              index={index}
-              last={index === members.length - 1}
-              canRegroup={canRegroup}
-              blocked={blocked}
-              onReorder={onReorder}
-              onChangeMember={onChangeMember}
-              onOpenFacts={onOpenFacts}
-              onGrab={onGrab}
-              onRelease={onRelease}
-            />
-          ))}
-        </ul>
+        <div className={classes.groupedAttractions}>
+          <Caption2 block className={classes.groupedCaption}>
+            In this entry
+          </Caption2>
+          <ul
+            className={classes.groupedMembers}
+            aria-label={`Grouped attractions on ${entry.name}`}
+          >
+            {members.map((member, index) => (
+              <GroupMemberRow
+                key={member.attractionId}
+                item={{ kind: "member", host: entry, member }}
+                index={index}
+                last={index === members.length - 1}
+                canRegroup={canRegroup}
+                blocked={blocked}
+                onReorder={onReorder}
+                onChangeMember={onChangeMember}
+                onOpenFacts={onOpenFacts}
+                onGrab={onGrab}
+                onRelease={onRelease}
+              />
+            ))}
+          </ul>
+        </div>
       )}
       <Button
         appearance="subtle"

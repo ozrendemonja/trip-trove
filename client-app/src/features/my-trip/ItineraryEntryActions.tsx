@@ -27,7 +27,7 @@ import {
   transfersForEntryRemoval,
   TransfersToRemoveList
 } from "./ItineraryTransfer";
-import { localClock } from "./itineraryClocks";
+import { localClock, utcOffsetLabel } from "./itineraryClocks";
 import { isAttractionEntry } from "./itineraryEntries";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
@@ -40,6 +40,7 @@ export function ItineraryEntryActions({
   index,
   days,
   blocked,
+  onEditTiming,
   formatDate,
   onMove,
   onRemove
@@ -49,6 +50,7 @@ export function ItineraryEntryActions({
   index: number;
   days: readonly Day[];
   blocked: boolean;
+  onEditTiming: (anchor: HTMLButtonElement) => void;
   formatDate: (date: string) => string;
   onMove: (position: MoveItineraryEntryRequest) => void;
   onRemove: (removal?: RemoveItineraryEntryRequest) => void;
@@ -127,6 +129,15 @@ export function ItineraryEntryActions({
               }}
             >
               Move to day...
+            </MenuItem>
+            <MenuItem
+              aria-haspopup="dialog"
+              disabled={blocked}
+              onClick={() =>
+                menuButton.current && onEditTiming(menuButton.current)
+              }
+            >
+              Edit timing...
             </MenuItem>
             <MenuItem disabled={blocked} onClick={() => setDialog("remove")}>
               Remove from itinerary
@@ -277,8 +288,7 @@ export function MoveStartChoice({
             <Button onClick={onCancel}>Cancel</Button>
             {offsets.map((offset) => (
               <Button key={offset} onClick={() => onChoose(offset)}>
-                {localClock(entry.timing.start)} UTC
-                {offset === "Z" ? "+00:00" : offset}
+                {localClock(entry.timing.start)} {utcOffsetLabel(offset)}
               </Button>
             ))}
           </DialogActions>

@@ -11,6 +11,8 @@ For frontend UI:
 - Prefer Fluent UI v9 components over custom equivalents wherever practical.
 - Keep custom code for domain-specific behavior and layout, not controls,
   typography or surfaces that Fluent already provides.
+- The itinerary-screen prototype is a locked reference. For itinerary parity
+  work, change the current app, not the prototype.
 
 For test and fixture changes, including Storybook:
 

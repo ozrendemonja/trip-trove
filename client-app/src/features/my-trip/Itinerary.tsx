@@ -148,7 +148,9 @@ interface ItineraryView {
   failed: boolean;
   newer: boolean;
   scheduledEntries: ReadonlyMap<number, ScheduledEntryTarget>;
-  refresh: () => Promise<GetItineraryResponse | undefined>;
+  refresh: (options?: {
+    protectDrafts?: boolean;
+  }) => Promise<GetItineraryResponse | undefined>;
   checkForUpdates: () => Promise<GetItineraryResponse | undefined>;
   measureDayRow: RefCallback<HTMLElement>;
   start: number;
@@ -253,13 +255,16 @@ export const useItinerary = (
     [startRead, tripId, workspace]
   );
 
-  const refresh = useCallback(() => {
-    const result = read(false);
-    reconciling.current = result;
-    return result.finally(() => {
-      if (reconciling.current === result) reconciling.current = undefined;
-    });
-  }, [read]);
+  const refresh = useCallback<ItineraryView["refresh"]>(
+    ({ protectDrafts = false } = {}) => {
+      const result = read(protectDrafts);
+      reconciling.current = result;
+      return result.finally(() => {
+        if (reconciling.current === result) reconciling.current = undefined;
+      });
+    },
+    [read]
+  );
   const checkForUpdates = useCallback(() => read(true), [read]);
 
   const current = load?.tripId === tripId ? load : undefined;

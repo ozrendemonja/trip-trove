@@ -70,6 +70,7 @@ import {
 } from "./Itinerary";
 import { entryTargetId } from "./TimelineEntry";
 import { ItineraryCheckControls } from "./ItineraryCheckControls";
+import { ItineraryDownload } from "./ItineraryDownload";
 import { ItineraryZoneReviewDialog } from "./ItineraryZoneDialogs";
 import { useItineraryCheck } from "./useItineraryCheck";
 import type { PlanningFeedback } from "./useTripPlanningSave";
@@ -393,17 +394,37 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     noteDraft?.recovery === "unconfirmed";
   const hasPrepareChanges =
     boardMode === "prepare" && (prepareDraft.count > 0 || !!prepareDraft.error);
+  const rejected =
+    check.rejected ||
+    itinerary.timingEditing.rejections.length > 0 ||
+    boardSave?.state === "error";
   const hasPlanningChanges =
     saving ||
     unconfirmed ||
     hasPrepareChanges ||
     hasDrafts ||
-    check.rejected ||
-    itinerary.timingEditing.rejections.length > 0 ||
+    rejected ||
     itinerary.timingEditing.hasClockInputs ||
-    boardSave?.state === "error" ||
     !!entryDraft ||
     !!noteDraft;
+  const downloadUnavailableReason = (): string | undefined => {
+    if (saving) return "Wait for the planning save to finish.";
+    if (unconfirmed)
+      return "Inspect the saved itinerary to resolve the unconfirmed save.";
+    if (pendingTimingEdit?.recovery || noteDraft?.recovery)
+      return "Load the saved changes before downloading.";
+    if (
+      rejected ||
+      check.requiresRefresh ||
+      entryDraft?.message ||
+      noteDraft?.message
+    )
+      return "Resolve or discard the rejected change before downloading.";
+    if (hasPlanningChanges) return "Finish or cancel unfinished edits first.";
+    if (itinerary.loading) return "Wait for the saved itinerary to load.";
+    if (!itinerary.saved) return "Load the saved itinerary before downloading.";
+    return undefined;
+  };
   useLayoutEffect(() => {
     planningGuard.current = hasPlanningChanges;
   }, [hasPlanningChanges]);
@@ -580,6 +601,14 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
                     <ItineraryDayPager
                       itinerary={itinerary}
                       refreshBlocked={saving}
+                    />
+                  )}
+                  {itineraryOpen && trip && (
+                    <ItineraryDownload
+                      trip={trip}
+                      workspace={workspace}
+                      unavailableReason={downloadUnavailableReason()}
+                      refresh={() => refreshItinerary({ protectDrafts: true })}
                     />
                   )}
                   {boardMode === "prepare" && (

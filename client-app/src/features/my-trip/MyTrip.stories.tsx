@@ -1,10 +1,12 @@
 import { Meta, StoryObj } from "@storybook/react";
+import { strFromU8, unzipSync } from "fflate";
 import { Response as MirageResponse } from "miragejs";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import {
   expect,
   fireEvent,
   fn,
+  spyOn,
   userEvent,
   waitFor,
   within
@@ -5522,6 +5524,164 @@ export const RefreshKeepsAnUnfinishedClockUntilItIsCancelled: Story = {
     await expect(
       canvas.queryByText(/Newer itinerary data is available/)
     ).not.toBeInTheDocument();
+  }
+};
+
+export const DownloadWaitsForPlanningChanges: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      timingPuts.mockClear();
+      server.get(itineraryUrl, () =>
+        savedTimeline("2099-06-10T09:00+02:00", "2099-06-10T09:30+02:00")
+      );
+      const responses = [
+        new MirageResponse(
+          400,
+          { "Content-Type": "application/json" },
+          { errorMessage: "That start clock is unavailable." }
+        ),
+        new MirageResponse(503)
+      ];
+      server.put(
+        `${entryUrl}/start`,
+        () => {
+          timingPuts();
+          return responses.shift() ?? new MirageResponse(500);
+        },
+        { timing: 500 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const start = await canvas.findByRole("textbox", {
+      name: "Start clock for Museum"
+    });
+    const download = canvas.getByRole("button", { name: "Download itinerary" });
+
+    await user.clear(start);
+    await user.type(start, "09:2");
+    await expect(download).toHaveAttribute("aria-disabled", "true");
+    await expect(download).toHaveAccessibleDescription(
+      /Finish or cancel unfinished edits/
+    );
+    await user.click(download);
+    await expect(start).toHaveFocus();
+    await expect(timingPuts).not.toHaveBeenCalled();
+
+    await user.type(start, "5{Enter}");
+    await expect(download).toHaveAttribute("aria-disabled", "true");
+    await expect(download).toHaveAccessibleDescription(
+      /Wait for the planning save/
+    );
+    await canvas.findByText("That start clock is unavailable.");
+    await expect(download).toHaveAttribute("aria-disabled", "true");
+    await expect(download).toHaveAccessibleDescription(
+      /Resolve or discard the rejected change/
+    );
+
+    await user.click(start);
+    await user.clear(start);
+    await user.type(start, "09:20{Enter}");
+    await canvas.findByRole("button", { name: "Inspect saved itinerary" });
+    await expect(download).toHaveAttribute("aria-disabled", "true");
+    await expect(download).toHaveAccessibleDescription(
+      /Inspect the saved itinerary to resolve the unconfirmed save/
+    );
+  }
+};
+
+export const DownloadsOnlyTheRefreshedItinerary: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = savedTimeline(
+        "2099-06-10T09:00+02:00",
+        "2099-06-10T09:30+02:00"
+      );
+      saved.checkState = "NOT_YET_CHECKED";
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await canvas.findByRole("listitem", { name: "Museum" });
+    const header = within(
+      canvas.getByRole("region", { name: "Trip overview" })
+    );
+    const download = header.getByRole("button", { name: "Download itinerary" });
+    const days = within(
+      header.getByRole("navigation", { name: "Itinerary day navigation" })
+    );
+    await expect(
+      days.queryByRole("button", { name: "Download itinerary" })
+    ).not.toBeInTheDocument();
+
+    const filenames = fn();
+    const click = spyOn(
+      HTMLAnchorElement.prototype,
+      "click"
+    ).mockImplementation(function (this: HTMLAnchorElement) {
+      filenames(this.download);
+    });
+    const urls = spyOn(URL, "createObjectURL");
+    const fetches = spyOn(window, "fetch");
+    try {
+      server.get(itineraryUrl, () => new MirageResponse(503), { timing: 0 });
+      await user.click(download);
+      await canvas.findByText(/The itinerary couldn't be refreshed/);
+      await expect(filenames).not.toHaveBeenCalled();
+      await expect(
+        overlay(canvasElement).queryByText("Download requested")
+      ).not.toBeInTheDocument();
+
+      const refreshed = savedTimeline(
+        "2099-06-10T10:00+02:00",
+        "2099-06-10T10:30+02:00"
+      );
+      const [day] = refreshed.days;
+      const [entry] = day.entries;
+      entry.name = "Refreshed Museum";
+      entry.warnings = ["PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE"];
+      refreshed.checkState = "CHANGED_SINCE_LAST_CHECK";
+      refreshed.changeNotices = [
+        { subject: entry.name, date: day.date, reasons: ["START_CHANGED"] }
+      ];
+      server.get(itineraryUrl, () => refreshed, { timing: 0 });
+      await user.click(download);
+      const requested =
+        await overlay(canvasElement).findByText("Download requested");
+      await waitFor(() => expect(requested).toBeVisible());
+      await expect(filenames.mock.calls).toEqual([
+        [expect.stringMatching(/^Italy \d{4}-\d\d-\d\d \d{4}\.docx$/)]
+      ]);
+      const [file] = urls.mock.calls
+        .map(([value]) => value)
+        .filter((value) => value instanceof Blob);
+      const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
+      const xml = strFromU8(files["word/document.xml"]);
+      await expect(xml).toContain("Refreshed Museum");
+      await expect(xml).not.toContain(">Museum<");
+      await expect(
+        await findCheckSign(canvasElement, "Changed since last check")
+      ).toBeVisible();
+      const read = expect.objectContaining({
+        url: expect.stringMatching(
+          /^http:\/\/localhost:8080\/trips\/1\/itinerary(?:\?.*)?$/
+        ),
+        method: "GET"
+      });
+      await expect(fetches.mock.calls).toEqual([[read], [read]]);
+    } finally {
+      fetches.mockRestore();
+      urls.mockRestore();
+      click.mockRestore();
+    }
   }
 };
 

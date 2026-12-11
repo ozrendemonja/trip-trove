@@ -1,20 +1,14 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Button, mergeClasses, Text } from "@fluentui/react-components";
+import { Text } from "@fluentui/react-components";
 import "../styles/AttractionItem.css";
-import { Rating } from "../../my-trip/domain/Trip.types";
 import { usePlanningDraft } from "../../my-trip/useTripPlanningWorkspace";
-import { Spinner } from "@fluentui/react-components";
-import { InputField } from "../../../shared/ui/forms/InputField";
-import { Dismiss24Regular } from "@fluentui/react-icons";
 import type { AttractionItemProps } from "./AttractionItem.types";
-import { useReviewStyles } from "./AttractionItem.styles";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
-import { RATING_OPTIONS, RATING_OPTION_BY_VALUE } from "./Ratings";
+import { AttractionReview } from "./AttractionReview";
 import VisitHistoryBadge from "./VisitHistoryBadge";
 import PermanentlyClosedStatus, {
   PermanentlyClosedSince
 } from "../../../shared/attraction-status/PermanentlyClosedStatus";
-import { Flex, FlexItem } from "../../../shared/ui/Flex";
 
 const isFormSubmit = (e: React.KeyboardEvent): boolean =>
   isShortcut("form.submit", keyComboFromEvent(e));
@@ -35,20 +29,14 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   correction,
   canManageAttractions,
   reviewMode,
-  reviewData,
-  onAttachAttraction,
-  onDetachAttraction,
-  onToggleWouldVisitAgain,
+  reviewState,
+  onReviewChange,
   visitHistory
 }) => {
-  const review = useReviewStyles();
   const noteDisabled = planningDisabled && correction?.field !== "note";
   const hoursDisabled =
     planningDisabled && correction?.field !== "working-hours";
   const visitDisabled = planningDisabled && correction?.field !== "visit-time";
-  // Attractions in the "Excluded Attractions" column were deliberately dropped
-  // from the trip, so they are not part of the review flow and offer no
-  // "add to trip" form. Every excluded column id contains "_excluded".
   const isExcluded = columnId?.includes("_excluded") ?? false;
   const nameClasses = [
     "attraction-name",
@@ -169,53 +157,9 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
     }
   }, [readOnly, editing, editingHours, editingVisit]);
 
-  // Review mode state
-  const isAttached = !!reviewData;
-  const [reviewRating, setReviewRating] = useState<Rating>(
-    reviewData?.rating ?? "AVERAGE"
-  );
-  const [reviewNote, setReviewNote] = useState(reviewData?.reviewNote ?? "");
-  const [reviewSaving, setReviewSaving] = useState(false);
-
-  // Sync local review form state when reviewData arrives asynchronously (e.g. loaded from DB)
-  useEffect(() => {
-    if (reviewData) {
-      setReviewRating(reviewData.rating);
-      setReviewNote(reviewData.reviewNote);
-    }
-  }, [reviewData]);
-
-  const handleAttach = async () => {
-    if (!onAttachAttraction || reviewSaving) return;
-    setReviewSaving(true);
-    try {
-      await onAttachAttraction(attraction.id, reviewRating, reviewNote.trim());
-    } finally {
-      setReviewSaving(false);
-    }
-  };
-
-  const handleDetach = async () => {
-    if (!onDetachAttraction || reviewSaving) return;
-    setReviewSaving(true);
-    try {
-      await onDetachAttraction(attraction.id);
-      setReviewRating("AVERAGE");
-      setReviewNote("");
-    } finally {
-      setReviewSaving(false);
-    }
-  };
-
-  // Reset the review form to its defaults (used by the "Clear" button).
-  const handleClearReview = () => {
-    setReviewRating("AVERAGE");
-    setReviewNote("");
-  };
-
   const containerClasses = [
     "attraction-item",
-    isAttached && reviewMode ? "in-trip" : "",
+    reviewState?.review && reviewMode && !isExcluded ? "in-trip" : "",
     attraction.permanentlyClosedAt ? "permanently-closed" : ""
   ]
     .filter(Boolean)
@@ -637,127 +581,13 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
           )}
         </div>
       )}
-      {reviewMode && !isExcluded && (
-        <div className={review.reviewSection}>
-          {isAttached ? (
-            <div className={review.reviewAttached}>
-              <Flex direction="row" align="center" gap={8}>
-                <FlexItem grow>
-                  <Flex gap={2}>
-                    <Text className={review.attachedRating}>
-                      {RATING_OPTION_BY_VALUE[reviewData.rating].emoji}{" "}
-                      {RATING_OPTION_BY_VALUE[reviewData.rating].label}
-                    </Text>
-                    {reviewData.reviewNote && (
-                      <Text className={review.attachedNote}>
-                        {reviewData.reviewNote}
-                      </Text>
-                    )}
-                    {onToggleWouldVisitAgain ? (
-                      <button
-                        type="button"
-                        className={`would-visit-again-toggle${reviewData.wouldVisitAgain ? " active" : ""}`}
-                        onClick={() => onToggleWouldVisitAgain(attraction.id)}
-                        title={
-                          reviewData.wouldVisitAgain
-                            ? "Would visit again — click to unset"
-                            : "Click to mark as would visit again"
-                        }
-                      >
-                        {reviewData.wouldVisitAgain
-                          ? "🔁 Would visit again"
-                          : "Would visit again?"}
-                      </button>
-                    ) : (
-                      <Text className={review.attachedNote}>
-                        {reviewData.wouldVisitAgain
-                          ? "🔁 Would visit again"
-                          : "🚫 Would not visit again"}
-                      </Text>
-                    )}
-                  </Flex>
-                </FlexItem>
-                <Button
-                  appearance="subtle"
-                  icon={<Dismiss24Regular />}
-                  className={review.removeButton}
-                  onClick={handleDetach}
-                  disabled={reviewSaving}
-                  title="Remove from trip"
-                  aria-label="Remove from trip"
-                />
-              </Flex>
-            </div>
-          ) : (
-            <div className={review.reviewForm}>
-              <Flex gap={6}>
-                <Flex direction="row" gap={4}>
-                  {RATING_OPTIONS.map((opt) => (
-                    <Button
-                      appearance="secondary"
-                      key={opt.value}
-                      className={mergeClasses(
-                        review.ratingButton,
-                        reviewRating === opt.value
-                          ? review.ratingButtonActive
-                          : review.ratingButtonInactive
-                      )}
-                      onClick={() => setReviewRating(opt.value)}
-                      title={opt.label}
-                      aria-label={opt.label}
-                      aria-pressed={reviewRating === opt.value}
-                    >
-                      {opt.emoji}
-                    </Button>
-                  ))}
-                </Flex>
-                <InputField
-                  className={review.noteInput}
-                  value={reviewNote}
-                  onChange={(_e, newValue) =>
-                    setReviewNote((newValue ?? "").slice(0, 512))
-                  }
-                  placeholder="Trip note (optional, max 512 chars)"
-                  multiline
-                  rows={2}
-                  maxLength={512}
-                  borderless
-                  onKeyDown={(e) => {
-                    if (isFormSubmit(e)) {
-                      e.preventDefault();
-                      handleAttach();
-                    }
-                  }}
-                />
-                <Flex
-                  direction="row"
-                  align="center"
-                  gap={6}
-                  className={review.reviewActions}
-                >
-                  <Button
-                    appearance="primary"
-                    className={review.addButton}
-                    onClick={handleAttach}
-                    disabled={reviewSaving}
-                  >
-                    {reviewSaving ? <Spinner size="tiny" /> : "+ Add to trip"}
-                  </Button>
-                  {(reviewRating !== "AVERAGE" || reviewNote !== "") && (
-                    <Button
-                      appearance="secondary"
-                      className={review.clearButton}
-                      onClick={handleClearReview}
-                      disabled={reviewSaving}
-                    >
-                      Clear
-                    </Button>
-                  )}
-                </Flex>
-              </Flex>
-            </div>
-          )}
-        </div>
+      {reviewMode && !isExcluded && onReviewChange && (
+        <AttractionReview
+          review={reviewState?.review}
+          error={reviewState?.error}
+          locationHint={locationHint}
+          onChange={(edit) => onReviewChange(attraction.id, edit)}
+        />
       )}
     </div>
   );

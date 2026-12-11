@@ -28,10 +28,8 @@ const AttractionList: React.FC<AttractionListProps> = ({
   renderPlanningFeedback,
   canManageAttractions,
   reviewMode,
-  reviewSelection,
-  onAttachAttraction,
-  onDetachAttraction,
-  onToggleWouldVisitAgain,
+  reviewStates,
+  onReviewChange,
   visitHistory
 }) => {
   return (
@@ -106,10 +104,8 @@ const AttractionList: React.FC<AttractionListProps> = ({
               }
               canManageAttractions={canManageAttractions}
               reviewMode={reviewMode}
-              reviewData={reviewSelection?.[attraction.id]}
-              onAttachAttraction={onAttachAttraction}
-              onDetachAttraction={onDetachAttraction}
-              onToggleWouldVisitAgain={onToggleWouldVisitAgain}
+              reviewState={reviewStates?.[attraction.id]}
+              onReviewChange={onReviewChange}
               visitHistory={visitHistory?.get(attraction.id)}
             />
             {renderPlanningFeedback?.(attraction.id)}

@@ -1,5 +1,4 @@
-import type { Attraction } from "./AttractionList.types";
-import type { Rating } from "../../my-trip/domain/Trip.types";
+import type { Attraction, AttractionReviewData } from "./AttractionList.types";
 import type { VisitHistoryMap } from "../utils/Mapper";
 import type { ReactNode, Ref } from "react";
 import type { PlanningFeedback } from "../../my-trip/useTripPlanningSave";
@@ -48,10 +47,7 @@ export interface BoardProps {
   onPrepareDraftChange?: (draft: PrepareDraftState) => void;
   renderScheduledStatus?: (attractionId: number) => ReactNode;
   revealedAttractionId?: number;
-  initialReviewData?: Record<
-    number,
-    { rating: Rating; reviewNote: string; wouldVisitAgain: boolean }
-  >; // pre-populated review ratings/notes/flags from DB
+  initialReviewData?: Record<number, AttractionReviewData>; // pre-populated review ratings/notes/flags from DB
   initialSavedAttractionIds?: number[]; // attraction IDs already saved in DB (skip re-saving)
   visitHistory?: VisitHistoryMap; // visit history per attraction id (other trips)
 }

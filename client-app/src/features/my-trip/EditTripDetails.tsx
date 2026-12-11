@@ -19,95 +19,14 @@ import {
 } from "./infra/PlanningApi";
 import { useMyTripListClasses } from "./MyTripList.styles";
 import { EditTripDetailsProps } from "./EditTripDetails.types";
-import { detectTripChanges, mapEmptyDates } from "./EditTripDetails.utils";
+import { detectTripChanges, formatRange } from "./EditTripDetails.utils";
 import { Flex } from "../../shared/ui/Flex";
 import { getApiErrorCode } from "../../shared/hooks/UseSaveError";
 import type { Trip } from "./domain/Trip.types";
-import { formatItineraryDate } from "./itineraryDateLabel";
+import { MapTheDays } from "./MapTheDays";
 
 const toDateInputValue = (iso?: string): string =>
   iso ? iso.substring(0, 10) : "";
-
-const formatRange = (from: string, to: string): string =>
-  from === to
-    ? formatItineraryDate(from)
-    : `${formatItineraryDate(from)} to ${formatItineraryDate(to)}`;
-
-const formatDateRuns = (dates: string[]): string => {
-  let from = dates[0];
-  if (!from) return "None";
-  let to = from;
-  const runs: string[] = [];
-  for (const date of dates.slice(1)) {
-    if (Date.parse(date) - Date.parse(to) !== 86_400_000) {
-      runs.push(formatRange(from, to));
-      from = date;
-    }
-    to = date;
-  }
-  runs.push(formatRange(from, to));
-  return runs.join("; ");
-};
-
-const blockerLabels = {
-  DAY_NOTE: "Day note",
-  ENTRY: "Entry",
-  OVERNIGHT_ENTRY: "Overnight entry"
-} satisfies Record<TripRangeImpactResponse["blockers"][number]["kind"], string>;
-
-const MapTheDays = ({
-  impact,
-  proposed
-}: {
-  impact: TripRangeImpactResponse;
-  proposed: UpdateTripRangeRequest;
-}): React.ReactElement => {
-  const emptyDates = mapEmptyDates(impact, proposed);
-  return (
-    <Flex gap={8}>
-      <Text as="h3" weight="semibold">
-        Map the days
-      </Text>
-      <Text>
-        <Text weight="semibold">Current:</Text>{" "}
-        {formatRange(impact.currentFromDate, impact.currentToDate)}
-      </Text>
-      <Text>
-        <Text weight="semibold">Proposed:</Text>{" "}
-        {formatRange(proposed.fromDate, proposed.toDate)}
-      </Text>
-      <Text>
-        <Text weight="semibold">Added empty dates:</Text>{" "}
-        {formatDateRuns(emptyDates.added)}
-      </Text>
-      <Text>
-        <Text weight="semibold">Removed empty dates:</Text>{" "}
-        {formatDateRuns(emptyDates.removed)}
-      </Text>
-      {impact.blockers.length > 0 && (
-        <MessageBar intent="warning">
-          <MessageBarBody>
-            {impact.shiftBlocked
-              ? "Shifting dates is only available for an empty itinerary."
-              : "Keep these dates or move or remove their content first."}
-            <ul>
-              {impact.blockers.map(({ date, kind, content }) => (
-                <li key={`${date}:${kind}:${content}`}>
-                  {formatItineraryDate(date)}: {blockerLabels[kind]}: {content}
-                </li>
-              ))}
-            </ul>
-          </MessageBarBody>
-        </MessageBar>
-      )}
-      <Text>
-        {
-          "Bookings won't change. Check the itinerary again manually after changing the dates."
-        }
-      </Text>
-    </Flex>
-  );
-};
 
 type DateReview =
   | { step: "edit" }
@@ -115,6 +34,7 @@ type DateReview =
       step: "confirm";
       proposed: UpdateTripRangeRequest;
       impact: TripRangeImpactResponse;
+      reviewError?: string;
     }
   | { step: "reload"; attempted: UpdateTripRangeRequest }
   | { step: "inspect"; trip: Trip; applied: boolean };
@@ -143,9 +63,16 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
     dateReview.step === "reload" || dateReview.step === "inspect";
   const hasBothDates = !!startDate && !!endDate;
   const action =
-    dateReview.step === "edit" && changes.datesChanged && hasBothDates
+    (dateReview.step === "edit" && changes.datesChanged && hasBothDates) ||
+    (dateReview.step === "confirm" && dateReview.reviewError)
       ? "preview"
       : dateReview.step;
+  const canConfirm =
+    !impact ||
+    (!!impact.intent &&
+      impact.blockers.length === 0 &&
+      ((!impact.intentRequired && impact.intent !== "SHIFT") ||
+        !!impact.confirmation));
   const [submitText, pendingSubmitText] = {
     edit: ["Update", "Updating..."],
     preview: ["Review dates", "Mapping the days..."],
@@ -169,6 +96,32 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
     }
   });
 
+  const review = async (proposed: UpdateTripRangeRequest): Promise<void> => {
+    const mapped = await loadTripRangeImpact(props.trip.id, proposed);
+    setDateReview({ step: "confirm", proposed, impact: mapped });
+  };
+
+  const refineReview = async (
+    proposed: UpdateTripRangeRequest
+  ): Promise<void> => {
+    if (dateReview.step !== "confirm" || saving) return;
+    setSaving(true);
+    try {
+      await review(proposed);
+    } catch (error) {
+      setDateReview({
+        ...dateReview,
+        proposed,
+        reviewError:
+          error instanceof Error
+            ? error.message
+            : "The date preview couldn't be updated. Review the dates again."
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <EditProperty
       text="Trip"
@@ -185,7 +138,12 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
           return error.message;
         if (
           error instanceof PlanningSaveError &&
-          getApiErrorCode(error) === "RESOURCE_HAS_DEPENDENCIES"
+          (getApiErrorCode(error) === "RESOURCE_HAS_DEPENDENCIES" ||
+            getApiErrorCode(error) === "BAD_REQUEST") &&
+          error.cause &&
+          typeof error.cause === "object" &&
+          "errorMessage" in error.cause &&
+          typeof error.cause.errorMessage === "string"
         ) {
           return error.message;
         }
@@ -193,10 +151,7 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
       }}
       isFormValid={
         needsInspection ||
-        (!!name.trim() &&
-          hasBothDates &&
-          !impact?.shiftBlocked &&
-          !impact?.blockers.length)
+        (!!name.trim() && hasBothDates && (action !== "confirm" || canConfirm))
       }
       submitText={submitText}
       pendingSubmitText={pendingSubmitText}
@@ -232,9 +187,11 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
             return false;
           }
           if (action === "preview") {
-            const proposed = { fromDate: startDate, toDate: endDate };
-            const mapped = await loadTripRangeImpact(props.trip.id, proposed);
-            setDateReview({ step: "confirm", proposed, impact: mapped });
+            await review(
+              dateReview.step === "confirm"
+                ? dateReview.proposed
+                : { fromDate: startDate, toDate: endDate }
+            );
             return false;
           }
           if (changes.nameChanged) {
@@ -247,12 +204,19 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
               dateReview.impact.currentFromDate ||
               dateReview.proposed.toDate !== dateReview.impact.currentToDate)
           ) {
-            const reviewedRange = dateReview.proposed;
-            props.onDateSaveStateChange?.(reviewedRange);
+            const { fromDate, toDate } = dateReview.proposed;
+            const attempted = { fromDate, toDate };
+            props.onDateSaveStateChange?.(attempted);
             try {
               await savePlanningChange(
                 props.trip.id,
-                { type: "dates", ...reviewedRange },
+                {
+                  type: "dates",
+                  range: {
+                    ...dateReview.proposed,
+                    confirmation: dateReview.impact.confirmation
+                  }
+                },
                 AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
               );
               props.onDateSaveStateChange?.();
@@ -262,7 +226,7 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
                 props.onDateSaveStateChange?.();
                 throw error;
               }
-              setDateReview({ step: "reload", attempted: reviewedRange });
+              setDateReview({ step: "reload", attempted });
               return false;
             }
           }
@@ -309,6 +273,42 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
           <MapTheDays
             impact={dateReview.impact}
             proposed={dateReview.proposed}
+            pending={saving}
+            reviewError={dateReview.reviewError}
+            onIntentChange={(intent) => {
+              if (
+                dateReview.proposed.intent === intent &&
+                !dateReview.reviewError
+              )
+                return;
+              void refineReview({
+                fromDate: startDate,
+                toDate: endDate,
+                intent
+              });
+            }}
+            onOccurrenceChange={(entryId, occurrence) => {
+              const { proposed } = dateReview;
+              const firstOccurrences = (proposed.firstOccurrences ?? []).filter(
+                (id) => id !== entryId
+              );
+              const secondOccurrences = (
+                proposed.secondOccurrences ?? []
+              ).filter((id) => id !== entryId);
+              (occurrence === "second"
+                ? secondOccurrences
+                : firstOccurrences
+              ).push(entryId);
+              void refineReview({
+                ...proposed,
+                firstOccurrences: firstOccurrences.length
+                  ? firstOccurrences
+                  : undefined,
+                secondOccurrences: secondOccurrences.length
+                  ? secondOccurrences
+                  : undefined
+              });
+            }}
           />
         )}
         {needsInspection && (

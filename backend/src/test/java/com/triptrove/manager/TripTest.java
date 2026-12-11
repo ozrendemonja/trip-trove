@@ -1,5 +1,6 @@
 package com.triptrove.manager;
 
+import com.jayway.jsonpath.JsonPath;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.triptrove.manager.application.dto.*;
@@ -283,12 +284,16 @@ public class TripTest extends AbstractIntegrationTest {
     void shouldUpdateTripRangeWhenNewRangeDoesNotOverlapWithSameNamedRanges() throws Exception {
         LocalDate fromDate = LocalDate.now().minusDays(10);
         LocalDate toDate = LocalDate.now().minusDays(2);
-        var original = new SaveTripRequest("Trip to reschedule", fromDate.minusMonths(1), toDate.minusMonths(1));
+        var original = new SaveTripRequest("Trip to reschedule", fromDate.minusDays(30), toDate.minusDays(30));
         var trip = mockMvc.perform(post("/trips").contentType(MediaType.APPLICATION_JSON)
                         .header("x-api-version", "1").content(mapper.writeValueAsString(original)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
-        var request = new UpdateTripRangeRequest(fromDate, toDate);
+        var impact = mockMvc.perform(get(trip + "/range/impact").header("x-api-version", "1")
+                        .param("fromDate", fromDate.toString()).param("toDate", toDate.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String confirmation = JsonPath.read(impact, "$.confirmation");
+        var request = new UpdateTripRangeRequest(fromDate, toDate, null, null, null, confirmation);
 
         mockMvc.perform(put(trip + "/range").contentType(MediaType.APPLICATION_JSON)
                         .header("x-api-version", "1").content(mapper.writeValueAsString(request)))

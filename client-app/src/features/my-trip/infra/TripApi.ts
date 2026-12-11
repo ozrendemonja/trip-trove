@@ -211,7 +211,13 @@ export const loadTripRangeImpact = async (
 ): Promise<TripRangeImpactResponse> => {
   const { data, error } = await getTripRangeImpact({
     path: { id: tripId },
-    query: { fromDate: range.fromDate, toDate: range.toDate },
+    query: {
+      fromDate: range.fromDate,
+      toDate: range.toDate,
+      intent: range.intent,
+      firstOccurrences: range.firstOccurrences,
+      secondOccurrences: range.secondOccurrences
+    },
     headers: { "x-api-version": "1" },
     cache: "no-store",
     signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
@@ -223,7 +229,12 @@ export const loadTripRangeImpact = async (
       { cause: error }
     );
   }
-  if (!Array.isArray(data.blockers)) {
+  if (
+    !Array.isArray(data.blockers) ||
+    !Array.isArray(data.movedDays) ||
+    typeof data.intentRequired !== "boolean" ||
+    (!data.intentRequired && !data.intent)
+  ) {
     throw new Error(
       "The server returned an invalid date preview. Review the dates again."
     );

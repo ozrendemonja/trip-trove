@@ -52,6 +52,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.*;
+import static com.triptrove.manager.domain.model.ItineraryTransfer.arrivalAfter;
 
 @Service
 @RequiredArgsConstructor
@@ -1136,10 +1137,6 @@ public class ItineraryEntryEditor {
     private static ItineraryTransfer transferBetween(ItineraryTimingEditSummary from, ItineraryTimingEditSummary to) {
         var toEntryId = to.entry().getId();
         return toEntryId == null ? null : ItineraryTransfer.between(from.entry().getOutgoingTransfer(), toEntryId);
-    }
-
-    private static OffsetDateTime arrivalAfter(OffsetDateTime end, ItineraryTransfer transfer) {
-        return transfer == null ? end : end.plusMinutes(transfer.minutes());
     }
 
     private static ItineraryTiming push(ItineraryTimingEditSummary entry, OffsetDateTime newStart,

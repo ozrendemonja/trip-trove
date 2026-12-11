@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import static java.time.temporal.ChronoUnit.DAYS;
+
 @Service
 @AllArgsConstructor
 @Log4j2
@@ -110,22 +112,24 @@ public class TripServiceImpl implements TripService {
 
     @Override
     @Transactional(readOnly = true)
-    public TripRangeImpactSummary getTripRangeImpact(Long id, LocalDate fromTrip, LocalDate toTrip) {
-        return mapTripDays(id, fromTrip, toTrip);
+    public TripRangeImpactDetails getTripRangeImpact(Long id, TripRangeChange change) {
+        return mapTripDays(id, change);
     }
 
-    private TripRangeImpactSummary mapTripDays(Long id, LocalDate fromTrip, LocalDate toTrip) {
+    private TripRangeImpactDetails mapTripDays(Long id, TripRangeChange change) {
         var rows = itineraryRepo.findDateContentSummariesByTripId(id);
         if (rows.isEmpty()) {
             throw new BaseApiException("Itinerary not found for trip", BaseApiException.ErrorCode.RESOURCE_NOT_FOUND, id);
         }
-        return TripRangeImpactSummary.mapDays(rows, fromTrip, toTrip);
+        return TripRangeImpactDetails.mapDays(rows, change);
     }
 
     @Override
     @Transactional(isolation = Isolation.REPEATABLE_READ)
-    public void updateTripRange(Long id, LocalDate fromTrip, LocalDate toTrip) {
+    public void updateTripRange(Long id, TripRangeChange change) {
         log.atInfo().log("Updating the trip range");
+        var fromTrip = change.from();
+        var toTrip = change.to();
         var trip = tripRepo.findById(id).orElseThrow(() -> new BaseApiException("Trip not found", BaseApiException.ErrorCode.RESOURCE_NOT_FOUND, id));
         if (trip.getFrom().equals(fromTrip) && trip.getTo().equals(toTrip)) {
             return;
@@ -134,13 +138,36 @@ public class TripServiceImpl implements TripService {
             throw new BaseApiException("Trip name already exists in date range", BaseApiException.ErrorCode.NAME_ALREADY_EXISTS, trip.getName(), fromTrip, toTrip);
         }
 
-        mapTripDays(id, fromTrip, toTrip).requireUnblocked();
+        var impact = mapTripDays(id, change);
+        impact.requireConfirmed(change);
         var itinerary = itineraryRepo.findWithDaysByTripId(id)
                 .orElseThrow(() -> new IllegalStateException("Missing itinerary for trip " + id));
+        if (impact.intent() == TripRangeIntent.SHIFT) {
+            applyDayShift(itinerary, impact, fromTrip, toTrip);
+        }
         itinerary.changeDateRange(fromTrip, toTrip);
         trip.setFrom(fromTrip);
         trip.setTo(toTrip);
         log.atInfo().log("Trip range has been updated");
+    }
+
+    private void applyDayShift(Itinerary itinerary, TripRangeImpactDetails impact, LocalDate targetStart, LocalDate targetEnd) {
+        long offset = impact.dayOffset();
+        var mappedEnd = impact.currentToDate().plusDays(offset);
+        if (!targetStart.isAfter(impact.currentToDate())
+                && (!mappedEnd.isBefore(impact.currentFromDate()) || !targetEnd.isBefore(impact.currentFromDate()))) {
+            // The referenced day key is unique immediately. Stage it outside both ranges before remapping it.
+            var firstDate = targetStart.isBefore(impact.currentFromDate()) ? targetStart : impact.currentFromDate();
+            long stagingOffset = DAYS.between(impact.currentToDate(), firstDate.minusDays(1));
+            itinerary.shiftDays(stagingOffset);
+            itineraryRepo.flush();
+            offset -= stagingOffset;
+        }
+        itinerary.shiftDays(offset);
+
+        var timings = impact.movedDays().stream().flatMap(day -> day.entries().stream())
+                .collect(Collectors.toMap(entry -> entry.entryId(), entry -> entry.after()));
+        itineraryEntryRepo.findAllById(timings.keySet()).forEach(entry -> entry.retimeForMove(timings.get(entry.getId())));
     }
 
     @Override

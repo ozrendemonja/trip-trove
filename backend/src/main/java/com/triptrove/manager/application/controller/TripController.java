@@ -146,27 +146,31 @@ public class TripController {
     }
 
     @GetMapping("/{id:\\d+}/range/impact")
-    @Operation(summary = "Get the impact of proposed dates: the saved range and itinerary blockers, without saving")
+    @Operation(summary = "Map the itinerary onto proposed dates without saving")
     @ApiResponse(responseCode = "200", description = "Trip range impact",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = TripRangeImpactResponse.class)))
     @ApiResponse(responseCode = "400", description = "Invalid proposed dates",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "404", description = "Itinerary not found",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "409", description = "The chosen date-change intent no longer applies",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     public TripRangeImpactResponse getTripRangeImpact(@PathVariable Long id, @Valid @ParameterObject UpdateTripRangeRequest range) {
-        return TripRangeImpactResponse.from(tripService.getTripRangeImpact(id, range.fromDate(), range.toDate()));
+        return TripRangeImpactResponse.from(tripService.getTripRangeImpact(id, range.toChange()));
     }
 
     @PutMapping("/{id:\\d+}/range")
     @ResponseStatus(value = HttpStatus.NO_CONTENT)
     @Operation(summary = "Update trip range", responses = {
             @ApiResponse(description = "Trip range is updated", responseCode = "204"),
-            @ApiResponse(description = "The dates would omit itinerary content, require shifting a populated itinerary, or conflict with another trip",
+            @ApiResponse(description = "Invalid dates, clock resolution or itinerary timing", responseCode = "400",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(description = "The impact needs review, would omit itinerary content, or conflicts with another trip",
                     responseCode = "409",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void updateTripRange(@PathVariable Long id, @RequestBody @Valid UpdateTripRangeRequest tripRangeRequest) {
-        tripService.updateTripRange(id, tripRangeRequest.fromDate(), tripRangeRequest.toDate());
+        tripService.updateTripRange(id, tripRangeRequest.toChange());
     }
 
     @DeleteMapping(path = "/{id:\\d+}")

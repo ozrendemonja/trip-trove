@@ -36,20 +36,33 @@ MVP assumes one user editing a trip in one browser tab. Concurrent editing
 across users or tabs is unsupported.
 
 Board and trip-date writes use ordinary request bodies and return `204`.
-No planning revision or idempotency metadata is required or returned. Normal
-validation and database transactions still apply, including existing
-name/membership conflicts.
+There is no shared planning revision or idempotency metadata. Normal validation
+and database transactions still apply, including existing name/membership
+conflicts.
 
 For a date edit, `GET /trips/{id}/range/impact?fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD`
-returns the saved range and identifies blockers without saving. The client
-derives added and removed empty dates from the saved and proposed ranges.
-`PUT /trips/{id}/range` checks the blockers again in its transaction. Extending
-or shortening preserves the exact dates and timing of retained content, and
-shortening cannot remove a day note or any occupied time. An interval ending
-exactly at the next day's boundary does not occupy that day. Shifts require
-an empty itinerary. Any effective change invalidates a prior manual check;
-submitting unchanged dates does not. After an unconfirmed date save, inspect
-the saved range with `GET /trips/{id}` before requesting the range impact again.
+returns the saved range, how its populated days map, and blockers without
+saving. Use the `SHIFT` or `KEEP_DATES` intent only when the ranges differ in
+length and neither contains the other. A same-length change shifts the
+itinerary by calendar days. A shift retains the day and entry identities,
+notes, groups, transfers, lengths, and locks. Saved local starts are
+proposals on the new dates: only necessary unlocked starts are pushed, and
+any nonexistent clock or invalid resulting interval blocks the shift.
+
+The impact lists the offsets of any repeated starts. Submit the IDs whose
+first or second occurrence was chosen as `firstOccurrences` or
+`secondOccurrences`, respectively, and review the recalculated impact.
+For shifts and mixed changes, send that impact's `confirmation` with the
+dates and choices in `PUT /trips/{id}/range`. This is a digest of the date
+mapping, not a planning revision or replay identifier. The server recalculates
+and validates the mapping in the same transaction that applies it.
+
+Extending or shortening in place preserves the exact dates and timing of
+retained content. Neither mode can remove a day note, entry, or occupied
+time. An interval ending exactly at the next day's boundary does not occupy
+that day. Any effective change invalidates a prior manual check; submitting
+unchanged dates does not. After an unconfirmed date save, inspect the saved
+range with `GET /trips/{id}` before requesting the range impact again.
 
 After a timeout or lost response, reload and inspect the saved planning before
 deliberately submitting another write. There is no automatic replay or

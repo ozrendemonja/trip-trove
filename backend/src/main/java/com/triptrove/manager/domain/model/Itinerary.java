@@ -53,6 +53,10 @@ public class Itinerary {
         datesChangedSinceCheck = lastCheckedAt != null;
     }
 
+    public void shiftDays(long offset) {
+        days.forEach(day -> day.shiftDate(offset));
+    }
+
     private void resizeEmptyDays(LocalDate from, LocalDate to) {
         if (from == null || to == null || to.isBefore(from)) {
             throw new IllegalArgumentException("Invalid itinerary date range: " + from + " to " + to);

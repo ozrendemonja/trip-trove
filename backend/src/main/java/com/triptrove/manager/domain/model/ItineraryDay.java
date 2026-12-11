@@ -34,6 +34,10 @@ public class ItineraryDay {
         this.date = date;
     }
 
+    void shiftDate(long days) {
+        date = date.plusDays(days);
+    }
+
     public void changeNote(String text) {
         if (text == null || text.length() > NOTE_MAX_LENGTH || text.indexOf('\0') >= 0) {
             throw new IllegalArgumentException("Invalid text for itinerary day note on " + date);

@@ -137,7 +137,7 @@ const requestFor = (
       return {
         method: "PUT",
         url: `${trip}/range`,
-        body: { fromDate: change.fromDate, toDate: change.toDate }
+        body: change.range
       };
     case "attach":
       return {

@@ -2,6 +2,8 @@ package com.triptrove.manager.domain.model;
 
 import java.time.LocalDate;
 
-public record ItineraryDateContentSummary(LocalDate tripFrom, LocalDate tripTo, LocalDate date, String dayNote,
-                                          String entryName, ItineraryTiming timing, ItineraryTransfer outgoingTransfer) {
+public record ItineraryDateContentSummary(LocalDate tripFrom, LocalDate tripTo, String initialZone, Long dayId,
+                                          LocalDate date, String dayNote,
+                                          Long entryId, String entryName, Boolean fixedStart, ItineraryTiming timing,
+                                          ItineraryTransfer outgoingTransfer) {
 }

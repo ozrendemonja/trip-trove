@@ -5,6 +5,7 @@ import jakarta.persistence.Embeddable;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 
+import java.time.OffsetDateTime;
 import java.util.Objects;
 
 @Embeddable
@@ -36,5 +37,9 @@ public record ItineraryTransfer(
     public boolean sameJourney(ItineraryTransfer other) {
         return other != null && toEntryId.equals(other.toEntryId) && mode == other.mode
                 && minutes.equals(other.minutes) && Objects.equals(destinationZone, other.destinationZone);
+    }
+
+    public static OffsetDateTime arrivalAfter(OffsetDateTime end, ItineraryTransfer transfer) {
+        return transfer == null ? end : end.plusMinutes(transfer.minutes());
     }
 }

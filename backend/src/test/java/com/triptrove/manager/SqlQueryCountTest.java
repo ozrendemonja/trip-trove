@@ -1497,6 +1497,64 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(ints = {2, 30})
+    void tripShiftImpactUsesOneSelectRegardlessOfEntryCount(int entryCount) throws Exception {
+        seedTripShiftContents(entryCount);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", "2026-09-03").param("toDate", "2026-10-02"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.movedDays[0].entries.length()").value(entryCount));
+
+        assertReadOnlySelectCount(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 30})
+    void applyingAnOverlappingTripShiftKeepsItsSqlBudget(int entryCount) throws Exception {
+        seedTripShiftContents(entryCount);
+        var targetStart = LocalDate.parse("2026-09-03");
+        var targetEnd = LocalDate.parse("2026-10-02");
+        var preview = mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", targetStart.toString()).param("toDate", targetEnd.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var confirmation = mapper.readTree(preview).required("confirmation").asString();
+        var request = new UpdateTripRangeRequest(targetStart, targetEnd, null, null, null, confirmation);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(put("/trips/1/range").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+
+        assertSelectCount(5);
+        assertInsertCount(0);
+        assertUpdateCount(60 + entryCount + 2);
+        assertDeleteCount(0);
+    }
+
+    private void seedTripShiftContents(int entryCount) {
+        seedItineraryWithGroupedAttractions(entryCount);
+        entityManager.createNativeQuery("""
+                UPDATE trip SET name = 'Itinerary to shift' WHERE id = 1;
+                UPDATE itinerary SET last_checked_at = '2026-08-31T09:00:00Z' WHERE trip_id = 1;
+                UPDATE itinerary_day SET note = 'Pack the tickets'
+                WHERE trip_id = 1 AND date = DATE '2026-09-02';
+                UPDATE itinerary_entry SET transfer_to_entry_id = following.id,
+                    transfer_mode = 'BUS', transfer_minutes = 5, transfer_note = 'Route to the next stop',
+                    transfer_destination_zone = 'Europe/Rome'
+                FROM itinerary_entry following
+                WHERE itinerary_entry.trip_id = 1 AND following.trip_id = 1
+                    AND following.path_position = itinerary_entry.path_position + 1;
+                UPDATE itinerary_entry SET zone_id = 'Europe/Rome'
+                WHERE trip_id = 1 AND path_position > 1;
+                UPDATE itinerary_entry SET start_time = TIME '04:00' + (path_position - 1) * INTERVAL '40 minutes'
+                WHERE trip_id = 1;
+                """).executeUpdate();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 30})
     void entrySummariesUseOneSelectRegardlessOfEntryCount(int entryCount) {
         seedItineraryWithEntries(entryCount);
         resetSqlStatementCounts();

@@ -45,6 +45,7 @@ import com.triptrove.manager.application.dto.UpdateTripAttractionMustVisitReques
 import com.triptrove.manager.application.dto.UpdateTripAttractionNoteRequest;
 import com.triptrove.manager.application.dto.UpdateTripAttractionVisitTimeRequest;
 import com.triptrove.manager.application.dto.UpdateTripAttractionWorkingHoursRequest;
+import com.triptrove.manager.application.dto.UpdateTripRangeRequest;
 import com.triptrove.manager.domain.model.ItineraryItemKind;
 import com.triptrove.manager.domain.model.TransferMode;
 import com.triptrove.manager.domain.model.TransportMode;
@@ -179,6 +180,74 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2026-11-10T23:00Z"))
                 .andExpect(jsonPath("$.days[0].entries[0].transport.destinationZone").value("Europe/Lisbon"))
                 .andExpect(jsonPath("$.days[1].entries").isEmpty());
+    }
+
+    @Test
+    void shiftingAnOvernightJourneyRecalculatesItsArrivalAndPreservesTheFollowingLocalClock() throws Exception {
+        var departure = LocalDate.of(2027, 3, 26);
+        var arrival = departure.plusDays(1);
+        var newArrival = arrival.plusDays(1);
+        seedTrip(departure, arrival);
+        var journey = addJourney(departure, "23:00", "Europe/Belgrade", "Europe/Lisbon", 180);
+        var market = schedule(1, arrival, "02:30");
+        checkItinerary();
+        var before = saved().andReturn().getResponse().getContentAsString();
+
+        var preview = mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", arrival.toString()).param("toDate", newArrival.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blockers").isEmpty())
+                .andExpect(jsonPath("$.movedDays[0].entries[0].entryId").value(journey))
+                .andExpect(jsonPath("$.movedDays[0].entries[0].previousEnd").value("2027-03-27T01:00Z"))
+                .andExpect(jsonPath("$.movedDays[0].entries[0].start").value("2027-03-27T23:00+01:00"))
+                .andExpect(jsonPath("$.movedDays[0].entries[0].end").value("2027-03-28T02:00+01:00"))
+                .andExpect(jsonPath("$.movedDays[1].entries[0].entryId").value(market))
+                .andExpect(jsonPath("$.movedDays[1].entries[0].timeZone").value("Europe/Lisbon"))
+                .andExpect(jsonPath("$.movedDays[1].entries[0].start").value("2027-03-28T02:30+01:00"))
+                .andReturn().getResponse().getContentAsString();
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+
+        String confirmation = JsonPath.read(preview, "$.confirmation");
+        var shift = new UpdateTripRangeRequest(arrival, newArrival, null, null, null, confirmation);
+        putFact("/trips/1/range", shift);
+
+        saved().andExpect(jsonPath("$.days[*].date", contains("2027-03-27", "2027-03-28")))
+                .andExpect(jsonPath("$.days[0].entries[0].entryId").value(journey))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-28T02:00+01:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].transport.destinationZone").value("Europe/Lisbon"))
+                .andExpect(jsonPath("$.days[1].entries[0].entryId").value(market))
+                .andExpect(jsonPath("$.days[1].entries[0].timing.start").value("2027-03-28T02:30+01:00"))
+                .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"));
+    }
+
+    @Test
+    void shiftingAcrossAZoneChangeCannotPutAnEntryBeforeItsJourney() throws Exception {
+        var first = LocalDate.of(2027, 3, 12);
+        var second = first.plusDays(1);
+        seedTrip(first, second);
+        addJourney(second, "00:30", "Europe/Belgrade", "America/Los_Angeles", 15);
+        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
+        postSchedule(new ScheduleAttractionRequest(1L, first, "15:50", null, null, "-08:00"))
+                .andExpect(status().isNoContent());
+        var before = saved().andReturn().getResponse().getContentAsString();
+
+        mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", "2027-03-14").param("toDate", "2027-03-15"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.movedDays[0].entries[0].start").value("2027-03-14T15:50-07:00"))
+                .andExpect(jsonPath("$.movedDays[1].entries[0].start").value("2027-03-15T00:30+01:00"))
+                .andExpect(jsonPath("$.blockers[0].date").value("2027-03-14"))
+                .andExpect(jsonPath("$.blockers[0].kind").value("ZONE_POSITION"))
+                .andExpect(jsonPath("$.blockers[0].content").value("Market"))
+                .andExpect(jsonPath("$.confirmation").doesNotExist());
+        var shift = new UpdateTripRangeRequest(LocalDate.of(2027, 3, 14), LocalDate.of(2027, 3, 15));
+        mockMvc.perform(put("/trips/1/range").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(shift)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "On 2027-03-14, Market would start outside its inherited time zone. Edit the itinerary or choose different dates."));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
     }
 
     @Test
@@ -959,6 +1028,33 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
                 .andExpect(jsonPath("$.changeNotices[0].entryId").value(host))
                 .andExpect(jsonPath("$.changeNotices[0].reasons", contains("PLANNED_LENGTH_CHANGED", "GROUP_CHANGED")));
+    }
+
+    @Test
+    void shiftingAWholeDayKeepsItsLockedHostAndOrderedGroupTogether() throws Exception {
+        seedTrip();
+        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
+        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
+        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("10m"));
+        putFact("/trips/1/attractions/2/note", new UpdateTripAttractionNoteRequest("Use the side entrance."));
+        var host = schedule(1L, TODAY, "09:00");
+        lock(host);
+        join(host, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
+        join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
+        var impact = mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", "2027-03-30").param("toDate", "2027-03-31"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String confirmation = JsonPath.read(impact, "$.confirmation");
+        putFact("/trips/1/range", new UpdateTripRangeRequest(TOMORROW, LocalDate.parse("2027-03-31"),
+                null, null, null, confirmation));
+
+        saved().andExpect(jsonPath("$.days[0].entries[0].entryId").value(host))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-30T09:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-30T10:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(true))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].attractionId", contains(3, 2)))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].contributionMinutes", contains(10, 5)))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[1].tripNote").value("Use the side entrance."));
     }
 
     @Test

@@ -105,8 +105,8 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryDateContentSummary(
-                trip.from, trip.to, day.date, day.note, COALESCE(attraction.name, entry.itemDisplayName), entry.timing,
-                entry.outgoingTransfer)
+                trip.from, trip.to, itinerary.timeZone, day.id, day.date, day.note,
+                entry.id, COALESCE(attraction.name, entry.itemDisplayName), entry.fixedStart, entry.timing, entry.outgoingTransfer)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             JOIN itinerary.days day

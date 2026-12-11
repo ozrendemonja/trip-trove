@@ -1,4 +1,7 @@
-import type { ItineraryRemovalRequest } from "../../../clients/manager";
+import type {
+  ItineraryRemovalRequest,
+  UpdateTripRangeRequest
+} from "../../../clients/manager";
 
 export type TripAttractionGroup = "PRIMARY" | "SECONDARY" | "EXCLUDED";
 
@@ -10,7 +13,7 @@ export interface TripBoardItem {
 export type ItineraryRemoval = ItineraryRemovalRequest;
 
 export type TripPlanningChange =
-  | { type: "dates"; fromDate: string; toDate: string }
+  | { type: "dates"; range: UpdateTripRangeRequest }
   | {
       type: "attach";
       attractionId: number;

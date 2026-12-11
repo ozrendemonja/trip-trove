@@ -87,11 +87,23 @@ Losing that relationship requires confirming those specific removals within
 the composition change. A pool addition that disconnects a transfer without
 a zone choice keeps the submitted clock and the saved clocks of existing entries.
 
+When shifting the whole itinerary, map each day and its entries by the
+calendar difference between trip starts. Resolve saved local starts in their
+inherited zones on the mapped dates, including unlocked starts. Confirm
+repeated-clock occurrences explicitly and reject nonexistent clocks.
+Recalculate ends by elapsed length, in the arrival zone for a journey.
+Use free time before pushing unlocked starts. A conflict with a lock, a
+mapped date or the trip bounds blocks the entire change.
+
 Journey zone changes extend the original single-zone decision without letting
 clients choose a private zone for a day or attraction. The server maps the
 affected timings from their saved local starts and elapsed lengths and returns
 a read-only proposal. Confirmation saves it in one transaction only while
 its effects still match; a blocker or cancellation saves nothing.
+Moving or swapping an itinerary day's contents maps their timings from saved
+local starts in the same way; when a move needs a decision, such as a
+repeated clock or a stay's changed nights, confirming its read-only proposal
+saves it in one transaction only while its effects still match.
 
 If a save is unconfirmed, load and inspect the itinerary before deliberately
 submitting again, as in

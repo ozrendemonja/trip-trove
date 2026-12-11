@@ -32,10 +32,7 @@ import AttractionList from "./AttractionList";
 import type { Attraction } from "./AttractionList.types";
 import "../styles/Board.css";
 import {
-  updateTripAttraction,
-  clearTripAttractionReview,
   fetchTripBoard,
-  updateTripAttractionWouldVisitAgain,
   type TripAttractionFromServer
 } from "../../my-trip/infra/TripApi";
 import {
@@ -50,7 +47,6 @@ import {
   usePlanningReads
 } from "../../my-trip/useTripPlanningWorkspace";
 import { MarkedPlanningChange } from "../../my-trip/MarkedPlanningChange";
-import { Rating } from "../../my-trip/domain/Trip.types";
 import type { TouristDestination, BoardProps } from "./Board.types";
 import {
   mapSavedTripAttractionsToBoard,
@@ -58,6 +54,7 @@ import {
 } from "../utils/Mapper";
 import { setAttractionPermanentlyClosed } from "../../continent/infra/ManagerApi";
 import { BoardRemovalDialog } from "./BoardRemovalDialog";
+import { useBoardReviews } from "./useBoardReviews";
 import {
   itineraryRemovalFor,
   remainingItineraryRemoval,
@@ -267,12 +264,10 @@ const Board: React.FC<BoardProps> = ({
     open: openRemovalPreview,
     close: closeRemovalPreview
   } = useBoardRemovalPreview(tripId);
-  const [reviewSelection, setReviewSelection] = useState<
-    Record<
-      number,
-      { rating: Rating; reviewNote: string; wouldVisitAgain: boolean }
-    >
-  >(initialReviewData ?? {});
+  const { reviewStates, changeReview } = useBoardReviews(
+    tripId,
+    initialReviewData
+  );
   const replaceSavedCities = useCallback((next: TouristDestination[]): void => {
     savedCitiesRef.current = next;
     setCities(next);
@@ -933,13 +928,6 @@ const Board: React.FC<BoardProps> = ({
     }
   }, [initialSavedAttractionIds]);
 
-  // Sync review selection when initialReviewData changes
-  useEffect(() => {
-    if (initialReviewData) {
-      setReviewSelection((prev) => ({ ...prev, ...initialReviewData }));
-    }
-  }, [initialReviewData]);
-
   const prepareChanges = isPrepare
     ? buildPrepareChanges(
         savedCitiesRef.current,
@@ -1457,63 +1445,6 @@ const Board: React.FC<BoardProps> = ({
     });
   };
 
-  const handleAttachAttraction = useCallback(
-    async (attractionId: number, ratingValue: Rating, reviewNote: string) => {
-      if (!tripId) return;
-      try {
-        await updateTripAttraction(
-          tripId,
-          attractionId,
-          ratingValue,
-          reviewNote || undefined
-        );
-        setReviewSelection((prev) => ({
-          ...prev,
-          [attractionId]: {
-            rating: ratingValue,
-            reviewNote,
-            wouldVisitAgain: prev[attractionId]?.wouldVisitAgain ?? false
-          }
-        }));
-      } catch (err) {
-        console.error("Failed to save review", attractionId, err);
-      }
-    },
-    [tripId]
-  );
-
-  const handleToggleWouldVisitAgain = useCallback(
-    async (attractionId: number) => {
-      if (!tripId) return;
-      const current = reviewSelection[attractionId];
-      if (!current) return;
-      const next = !current.wouldVisitAgain;
-      try {
-        await updateTripAttractionWouldVisitAgain(tripId, attractionId, next);
-        setReviewSelection((prev) => ({
-          ...prev,
-          [attractionId]: { ...prev[attractionId], wouldVisitAgain: next }
-        }));
-      } catch (err) {
-        console.error("Failed to update would visit again", attractionId, err);
-      }
-    },
-    [tripId, reviewSelection]
-  );
-
-  const handleDetachAttraction = useCallback(
-    async (attractionId: number) => {
-      if (!tripId) return;
-      await clearTripAttractionReview(tripId, attractionId);
-      setReviewSelection((prev) => {
-        const next = { ...prev };
-        delete next[attractionId];
-        return next;
-      });
-    },
-    [tripId]
-  );
-
   const markedChange = planning.feedback ? (
     <MarkedPlanningChange
       feedback={planning.feedback}
@@ -1866,10 +1797,8 @@ const Board: React.FC<BoardProps> = ({
                         }
                         canManageAttractions={canManageAttractions}
                         reviewMode={reviewMode}
-                        reviewSelection={reviewSelection}
-                        onAttachAttraction={handleAttachAttraction}
-                        onDetachAttraction={handleDetachAttraction}
-                        onToggleWouldVisitAgain={handleToggleWouldVisitAgain}
+                        reviewStates={reviewStates}
+                        onReviewChange={changeReview}
                         visitHistory={visitHistory}
                       />
                     </div>

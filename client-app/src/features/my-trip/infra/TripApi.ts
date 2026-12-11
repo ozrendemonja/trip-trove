@@ -357,14 +357,14 @@ export const updateTripAttraction = async (
   rating: Rating,
   reviewNote?: string
 ): Promise<void> => {
-  const { error } = await client.post({
+  const { response, error } = await client.post({
     url: `/trips/${tripId}/attractions/${attractionId}/review`,
     body: { rating, reviewNote },
     headers: { "x-api-version": "1", "Content-Type": "application/json" }
   });
 
-  if (error) {
-    throw new Error("Error while reviewing trip attraction");
+  if (!response?.ok) {
+    throw new Error("Error while reviewing trip attraction", { cause: error });
   }
 };
 
@@ -372,13 +372,13 @@ export const clearTripAttractionReview = async (
   tripId: number,
   attractionId: number
 ): Promise<void> => {
-  const { error } = await client.delete({
+  const { response, error } = await client.delete({
     url: `/trips/${tripId}/attractions/${attractionId}/review`,
     headers: { "x-api-version": "1" }
   });
 
-  if (error) {
-    throw new Error("Error while clearing attraction review");
+  if (!response?.ok) {
+    throw new Error("Error while clearing attraction review", { cause: error });
   }
 };
 
@@ -387,14 +387,14 @@ export const updateTripAttractionWouldVisitAgain = async (
   attractionId: number,
   wouldVisitAgain: boolean
 ): Promise<void> => {
-  const { error } = await client.put({
+  const { response, error } = await client.put({
     url: `/trips/${tripId}/attractions/${attractionId}/would-visit-again`,
     body: { wouldVisitAgain },
     headers: { "x-api-version": "1", "Content-Type": "application/json" }
   });
 
-  if (error) {
-    console.error("Error while updating would visit again", error);
+  if (!response?.ok) {
+    throw new Error("Error while updating would visit again", { cause: error });
   }
 };
 

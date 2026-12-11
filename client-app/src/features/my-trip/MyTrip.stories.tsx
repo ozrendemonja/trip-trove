@@ -488,8 +488,8 @@ export const PastTripLandsInReview: Story = {
 
     await expect(review).toHaveAttribute("aria-current", "step");
     await expect(
-      canvas.getByRole("button", { name: "Excellent" })
-    ).toBeVisible();
+      canvas.getByRole("radio", { name: "Excellent" })
+    ).not.toBeChecked();
     await user.click(canvas.getByRole("button", { name: "Prepare" }));
     await expect(review).toBeDisabled();
     await expect(review).toHaveAccessibleDescription("After Edit");
@@ -5788,8 +5788,8 @@ export const ArchivedTripRemainsReviewable: Story = {
     await user.click(review);
     await expect(review).toHaveAttribute("aria-current", "step");
     await expect(
-      canvas.getByRole("button", { name: "Excellent" })
-    ).toBeVisible();
+      canvas.getByRole("radio", { name: "Excellent" })
+    ).not.toBeChecked();
   }
 };
 

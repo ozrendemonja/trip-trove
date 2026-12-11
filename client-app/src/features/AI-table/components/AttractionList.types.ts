@@ -4,6 +4,23 @@ import type { ReactNode } from "react";
 
 export type PlanningTextField = "note" | "working-hours" | "visit-time";
 
+export interface AttractionReviewData {
+  rating: Rating;
+  reviewNote: string;
+  wouldVisitAgain: boolean;
+}
+
+export type AttractionReviewEdit =
+  | { type: "rating"; rating: Rating }
+  | { type: "note"; note: string }
+  | { type: "revisit"; wouldVisitAgain: boolean }
+  | { type: "clear" };
+
+export interface AttractionReviewState {
+  review?: AttractionReviewData;
+  error?: string;
+}
+
 export interface Attraction {
   id: number; // internal identifier, not displayed
   mustVisit: boolean;
@@ -61,16 +78,7 @@ export interface AttractionListProps {
   // detail edits are disabled (true in edit and prepare modes).
   canManageAttractions?: boolean;
   reviewMode?: boolean;
-  reviewSelection?: Record<
-    number,
-    { rating: Rating; reviewNote: string; wouldVisitAgain: boolean }
-  >;
-  onAttachAttraction?: (
-    attractionId: number,
-    ratingValue: Rating,
-    reviewNote: string
-  ) => Promise<void>;
-  onDetachAttraction?: (attractionId: number) => Promise<void>;
-  onToggleWouldVisitAgain?: (attractionId: number) => Promise<void>;
+  reviewStates?: Record<number, AttractionReviewState>;
+  onReviewChange?: (attractionId: number, edit: AttractionReviewEdit) => void;
   visitHistory?: VisitHistoryMap;
 }

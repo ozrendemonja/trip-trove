@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
-import { Rating } from "../../my-trip/domain/Trip.types";
-import { Attraction, type PlanningTextField } from "./AttractionList.types";
+import type {
+  Attraction,
+  AttractionListProps,
+  AttractionReviewState,
+  PlanningTextField
+} from "./AttractionList.types";
 import type { VisitHistoryEntry } from "../../my-trip/domain/VisitHistory.types";
 
 export interface AttractionItemProps {
@@ -21,13 +25,7 @@ export interface AttractionItemProps {
   correction?: { field: PlanningTextField; value: string };
   canManageAttractions?: boolean;
   reviewMode?: boolean;
-  reviewData?: { rating: Rating; reviewNote: string; wouldVisitAgain: boolean };
-  onAttachAttraction?: (
-    attractionId: number,
-    ratingValue: Rating,
-    reviewNote: string
-  ) => Promise<void>;
-  onDetachAttraction?: (attractionId: number) => Promise<void>;
-  onToggleWouldVisitAgain?: (attractionId: number) => Promise<void>;
+  reviewState?: AttractionReviewState;
+  onReviewChange?: AttractionListProps["onReviewChange"];
   visitHistory?: VisitHistoryEntry[];
 }

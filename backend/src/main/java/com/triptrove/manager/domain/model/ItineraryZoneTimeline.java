@@ -14,7 +14,7 @@ import java.util.stream.Stream;
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.*;
 
 public record ItineraryZoneTimeline(ZoneId initial, List<Transition> transitions) {
-    public record Transition(Instant arrival, ZoneId zone) {}
+    public record Transition(Instant routeStart, Instant arrival, ZoneId fromZone, ZoneId zone) {}
 
     public static ItineraryZoneTimeline of(String initial, Stream<Transition> transitions) {
         return new ItineraryZoneTimeline(ItineraryTiming.requireNamedZone(initial),
@@ -23,9 +23,12 @@ public record ItineraryZoneTimeline(ZoneId initial, List<Transition> transitions
 
     public static Stream<Transition> transitionsOf(ItineraryTiming timing, ItineraryTransfer transfer) {
         var ownArrival = timing.destinationZone() == null ? Stream.<Transition>empty()
-                : Stream.of(new Transition(timing.end().toInstant(), timing.endZone()));
+                : Stream.of(new Transition(timing.start().toInstant(), timing.end().toInstant(), ZoneId.of(timing.zone()),
+                        timing.endZone()));
+        // A transfer can be shared after reunion only if its departure entry is shared.
         var transferArrival = transfer == null || transfer.destinationZone() == null ? Stream.<Transition>empty()
-                : Stream.of(new Transition(timing.end().plusMinutes(transfer.minutes()).toInstant(),
+                : Stream.of(new Transition(timing.start().toInstant(), timing.end().plusMinutes(transfer.minutes()).toInstant(),
+                        timing.endZone(),
                         ZoneId.of(transfer.destinationZone())));
         return Stream.concat(ownArrival, transferArrival);
     }
@@ -39,6 +42,12 @@ public record ItineraryZoneTimeline(ZoneId initial, List<Transition> transitions
             zone = transition.zone();
         }
         return zone;
+    }
+
+    public boolean staysInZone(Instant start, Instant end, String zone) {
+        return at(start).getId().equals(zone) && transitions.stream().noneMatch(journey ->
+                !journey.fromZone().equals(journey.zone())
+                        && journey.routeStart().isBefore(end) && journey.arrival().isAfter(start));
     }
 
     public ItineraryTiming resolve(LocalDate date, LocalTime clock, int minutes, String offset, String name,

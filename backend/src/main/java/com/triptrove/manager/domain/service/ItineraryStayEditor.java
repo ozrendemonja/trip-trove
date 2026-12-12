@@ -83,7 +83,7 @@ public class ItineraryStayEditor {
         var checkOutPath = ItineraryPath.main(checkOutDate);
         var checkIns = new ArrayList<>(entriesOn(itinerary, checkInPath));
         if (checkInPath.alternativeId() != null) {
-            ItineraryEntryEditor.requireExistingAlternative(checkIns);
+            ItineraryEntryEditor.requireExistingAlternative(itinerary, checkInPath.alternativeId());
         }
         var checkOuts = new ArrayList<>(entriesOn(itinerary, checkOutPath));
         int checkInPosition = positionBefore(checkIns, tripId, request.beforeEntryId());

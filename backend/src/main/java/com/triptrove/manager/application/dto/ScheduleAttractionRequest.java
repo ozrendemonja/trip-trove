@@ -21,7 +21,7 @@ public record ScheduleAttractionRequest(
         @Size(max = 64) String visitDuration,
         @Size(max = 9) @Schema(description = "Offset of an unchanged gap suggestion in a repeated hour.") String startOffset,
         List<@NotNull @Valid ItineraryTransferDTO> transfersToRemove,
-        @Positive @Schema(description = "Existing alternative on the selected day; omit for the main path.")
+        @Positive @Schema(description = "Existing alternative in the trip; omit for the main path.")
         Long alternativeId) {
     static final String LOCAL_CLOCK_PATTERN = "(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?";
 

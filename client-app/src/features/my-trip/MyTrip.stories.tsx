@@ -2934,6 +2934,144 @@ export const EditsAnOpenAlternativeBoundaryTransfer: Story = {
   }
 };
 
+export const MovesIntoTheNextDateOfAnAlternative: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      compositionWrites.mockClear();
+      let saved = timelineWithScheduledLunaCafe(compositionTimeline(), {
+        start: "23:30",
+        end: "23:59",
+        index: 2
+      });
+      const [museum, garden, cafe] = saved.days[0].entries;
+      cafe.timing.end = "2099-06-11T11:00+02:00";
+      cafe.alternativeId = 7;
+      garden.fixedStart = false;
+      const alternative = {
+        alternativeId: 7,
+        periodStart: cafe.timing.start,
+        periodEnd: cafe.timing.end
+      };
+      saved.alternatives = [alternative];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.put(`${itineraryUrl}/entries/43/position`, (_schema, request) => {
+        compositionWrites(JSON.parse(request.requestBody));
+        const moved = {
+          ...garden,
+          alternativeId: 7,
+          timing: {
+            zone: "Europe/Rome",
+            start: "2099-06-11T11:00+02:00",
+            end: "2099-06-11T11:30+02:00"
+          }
+        };
+        const [first, second, ...rest] = saved.days;
+        saved = {
+          ...saved,
+          days: [
+            { ...first, entries: [museum, cafe] },
+            { ...second, entries: [moved] },
+            ...rest
+          ],
+          alternatives: [{ ...alternative, periodEnd: moved.timing.end }]
+        };
+        return new MirageResponse(204);
+      });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await user.click(
+      await canvas.findByRole("button", { name: "Actions for Garden" })
+    );
+    const body = overlay(canvasElement);
+    await user.click(
+      await body.findByRole("menuitem", { name: "Move to day..." })
+    );
+    const dialog = within(
+      await body.findByRole("dialog", { name: "Move Garden to day" })
+    );
+    await user.selectOptions(dialog.getByLabelText("Day"), "2099-06-11");
+    await user.selectOptions(dialog.getByLabelText("Path"), "7");
+    await user.click(dialog.getByRole("button", { name: "Move entry" }));
+    await waitFor(() =>
+      expect(compositionWrites).toHaveBeenCalledWith({
+        date: "2099-06-11",
+        alternativeId: 7
+      })
+    );
+    await expect(compositionWrites).toHaveBeenCalledTimes(1);
+    const secondDay = within(
+      await canvas.findByRole("article", { name: /Jun 11, 2099/ })
+    );
+    const path = within(
+      await secondDay.findByRole("list", { name: "Alternative path" })
+    );
+    await expect(path.getByRole("listitem", { name: "Garden" })).toBeVisible();
+    await expect(
+      path.getByRole("button", {
+        name: "Add transfer from Luna Cafe to Garden"
+      })
+    ).toBeVisible();
+    await expect(
+      path.queryByRole("button", {
+        name: "Add incoming transfer before Garden"
+      })
+    ).not.toBeInTheDocument();
+    await expect(
+      path.getByRole("button", { name: "Add outgoing transfer after Garden" })
+    ).toBeVisible();
+  }
+};
+
+export const DropsOntoAnAlternativeContinuingIntoAnEmptyDay: Story = {
+  decorators: [
+    (Story) => (
+      <div style={{ width: "470px", maxWidth: "100%" }}>
+        <Story />
+      </div>
+    )
+  ],
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = compositionTimeline();
+      const garden = saved.days[0].entries[1];
+      garden.alternativeId = 7;
+      garden.timing.start = "2099-06-10T23:30+02:00";
+      garden.timing.end = "2099-06-11T00:10+02:00";
+      saved.alternatives = [
+        {
+          alternativeId: 7,
+          periodStart: garden.timing.start,
+          periodEnd: garden.timing.end
+        }
+      ];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const cafe = await canvas.findByRole("article", { name: "Luna Cafe" });
+    const nextDay = (): Promise<HTMLElement> =>
+      canvas.findByRole("article", { name: /Jun 11, 2099/ }, { timeout: 4000 });
+    await dropItineraryItemOnNextDay(
+      cafe,
+      canvas.getByRole("button", { name: "Next day" }),
+      async () =>
+        within(await nextDay()).findByText("Alternative with Garden continues")
+    );
+    await expect(
+      await within(await nextDay()).findByLabelText("Start clock")
+    ).toHaveValue("00:10");
+  }
+};
+
 export const AddsAMealBeforeTheFirstAlternativeEntry: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,

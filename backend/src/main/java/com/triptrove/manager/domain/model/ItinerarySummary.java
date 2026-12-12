@@ -25,6 +25,26 @@ public record ItinerarySummary(LocalDate tripStart, LocalDate tripEnd, String ti
         return entries().anyMatch(entry -> Objects.equals(entry.attractionId(), attractionId));
     }
 
+    public boolean hasAlternative(long alternativeId) {
+        return entries().anyMatch(entry -> Objects.equals(entry.alternativeId(), alternativeId));
+    }
+
+    public List<ItineraryTransferRemovalSummary> transfersToRemoveForInsertionAt(
+            ItineraryDaySummary day, Long alternativeId, int position) {
+        var next = day.entries().stream().filter(entry -> entry.position() == position).findFirst();
+        if (next.isEmpty() && alternativeId != null) {
+            next = entries().filter(entry -> alternativeId.equals(entry.alternativeId()))
+                    .filter(entry -> entry.timing().date().isAfter(day.date()))
+                    .min(Comparator.comparing((ItinerarySchedulingEntrySummary entry) -> entry.timing().date())
+                            .thenComparingInt(ItinerarySchedulingEntrySummary::position));
+        }
+        return next.stream().flatMap(to -> (alternativeId == null ? day.entries().stream()
+                        : entries().filter(entry -> alternativeId.equals(entry.alternativeId())))
+                .filter(from -> ItineraryTransfer.between(from.outgoingTransfer(), to.entryId()) != null)
+                .map(from -> new ItineraryTransferRemovalSummary(from.entryId(), from.name(), to.name(), from.outgoingTransfer())))
+                .toList();
+    }
+
     public Optional<ItinerarySchedulingEntrySummary> findOverlap(ItineraryTiming proposedInterval, Long alternativeId) {
         // A conflict with a fixed start must name that entry, so fixed starts come first.
         return entries()
@@ -35,7 +55,7 @@ public record ItinerarySummary(LocalDate tripStart, LocalDate tripEnd, String ti
                         .thenComparing(LOWEST_POSITION_FIRST));
     }
 
-    public void requireAlternativeCanInclude(Long alternativeId, ItineraryTiming timing) {
+    public void requireAlternativeCanInclude(Long alternativeId, ItineraryTiming timing, ItineraryZoneTimeline main) {
         var alternatives = entries().filter(entry -> entry.alternativeId() != null)
                 .collect(Collectors.groupingBy(ItinerarySchedulingEntrySummary::alternativeId));
         var periods = new ArrayList<ItineraryAlternativePeriod>(alternatives.size() + 1);
@@ -47,16 +67,19 @@ public record ItinerarySummary(LocalDate tripStart, LocalDate tripEnd, String ti
             }
             var period = ItineraryAlternativePeriod.covering(timings, first.incomingBoundary(), first.outgoingBoundary());
             period.requireFitsTrip(tripStart, tripEnd);
+            period.requireFitsZone(timings, main);
             periods.add(period);
         });
         if (alternativeId == null) {
-            periods.add(ItineraryAlternativePeriod.between(timing, timing, 0, 0));
+            var period = ItineraryAlternativePeriod.between(timing, timing, 0, 0);
+            period.requireFitsZone(List.of(timing), main);
+            periods.add(period);
         }
         ItineraryAlternativePeriod.requireDisjoint(periods);
     }
 
     public ItineraryZoneTimeline zoneTimeline(String initialZone) {
-        return ItineraryZoneTimeline.of(initialZone, entries().flatMap(
+        return ItineraryZoneTimeline.of(initialZone, entries().filter(entry -> entry.alternativeId() == null).flatMap(
                 entry -> ItineraryZoneTimeline.transitionsOf(entry.timing(), entry.outgoingTransfer())));
     }
 

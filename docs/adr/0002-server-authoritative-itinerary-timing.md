@@ -73,10 +73,11 @@ A clock-only end edit uses the displayed end date; changing the end date
 requires typing it explicitly or changing the planned length. Manual clocks
 use the first occurrence in a repeat. Propagation uses elapsed time and
 preserves the calculated instant, including the second occurrence. Neither
-the edited entry's lock nor the path order is changed. An edit can push
-unlocked entries on its own day only; it cannot overlap entries on another
-day. Success returns `204` with a `Location` for GET; rejection leaves all
-timings unchanged.
+the edited entry's lock nor the path order is changed. Main-path propagation
+stays within its day and may not overlap an entry on another main-path day.
+On an alternative, propagation can reach a later date on that path without
+changing any entry's local start date. Success returns `204` with a `Location`
+for GET; rejection leaves all timings unchanged.
 
 Scheduling by dragging into a gap keeps the same focused draft and
 chosen-clock contract. Position-based recalculation for moving an existing
@@ -85,8 +86,10 @@ transfer's elapsed minutes to the preceding end before checking the next
 start. Only push unlocked starts as needed. If a retained transfer cannot
 fit around fixed starts or bounds, reject the action.
 
-Transfers belong to ordered pairs of neighbouring entries on the same path
-and day.
+Internal transfers belong to ordered pairs of neighbouring entries.
+Main-path neighbours must be on the same day; neighbours on one alternative
+can span dates. Alternative boundary transfers belong to the alternative
+rather than to an ordered pair.
 Losing that relationship requires confirming those specific removals within
 the composition change. A pool addition that disconnects a transfer without
 a zone choice keeps the submitted clock and the saved clocks of existing entries.

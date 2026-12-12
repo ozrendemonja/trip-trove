@@ -30,9 +30,10 @@ import {
 import { localClock, utcOffsetLabel } from "./itineraryClocks";
 import {
   canJoinAlternative,
+  destinationPathsOnDay,
+  entriesOnRoute,
   isAttractionEntry,
   isStayEndpoint,
-  pathsOnDay,
   type DayPath
 } from "./itineraryEntries";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
@@ -73,24 +74,20 @@ export function ItineraryEntryActions({
   const attraction = isAttractionEntry(entry);
   const stay = isStayEndpoint(entry);
   const destinationPaths = destinationDay
-    ? pathsOnDay(destinationDay).filter(
+    ? destinationPathsOnDay(destinationDay, days).filter(
         (path) => path.alternativeId === undefined || canJoinAlternative(entry)
       )
     : [];
   const destinationPath = destinationPaths.find(
     (path) => path.alternativeId === alternativeId
   );
-  const canMoveStayOnDay =
-    stay &&
-    days.some(
-      (candidate) =>
-        candidate.date === day.date && pathsOnDay(candidate).length > 1
-    );
+  const canMoveStayOnDay = stay && destinationPathsOnDay(day, days).length > 1;
   const groupedAttractions = attraction ? entry.groupedAttractions : undefined;
-  const groupTransfers =
-    groupedAttractions?.length && dialog === "remove"
-      ? transfersForEntryRemoval(day.entries, index)
-      : [];
+  const groupTransfers = (() => {
+    if (!groupedAttractions?.length || dialog !== "remove") return [];
+    const route = entriesOnRoute(days, day);
+    return transfersForEntryRemoval(route, route.indexOf(entry));
+  })();
   const selectDefaultPosition = (date: string): void => {
     setDestination(date);
     setAlternativeId(date === day.date ? day.alternativeId : undefined);
@@ -223,9 +220,7 @@ export function ItineraryEntryActions({
                             key={path.alternativeId ?? "main"}
                             value={path.alternativeId ?? ""}
                           >
-                            {path.alternativeId === undefined
-                              ? "Main path"
-                              : `Alternative with ${path.entries[0].name}`}
+                            {path.label}
                           </option>
                         ))}
                       </Select>
@@ -241,7 +236,7 @@ export function ItineraryEntryActions({
                       <option value="">
                         {alternativeId === undefined
                           ? "End of day"
-                          : "End of alternative"}
+                          : "Last on this day"}
                       </option>
                       {destinationPath?.entries
                         .filter((item) => item.entryId !== entry.entryId)

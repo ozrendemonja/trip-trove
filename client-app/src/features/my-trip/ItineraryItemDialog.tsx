@@ -58,6 +58,7 @@ import {
   timelineClockLabels
 } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
+import { entriesOnPath } from "./itineraryEntries";
 import {
   editKind,
   type ItineraryTimingEditing
@@ -264,9 +265,24 @@ export function ItineraryItemDialog({
   const kind = choice.action === "add-item" ? choice.kind : choice.item.kind;
   const isTransport = kind === "TRANSPORT";
   const day = days.find(({ date }) => date === addition?.date);
-  const previous = day?.entries.find(
-    ({ entryId }) => entryId === addition?.afterEntryId
-  );
+  const afterAnchor = days
+    .flatMap(({ entries }) => entries)
+    .find(({ entryId }) => entryId === addition?.afterEntryId);
+  const earlierAlternativeAnchor =
+    afterAnchor?.alternativeId !== undefined &&
+    day !== undefined &&
+    days
+      .filter(({ date }) => date < day.date)
+      .flatMap(({ entries }) =>
+        entriesOnPath(entries, afterAnchor.alternativeId)
+      )
+      .at(-1) === afterAnchor;
+  const previous =
+    afterAnchor &&
+    (earlierAlternativeAnchor ||
+      afterAnchor.timing.start.startsWith(`${day?.date}T`))
+      ? afterAnchor
+      : undefined;
   const prepending = addition?.beforeEntryId !== undefined;
   const next = day?.entries.find(
     ({ entryId }) => entryId === addition?.beforeEntryId
@@ -309,7 +325,8 @@ export function ItineraryItemDialog({
   const needsClock =
     addition !== undefined &&
     !prepending &&
-    addition.afterEntryId === undefined;
+    (addition.afterEntryId === undefined ||
+      (earlierAlternativeAnchor && !positionClock));
   const needsZone = addition !== undefined && !timeZone;
   const positionChanged =
     !day ||
@@ -318,14 +335,14 @@ export function ItineraryItemDialog({
         day.entries.find(
           ({ alternativeId }) => alternativeId === next.alternativeId
         ) !== next
-      : needsClock
+      : addition?.afterEntryId === undefined
         ? day.entries.some((entry) => entry.alternativeId === undefined)
         : !previous);
   const positionError =
     addition &&
     (positionChanged
       ? "The insertion position changed. Close this form and choose it again."
-      : previous && !positionClock
+      : previous && !positionClock && !needsClock
         ? "The previous entry ends on another date. Choose another position or day."
         : undefined);
   const shorter = failure?.maximumPlannedMinutes;

@@ -8,6 +8,7 @@ import java.util.List;
 
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.ITINERARY_END_OUTSIDE_TRIP;
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.ITINERARY_ENTRY_OVERLAP;
+import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.RESOURCE_HAS_DEPENDENCIES;
 import static com.triptrove.manager.domain.model.ItineraryBoundaryTransfer.minutesOf;
 
 public record ItineraryAlternativePeriod(OffsetDateTime start, OffsetDateTime end, ZoneId endZone) {
@@ -41,6 +42,23 @@ public record ItineraryAlternativePeriod(OffsetDateTime start, OffsetDateTime en
             throw new BaseApiException("Alternative period extends beyond the trip",
                     ITINERARY_END_OUTSIDE_TRIP, ItineraryTimingIssue.ALTERNATIVE_BOUNDARY);
         }
+    }
+
+    public boolean fitsZone(List<ItineraryTiming> route, ItineraryZoneTimeline main) {
+        var zone = route.getFirst().zone();
+        return route.stream().allMatch(timing -> zone.equals(timing.zone()) && timing.destinationZone() == null)
+                && main.staysInZone(start.toInstant(), end.toInstant(), zone);
+    }
+
+    public void requireFitsZone(List<ItineraryTiming> route, ItineraryZoneTimeline main) {
+        if (!fitsZone(route, main)) {
+            throw zoneConflict();
+        }
+    }
+
+    public static BaseApiException zoneConflict() {
+        return new BaseApiException("The alternative cannot replace or contain a zone-changing journey",
+                RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ALTERNATIVE_ZONE);
     }
 
     public static ItineraryAlternativePeriod firstConflict(List<ItineraryAlternativePeriod> periods) {

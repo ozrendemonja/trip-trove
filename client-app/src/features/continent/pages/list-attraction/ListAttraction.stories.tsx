@@ -106,11 +106,18 @@ export const CanMarkAttractionPermanentlyClosed: Story = {
         name: "Mark Vilnius Old Town as permanently closed"
       })
     );
+    const confirmation = await overlay(canvasElement).findByRole(
+      "alertdialog",
+      {
+        name: "Mark as permanently closed?"
+      }
+    );
     await user.click(
-      await overlay(canvasElement).findByRole("button", {
+      within(confirmation).getByRole("button", {
         name: "Mark permanently closed"
       })
     );
+    await waitFor(() => expect(confirmation).not.toBeInTheDocument());
 
     await waitFor(
       () =>
@@ -153,11 +160,18 @@ export const CanReopenPermanentlyClosedAttraction: Story = {
         name: /Vilnius Old Town is permanently closed/
       })
     );
+    const confirmation = await overlay(canvasElement).findByRole(
+      "alertdialog",
+      {
+        name: "Reopen this attraction?"
+      }
+    );
     await user.click(
-      await overlay(canvasElement).findByRole("button", {
+      within(confirmation).getByRole("button", {
         name: "Reopen attraction"
       })
     );
+    await waitFor(() => expect(confirmation).not.toBeInTheDocument());
 
     await waitFor(
       () =>

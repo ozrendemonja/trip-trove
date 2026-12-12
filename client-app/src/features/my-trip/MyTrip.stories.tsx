@@ -253,14 +253,11 @@ async function closeCheckDetails(
   user: User,
   details: ReturnType<typeof within>
 ): Promise<void> {
+  const dialog = overlay(canvasElement).getByRole("dialog", {
+    name: "Itinerary check details"
+  });
   await user.click(details.getByRole("button", { name: "Close" }));
-  await waitFor(() =>
-    expect(
-      overlay(canvasElement).queryByRole("dialog", {
-        name: "Itinerary check details"
-      })
-    ).not.toBeInTheDocument()
-  );
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
 }
 
 async function openEntryTiming(
@@ -1187,9 +1184,8 @@ export const RecoversALinkedStayAfterLostReply: Story = {
       await canvas.findByRole("button", { name: /Add item to .*Jun 10/ })
     );
     await user.click(await body.findByRole("menuitem", { name: "Stay..." }));
-    const dialog = within(
-      await body.findByRole("dialog", { name: "Add stay" })
-    );
+    const stayDialog = await body.findByRole("dialog", { name: "Add stay" });
+    const dialog = within(stayDialog);
     const checkIn = dialog.getByLabelText(/^Check-in start/);
     const checkOut = dialog.getByLabelText(/^Check-out start/);
     const hotelCheckIn = dialog.getByLabelText(/^Hotel check-in from/);
@@ -1217,13 +1213,11 @@ export const RecoversALinkedStayAfterLostReply: Story = {
     await user.click(
       await dialog.findByRole("button", { name: "Inspect saved itinerary" })
     );
+    await waitFor(() => expect(stayDialog).not.toBeInTheDocument());
     await expect(
       await canvas.findByRole("listitem", { name: "Check-in: Hotel Danube" })
     ).toBeVisible();
-    await expect(
-      body.queryByRole("dialog", { name: "Add stay" })
-    ).not.toBeInTheDocument();
-    await user.click(canvas.getByRole("button", { name: "Next day" }));
+    await user.click(await canvas.findByRole("button", { name: "Next day" }));
     await expect(
       await canvas.findByRole("listitem", { name: "Check-out: Hotel Danube" })
     ).toBeVisible();
@@ -1423,9 +1417,8 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
       await canvas.findByRole("listitem", { name: "Check-out: Hotel Danube" })
     );
     await user.click(departure.getByRole("button", { name: "Hotel Danube" }));
-    const editor = within(
-      await body.findByRole("dialog", { name: "Edit stay" })
-    );
+    const editorDialog = await body.findByRole("dialog", { name: "Edit stay" });
+    const editor = within(editorDialog);
     await expect(
       editor.getByRole("textbox", { name: "Stay note" })
     ).toHaveValue("Booking under Ana");
@@ -1444,13 +1437,15 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
       editor.getByRole("option", { name: "Before Walk to station" })
     );
     await user.click(editor.getByRole("button", { name: "Save stay" }));
-    const preview = within(
-      await body.findByRole("dialog", { name: "Review stay changes" })
-    );
+    const previewDialog = await body.findByRole("dialog", {
+      name: "Review stay changes"
+    });
+    const preview = within(previewDialog);
     await waitFor(() =>
       expect(preview.getByText("Via the bridge")).toBeVisible()
     );
     await user.click(preview.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(previewDialog).not.toBeInTheDocument());
     await expect(itemWrites).toHaveBeenCalledTimes(1);
     await expect(itemWrites).toHaveBeenCalledWith({
       stay: {
@@ -1467,9 +1462,10 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
       expect(editor.getByRole("button", { name: "Cancel" })).toBeEnabled()
     );
     await user.click(editor.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(editorDialog).not.toBeInTheDocument());
 
     await user.click(
-      departure.getByRole("button", { name: "Actions for Hotel Danube" })
+      await departure.findByRole("button", { name: "Actions for Hotel Danube" })
     );
     await expect(
       body.queryByRole("menuitem", { name: "Move to day..." })
@@ -1477,9 +1473,10 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
     await user.click(
       await body.findByRole("menuitem", { name: "Remove whole stay..." })
     );
-    const removal = within(
-      await body.findByRole("dialog", { name: "Remove stay at Hotel Danube?" })
-    );
+    const removalDialog = await body.findByRole("dialog", {
+      name: "Remove stay at Hotel Danube?"
+    });
+    const removal = within(removalDialog);
     await waitFor(() =>
       expect(removal.getByText("Stay note: Booking under Ana")).toBeVisible()
     );
@@ -1489,12 +1486,17 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
     await expect(removal.getByText("Via the bridge")).toBeVisible();
     await expect(compositionWrites).toHaveBeenCalledTimes(1);
     await user.click(removal.getByRole("button", { name: "Remove stay" }));
+    await waitFor(() => expect(removalDialog).not.toBeInTheDocument());
+    const previousDay = await canvas.findByRole("button", {
+      name: "Previous day"
+    });
     await waitFor(() =>
       expect(
         canvas.queryByRole("listitem", { name: "Check-out: Hotel Danube" })
       ).not.toBeInTheDocument()
     );
-    await user.click(canvas.getByRole("button", { name: "Previous day" }));
+    await user.click(previousDay);
+    await canvas.findByRole("heading", { name: /Jun 10, 2099/ });
     await expect(
       canvas.queryByRole("listitem", { name: "Check-in: Hotel Danube" })
     ).not.toBeInTheDocument();
@@ -4062,9 +4064,15 @@ export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
       expect(check).not.toHaveAttribute("aria-disabled", "true")
     );
     await user.click(check);
+    const confirmation = await body.findByRole("dialog", {
+      name: "Check itinerary"
+    });
     await user.click(
-      await body.findByRole("button", { name: "Mark as checked" })
+      await within(confirmation).findByRole("button", {
+        name: "Mark as checked"
+      })
     );
+    await waitFor(() => expect(confirmation).not.toBeInTheDocument());
     const inspect = await canvas.findByRole("button", {
       name: "Inspect saved check state"
     });

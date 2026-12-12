@@ -2,6 +2,8 @@ import type {
   AttractionEntry,
   GetItineraryResponse,
   GroupedAttraction,
+  ItineraryStayResponse,
+  TypedItineraryEntryResponse,
   UnscheduledAttraction
 } from "../../clients/manager";
 
@@ -13,6 +15,34 @@ export type ItineraryAttraction =
 export const isAttractionEntry = (
   entry: ItineraryEntry
 ): entry is AttractionEntry => "attractionId" in entry;
+
+export type StayEndpoint = TypedItineraryEntryResponse & {
+  kind: "CHECK_IN" | "CHECK_OUT";
+  stay: ItineraryStayResponse;
+};
+
+export const isStayEndpoint = (entry: ItineraryEntry): entry is StayEndpoint =>
+  !isAttractionEntry(entry) &&
+  (entry.kind === "CHECK_IN" || entry.kind === "CHECK_OUT") &&
+  entry.stay !== undefined;
+
+export const entryPositionLabel = (entry: ItineraryEntry): string =>
+  isStayEndpoint(entry)
+    ? `${entry.kind === "CHECK_IN" ? "Check-in" : "Check-out"}: ${entry.name}`
+    : entry.name;
+
+export function stayEndpoints(
+  days: GetItineraryResponse["days"],
+  stayId: number
+): { checkIn: StayEndpoint; checkOut: StayEndpoint } | undefined {
+  const endpoints = days
+    .flatMap(({ entries }) => entries)
+    .filter(isStayEndpoint)
+    .filter(({ stay }) => stay.stayId === stayId);
+  const checkIn = endpoints.find(({ kind }) => kind === "CHECK_IN");
+  const checkOut = endpoints.find(({ kind }) => kind === "CHECK_OUT");
+  if (checkIn && checkOut) return { checkIn, checkOut };
+}
 
 export function locateAttraction(
   itinerary: GetItineraryResponse | undefined,

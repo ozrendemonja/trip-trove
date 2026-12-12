@@ -10,10 +10,12 @@ import {
   type InputProps
 } from "@fluentui/react-components";
 import {
+  Bed16Regular,
   CalendarLtr16Regular,
   Food16Regular,
   LockClosed12Regular,
   LockOpen12Regular,
+  Luggage16Regular,
   Note16Regular,
   VehicleBus20Regular
 } from "@fluentui/react-icons";
@@ -44,7 +46,12 @@ import {
   timelineClockLabels,
   type TimingField
 } from "./itineraryClocks";
-import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
+import {
+  entryPositionLabel,
+  isAttractionEntry,
+  isStayEndpoint,
+  type ItineraryEntry
+} from "./itineraryEntries";
 import {
   editKind,
   type ItineraryTimingEditing
@@ -60,7 +67,9 @@ const endHint = "For another date, enter YYYY-MM-DD HH:mm.";
 const itemKinds = {
   TRANSPORT: { label: "Transport", Marker: VehicleBus20Regular },
   MEAL: { label: "Meal", Marker: Food16Regular },
-  OTHER: { label: "Other", Marker: CalendarLtr16Regular }
+  OTHER: { label: "Other", Marker: CalendarLtr16Regular },
+  CHECK_IN: { label: "Check-in", Marker: Bed16Regular },
+  CHECK_OUT: { label: "Check-out", Marker: Luggage16Regular }
 };
 
 const startLocks = {
@@ -139,6 +148,10 @@ export function TimelineEntry({
   const Marker = importance?.Marker ?? mode?.Icon ?? kind?.Marker;
   const startLock = entry.fixedStart ? startLocks.fixed : startLocks.open;
   const note = attraction ? entry.tripNote : entry.note;
+  const stayEntry = isStayEndpoint(entry) ? entry : undefined;
+  const stay = stayEntry?.stay;
+  const checkIn = stayEntry?.kind === "CHECK_IN";
+  const stayNote = checkIn ? stay?.note : undefined;
   const arrivalZone = isTransport
     ? entry.transport?.destinationZone
     : undefined;
@@ -290,7 +303,7 @@ export function TimelineEntry({
   return (
     <li
       className={classes.entry}
-      aria-label={entry.name}
+      aria-label={entryPositionLabel(entry)}
       data-itinerary-entry-index={index}
       id={entryTargetId(entry.entryId)}
       tabIndex={-1}
@@ -421,6 +434,34 @@ export function TimelineEntry({
             <Caption1 block className={classes.timelineMeta}>
               Arrives in {arrivalZone}
             </Caption1>
+          )}
+          {stay && (
+            <Caption1 block className={classes.timelineMeta}>
+              {[
+                checkIn &&
+                  `${stay.nights} ${stay.nights === 1 ? "night" : "nights"}`,
+                checkIn
+                  ? stay.hotelCheckInFrom &&
+                    `Hotel check-in from ${stay.hotelCheckInFrom}`
+                  : stay.hotelCheckOutBy &&
+                    `Hotel check-out by ${stay.hotelCheckOutBy}`
+              ]
+                .filter(Boolean)
+                .join(" \u00b7 ")}
+            </Caption1>
+          )}
+          {stayNote && (
+            <div
+              role="note"
+              aria-label="Stay note"
+              className={mergeClasses(
+                classes.timelineNote,
+                classes.compactNote
+              )}
+            >
+              <Note16Regular aria-hidden />
+              <Caption1 className={classes.notePreview}>{stayNote}</Caption1>
+            </div>
           )}
           {note && (
             <div

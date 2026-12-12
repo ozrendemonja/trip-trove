@@ -65,9 +65,12 @@ import {
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
 type Day = GetItineraryResponse["days"][number];
-type Kind = TypedItineraryEntryResponse["kind"];
+type Kind = Exclude<
+  TypedItineraryEntryResponse["kind"],
+  "CHECK_IN" | "CHECK_OUT"
+>;
 export type ItineraryItemMenuChoice = (
-  kind: Kind,
+  kind: Kind | "STAY",
   trigger: HTMLButtonElement | null
 ) => void;
 
@@ -79,7 +82,7 @@ export type ItemChoice = { trigger: HTMLButtonElement | null } & (
       dayLabel: string;
       afterEntryId?: number;
     }
-  | { action: "edit-item"; item: TypedItineraryEntryResponse }
+  | { action: "edit-item"; item: TypedItineraryEntryResponse & { kind: Kind } }
 );
 
 const mealChoices = [
@@ -94,7 +97,7 @@ const itemLabels = {
   TRANSPORT: "transport"
 } satisfies Record<Kind, string>;
 
-const useEditorStyles = makeStyles({
+export const useItineraryDialogStyles = makeStyles({
   surface: {
     display: "flex",
     flexDirection: "column",
@@ -137,7 +140,7 @@ function SavedTiming({
 }: {
   item: TypedItineraryEntryResponse;
 }): ReactElement {
-  const classes = useEditorStyles();
+  const classes = useItineraryDialogStyles();
   const { start, end } = timelineClockLabels(
     item.timing,
     item.transport?.destinationZone
@@ -212,6 +215,12 @@ export function ItineraryItemMenu({
           </MenuItem>
           <MenuItem
             disabled={blocked}
+            onClick={() => onChoose("STAY", trigger.current)}
+          >
+            Stay...
+          </MenuItem>
+          <MenuItem
+            disabled={blocked}
             onClick={() => onChoose("OTHER", trigger.current)}
           >
             Other item...
@@ -245,7 +254,7 @@ export function ItineraryItemDialog({
   onSaved: (message: string) => void;
 }): ReactElement {
   const classes = useClasses();
-  const editor = useEditorStyles();
+  const editor = useItineraryDialogStyles();
   const headingId = useId();
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);

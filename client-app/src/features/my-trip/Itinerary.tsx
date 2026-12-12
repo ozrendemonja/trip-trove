@@ -54,6 +54,7 @@ import {
   type ItineraryItemMenuChoice,
   type ItemChoice
 } from "./ItineraryItemDialog";
+import { ItineraryStayDialog, type StayChoice } from "./ItineraryStayDialog";
 import { DayDateWithWarnings } from "./ItineraryWarning";
 import {
   EntryGrouping,
@@ -96,7 +97,12 @@ import {
 import { entryTargetId, TimelineEntry } from "./TimelineEntry";
 import { elapsedMinutes, freeTimeLabel } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
-import { isAttractionEntry, locateAttraction } from "./itineraryEntries";
+import {
+  isAttractionEntry,
+  isStayEndpoint,
+  locateAttraction,
+  stayEndpoints
+} from "./itineraryEntries";
 import { fetchTripItinerary } from "./infra/TripApi";
 import {
   usePlanningDraft,
@@ -580,6 +586,7 @@ export const ItineraryContent = ({
   const poolSections = usePoolSections();
   const [memberChoice, setMemberChoice] = useState<GroupMemberChoice>();
   const [itemChoice, setItemChoice] = useState<ItemChoice>();
+  const [stayChoice, setStayChoice] = useState<StayChoice>();
   const [initialZoneTrigger, setInitialZoneTrigger] =
     useState<HTMLButtonElement>();
   const closeInitialZone = (): void => {
@@ -591,6 +598,13 @@ export const ItineraryContent = ({
   const closeItem = (): void => {
     const trigger = itemChoice?.trigger;
     setItemChoice(undefined);
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus();
+    });
+  };
+  const closeStay = (): void => {
+    const trigger = stayChoice?.trigger;
+    setStayChoice(undefined);
     requestAnimationFrame(() => {
       if (trigger?.isConnected) trigger.focus();
     });
@@ -672,7 +686,8 @@ export const ItineraryContent = ({
     !!transferEdit ||
     !!grouping.choice ||
     !!memberChoice ||
-    !!itemChoice;
+    !!itemChoice ||
+    !!stayChoice;
 
   const closeMemberChoice = (): void => {
     if (!memberChoice) return;
@@ -741,6 +756,12 @@ export const ItineraryContent = ({
       day.entries.some((item) => item.entryId === entryId)
     );
     if (!source) return;
+    if (isStayEndpoint(entry) && source.date !== position.date) {
+      setActionStatus(
+        "Use Edit stay to move its check-in or check-out to another date."
+      );
+      return;
+    }
     const index = source.entries.findIndex((item) => item.entryId === entryId);
     const next = source.entries[index + 1];
     if (
@@ -819,7 +840,11 @@ export const ItineraryContent = ({
           return;
         }
         focusItineraryTarget({ date: day.date });
-        setActionStatus(`${entry.name} removed from the itinerary.`);
+        setActionStatus(
+          isStayEndpoint(entry)
+            ? `The stay at ${entry.name} was removed from the itinerary.`
+            : `${entry.name} removed from the itinerary.`
+        );
       })
       .then((error) => {
         if (!error) return;
@@ -857,6 +882,15 @@ export const ItineraryContent = ({
   );
   const dragOver = (event: DragEvent<HTMLElement>, day: Day): void => {
     if (interactionBlocked || !dragged) return;
+    if (
+      dragged.kind === "entry" &&
+      isStayEndpoint(dragged.entry) &&
+      day.date !== dragSourceDate
+    ) {
+      event.dataTransfer.dropEffect = "none";
+      setHovered(undefined);
+      return;
+    }
     event.preventDefault();
     event.dataTransfer.dropEffect = dragged.kind === "pool" ? "copy" : "move";
     const target =
@@ -979,6 +1013,20 @@ export const ItineraryContent = ({
           }}
         />
       )}
+      {stayChoice && (
+        <ItineraryStayDialog
+          choice={stayChoice}
+          days={days}
+          timeZone={itinerary.saved?.timeZone}
+          editing={timingEditing}
+          blocked={prepareBlocked || failed}
+          onClose={closeStay}
+          onSaved={(message) => {
+            setActionStatus(message);
+            closeStay();
+          }}
+        />
+      )}
       {memberChoice && (
         <GroupMemberDialog
           choice={memberChoice}
@@ -1079,6 +1127,7 @@ export const ItineraryContent = ({
           (kind === "initial-zone" && initialZoneTrigger) ||
           kind === durationEditKey ||
           kind === itemChoice?.action ||
+          kind === stayChoice?.action ||
           (kind === "move" && moveChoice?.entry.entryId === entryId) ||
           (kind === transferRemoval?.action &&
             transferRemoval.entry.entryId === entryId) ||
@@ -1115,7 +1164,8 @@ export const ItineraryContent = ({
         !transferEdit &&
         !grouping.pending &&
         !memberChoice &&
-        !itemChoice && (
+        !itemChoice &&
+        !stayChoice && (
           <MessageBar intent="warning">
             <MessageBarBody>
               {pending.recovery === "unconfirmed"
@@ -1163,7 +1213,8 @@ export const ItineraryContent = ({
             !!transferEdit ||
             !!grouping.choice ||
             !!memberChoice ||
-            !!itemChoice
+            !!itemChoice ||
+            !!stayChoice
           }
           onPrepare={onPrepare}
           days={days}
@@ -1207,7 +1258,19 @@ export const ItineraryContent = ({
               );
             const addItemAfter =
               (after?: Entry): ItineraryItemMenuChoice =>
-              (kind, trigger) =>
+              (kind, trigger) => {
+                if (kind === "STAY") {
+                  const index = after
+                    ? day.entries.indexOf(after) + 1
+                    : day.entries.length;
+                  setStayChoice({
+                    action: "add-stay",
+                    date: day.date,
+                    beforeEntryId: day.entries[index]?.entryId,
+                    trigger
+                  });
+                  return;
+                }
                 setItemChoice({
                   action: "add-item",
                   kind,
@@ -1216,6 +1279,7 @@ export const ItineraryContent = ({
                   dayLabel: label,
                   afterEntryId: after?.entryId
                 });
+              };
             const addItemMenu = (after: Entry): ReactElement => (
               <ItineraryItemMenu
                 label={`Add item after ${after.name}`}
@@ -1348,13 +1412,40 @@ export const ItineraryContent = ({
                             onGrab={setDragged}
                             onRelease={endDrag}
                             onOpenFacts={openFacts}
-                            onOpenItem={(item, trigger) =>
+                            onOpenItem={(item, trigger) => {
+                              if (isStayEndpoint(item)) {
+                                const endpoints = stayEndpoints(
+                                  days,
+                                  item.stay.stayId
+                                );
+                                if (!endpoints) {
+                                  setActionStatus(
+                                    "Both stay endpoints couldn't be loaded. Refresh the itinerary before editing the stay."
+                                  );
+                                  return;
+                                }
+                                setStayChoice({
+                                  action: "edit-stay",
+                                  ...endpoints,
+                                  trigger
+                                });
+                                return;
+                              }
+                              if (
+                                item.kind === "CHECK_IN" ||
+                                item.kind === "CHECK_OUT"
+                              ) {
+                                setActionStatus(
+                                  "Stay details couldn't be loaded. Refresh the itinerary before editing the stay."
+                                );
+                                return;
+                              }
                               setItemChoice({
                                 action: "edit-item",
-                                item,
+                                item: { ...item, kind: item.kind },
                                 trigger
-                              })
-                            }
+                              });
+                            }}
                             grouping={
                               isAttractionEntry(entry) && itinerary.saved ? (
                                 <EntryGrouping

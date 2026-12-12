@@ -6,7 +6,7 @@ import java.util.List;
 public record AttractionToSchedule(Long attractionId, LocalTime start, String timeZone, String visitDuration,
                                    String startOffset, List<ItineraryTransferSummary> transfersToRemove) {
     public enum RequiredInput {
-        START, TIME_ZONE, VISIT_DURATION
+        START, TIME_ZONE, VISIT_DURATION, CHECK_IN_START, CHECK_OUT_START
     }
 
     public record MissingInputs(List<RequiredInput> requiredInputs) {

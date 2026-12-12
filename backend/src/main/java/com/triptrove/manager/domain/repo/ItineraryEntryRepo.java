@@ -65,13 +65,15 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryTimingEditSummary(
-                entry, COALESCE(attraction.name, entry.itemDisplayName), item.visitTime, trip.from, trip.to, itinerary.timeZone,
+                entry, COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
+                item.visitTime, trip.from, trip.to, itinerary.timeZone,
                 COALESCE(members.lastPosition, 0), COALESCE(members.totalContribution, 0L))
             FROM ItineraryEntry entry
             JOIN Itinerary itinerary ON itinerary.tripId = entry.tripId
             JOIN Trip trip ON trip.id = entry.tripId
             LEFT JOIN TripAttraction item ON item.trip = trip AND item.attraction.id = entry.attractionId
             LEFT JOIN item.attraction attraction
+            LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             LEFT JOIN (
                 SELECT member.hostEntryId AS hostId, MAX(member.position) AS lastPosition,
                     SUM(member.contributionMinutes) AS totalContribution
@@ -85,16 +87,20 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryRemovalSummary(
-                entry, COALESCE(attraction.name, entry.itemDisplayName), itinerary.lastCheckedAt, incoming,
-                COALESCE(fromAttraction.name, incoming.itemDisplayName), COALESCE(toAttraction.name, destination.itemDisplayName),
-                EXISTS (SELECT 1 FROM ItineraryGroupedAttraction member WHERE member.hostEntryId = entry.id))
+                entry, COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name), itinerary.lastCheckedAt, incoming,
+                COALESCE(fromAttraction.name, incoming.itemDisplayName, fromStay.booking.name),
+                COALESCE(toAttraction.name, destination.itemDisplayName, toStay.booking.name),
+                EXISTS (SELECT 1 FROM ItineraryGroupedAttraction member WHERE member.hostEntryId = entry.id), stay)
             FROM ItineraryEntry entry
             JOIN Itinerary itinerary ON itinerary.tripId = entry.tripId
             LEFT JOIN Attraction attraction ON attraction.id = entry.attractionId
+            LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             LEFT JOIN ItineraryEntry incoming ON incoming.outgoingTransfer.toEntryId = entry.id
             LEFT JOIN Attraction fromAttraction ON fromAttraction.id = incoming.attractionId
+            LEFT JOIN ItineraryStay fromStay ON fromStay.id = incoming.stayId
             LEFT JOIN ItineraryEntry destination ON destination.id = entry.outgoingTransfer.toEntryId
             LEFT JOIN Attraction toAttraction ON toAttraction.id = destination.attractionId
+            LEFT JOIN ItineraryStay toStay ON toStay.id = destination.stayId
             WHERE entry.tripId = :tripId AND entry.id = :entryId
             """)
     Optional<ItineraryRemovalSummary> findRemovalSummaryByTripIdAndEntryId(Long tripId, Long entryId);

@@ -18,13 +18,16 @@ public record TypedItineraryEntryResponse(
         @Schema(description = "Plain-text note owned by this entry, if recorded.") String note,
         @Schema(description = "Entered transfer to the immediately following entry, if any.") ItineraryTransferDTO outgoingTransfer,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryDetails.EntryWarning> warnings,
-        @Schema(description = "Mode and route names for a transport item.") TransportRouteDTO transport)
+        @Schema(description = "Mode and route names for a transport item.") TransportRouteDTO transport,
+        @Schema(description = "Shared accommodation details on both stay endpoints.") ItineraryStayResponse stay)
         implements GetItineraryResponse.Entry {
     static TypedItineraryEntryResponse from(TypedItineraryEntrySummary entry) {
-        return new TypedItineraryEntryResponse(entry.entryId(), entry.item().kind(), entry.item().displayName(), entry.fixedStart(),
+        var stay = entry.stay();
+        return new TypedItineraryEntryResponse(entry.entryId(), entry.item().kind(),
+                stay == null ? entry.item().displayName() : stay.booking().name(), entry.fixedStart(),
                 ItineraryTimingResponse.from(entry.timing()), entry.item().note(),
                 entry.outgoingTransfer() == null ? null : ItineraryTransferDTO.from(entry.outgoingTransfer()), entry.warnings(),
                 entry.item().transport() == null ? null : TransportRouteDTO.from(entry.item().transport(),
-                        entry.timing().destinationZone()));
+                        entry.timing().destinationZone()), stay == null ? null : ItineraryStayResponse.from(stay));
     }
 }

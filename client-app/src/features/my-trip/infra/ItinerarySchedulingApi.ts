@@ -1,5 +1,6 @@
 import {
   addItineraryItem,
+  addItineraryStay,
   extractGroupedAttraction,
   joinItineraryAttraction,
   moveGroupedAttraction,
@@ -16,10 +17,12 @@ import {
   updateItineraryEntryPlannedLength,
   updateItineraryEntryStart,
   updateItineraryItem,
+  updateItineraryStay,
   updateItineraryTimeZone,
   updateItineraryTransfer,
   updateItineraryTransport,
   type AddItineraryItemRequest,
+  type CreateItineraryStayRequest,
   type ErrorResponse,
   type ExtractGroupedAttractionRequest,
   type ItineraryItemFields,
@@ -34,6 +37,7 @@ import {
   type UpdateItineraryEntryFixedStartRequest,
   type UpdateItineraryEntryPlannedLengthRequest,
   type UpdateItineraryEntryStartRequest,
+  type UpdateItineraryStayRequest,
   type UpdateItineraryTransferRequest
 } from "../../../clients/manager";
 import {
@@ -109,6 +113,18 @@ export type AddItemEdit = {
   previousEntryIds: ReadonlySet<number>;
 };
 
+export type StayEdit =
+  | {
+      action: "add-stay";
+      request: CreateItineraryStayRequest;
+      previousStayIds: ReadonlySet<number>;
+    }
+  | {
+      action: "edit-stay";
+      stayId: number;
+      request: UpdateItineraryStayRequest;
+    };
+
 export type EntryEdit =
   | TimingEdit
   | GroupMemberEdit
@@ -164,6 +180,30 @@ export async function saveItemAddition(
     body: request,
     signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
   });
+  requireEntryEditSuccess(response, error);
+}
+
+export async function saveStay(
+  tripId: number,
+  edit: StayEdit,
+  review?: string
+): Promise<void> {
+  const options = {
+    headers: reviewedHeaders(review),
+    signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
+  };
+  const { response, error } =
+    edit.action === "add-stay"
+      ? await addItineraryStay({
+          ...options,
+          path: { tripId },
+          body: edit.request
+        })
+      : await updateItineraryStay({
+          ...options,
+          path: { tripId, stayId: edit.stayId },
+          body: edit.request
+        });
   requireEntryEditSuccess(response, error);
 }
 

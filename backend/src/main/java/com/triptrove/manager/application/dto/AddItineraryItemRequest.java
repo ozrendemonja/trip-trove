@@ -24,7 +24,7 @@ public record AddItineraryItemRequest(
         @Schema(description = "Local start clock when the selected day is empty.", example = "09:00")
         @Pattern(regexp = ScheduleAttractionRequest.LOCAL_CLOCK_PATTERN) String startTime,
         @Size(max = 255) String timeZone,
-        @NotNull ItineraryItemKind kind,
+        @NotNull @Schema(allowableValues = {"MEAL", "OTHER", "TRANSPORT"}) ItineraryItemKind kind,
         @Valid @Schema(description = "Fields for a meal or other item. Omit for transport.") ItineraryItemFields item,
         List<@NotNull @Valid ItineraryTransferDTO> transfersToRemoveAtInsertionPoint,
         @Valid @Schema(description = "Fields for a transport item. Omit for other kinds.") TransportItemFields transport) {
@@ -38,8 +38,8 @@ public record AddItineraryItemRequest(
     @Schema(hidden = true)
     @AssertTrue(message = "provide only the fields for the selected item kind")
     public boolean isMatchingItemKind() {
-        return kind == null || (kind == ItineraryItemKind.TRANSPORT ? transport != null && item == null
-                : item != null && transport == null);
+        return kind == null || (!kind.isStayEndpoint() && (kind == ItineraryItemKind.TRANSPORT
+                ? transport != null && item == null : item != null && transport == null));
     }
 
     public ItineraryItemToAdd toItemToAdd() {

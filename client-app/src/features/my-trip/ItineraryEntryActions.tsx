@@ -28,7 +28,7 @@ import {
   TransfersToRemoveList
 } from "./ItineraryTransfer";
 import { localClock, utcOffsetLabel } from "./itineraryClocks";
-import { isAttractionEntry } from "./itineraryEntries";
+import { isAttractionEntry, isStayEndpoint } from "./itineraryEntries";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
 type Day = GetItineraryResponse["days"][number];
@@ -64,6 +64,7 @@ export function ItineraryEntryActions({
     (candidate) => candidate.date === destination
   );
   const attraction = isAttractionEntry(entry);
+  const stay = isStayEndpoint(entry);
   const groupedAttractions = attraction ? entry.groupedAttractions : undefined;
   const groupTransfers =
     groupedAttractions?.length && dialog === "remove"
@@ -118,18 +119,20 @@ export function ItineraryEntryActions({
             >
               Move down
             </MenuItem>
-            <MenuItem
-              disabled={blocked}
-              onClick={() => {
-                selectDefaultPosition(
-                  days.find((candidate) => candidate.date !== day.date)?.date ??
-                    day.date
-                );
-                setDialog("move");
-              }}
-            >
-              Move to day...
-            </MenuItem>
+            {!stay && (
+              <MenuItem
+                disabled={blocked}
+                onClick={() => {
+                  selectDefaultPosition(
+                    days.find((candidate) => candidate.date !== day.date)
+                      ?.date ?? day.date
+                  );
+                  setDialog("move");
+                }}
+              >
+                Move to day...
+              </MenuItem>
+            )}
             <MenuItem
               aria-haspopup="dialog"
               disabled={blocked}
@@ -139,8 +142,11 @@ export function ItineraryEntryActions({
             >
               Edit timing...
             </MenuItem>
-            <MenuItem disabled={blocked} onClick={() => setDialog("remove")}>
-              Remove from itinerary
+            <MenuItem
+              disabled={blocked}
+              onClick={() => (stay ? onRemove() : setDialog("remove"))}
+            >
+              {stay ? "Remove whole stay..." : "Remove from itinerary"}
             </MenuItem>
           </MenuList>
         </MenuPopover>

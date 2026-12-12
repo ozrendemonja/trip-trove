@@ -169,6 +169,45 @@ A journey stays on its departure date and blocks overlaps through its
 arrival, even when it arrives on an earlier local date. Entering a
 departure does not lock it.
 
+### Stays
+
+`POST /trips/{id}/itinerary/stays` adds a stay and both linked entries.
+The `stay` fields are its name, arrival date, positive whole nights and optional
+hotel check-in-from, check-out-by and shared note. Insert check-in before
+`beforeEntryId` or at the end of the arrival day. Check-out starts at the
+beginning of its day. The server requests both actual clocks together if
+neither position supplies one. Hotel clocks never supply an entry start
+or lock. The initial length of each entry is 15 minutes.
+
+Both `CHECK_IN` and `CHECK_OUT` expose the same `stay` details, identified by
+`stayId`, in `GET /trips/{id}/itinerary`. An entry's own note, interval and
+lock remain independent. Stay nights are the calendar dates from check-in
+up to, but not including, check-out. Both endpoints must fit the trip
+and inherit the same named zone; nights cannot overlap another stay.
+
+`PUT /trips/{id}/itinerary/stays/{stayId}` replaces the stay fields and both
+entry notes. Changing its dates keeps the existing entry identities, lengths
+and locks. On populated new dates the default positions are end of day for
+check-in and beginning for check-out; supply `checkInPosition` or
+`checkOutPosition` to select another position. A fixed start keeps its clock
+and determines its position. An unlocked entry on an empty destination keeps
+its local clock. The ordinary entry position route only reorders an endpoint
+within its own date.
+
+Deleting either entry removes the stay and both entries, including their
+notes and any disconnected transfers. The server returns a `stayPreview`
+before this removal, a date edit, or an insertion that breaks transfers.
+To accept the preview, repeat the same action with its `approval` in
+`x-itinerary-zone-review`. A changed proposal must be reviewed again.
+Successful mutations return `204`. If a response is lost, inspect the saved
+itinerary before retrying instead of sending a second creation automatically.
+
+Trip date shortening cannot drop either endpoint, so it cannot cut the
+nights between them. The whole-trip shift maps both endpoints by the same
+calendar offset, keeping the nights intact.
+
+### Journey time zones
+
 Only a positive bus, train, car, boat or flight may set `destinationZone`
 on a route or an entered transfer. An explicit choice, even one equal to
 the departure zone, applies from arrival until another choice. It does not

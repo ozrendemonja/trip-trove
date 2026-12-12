@@ -53,6 +53,7 @@ import static com.triptrove.manager.KeysetTestFixtures.readPage;
 import static io.hypersistence.utils.jdbc.validator.SQLStatementCountValidator.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -1474,6 +1475,99 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.unscheduledAttractions.length()").value(boardSize));
 
         assertReadOnlySelectCount(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 16})
+    void itineraryAndRangeImpactKeepTheirSelectBudgetsWithLinkedStays(int stayCount) throws Exception {
+        seedItineraryWithStays(stayCount);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[*].entries[*].stay", hasSize(2 * stayCount)));
+
+        assertReadOnlySelectCount(1);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", "2026-09-02").param("toDate", "2026-10-26"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.movedDays.length()").value(2 * stayCount + 1));
+
+        assertReadOnlySelectCount(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 16})
+    void stayPreviewsUseConstantSelectBudgets(int stayCount) throws Exception {
+        seedItineraryWithStays(stayCount);
+        var path = "/trips/1/itinerary";
+        var arrival = LocalDate.of(2026, 9, 5);
+        var checkOut = typedEntryIdAtPosition(arrival, 1);
+        var next = typedEntryIdAtPosition(arrival, 2);
+        var stayId = entityManager.createNativeQuery("SELECT stay_id FROM itinerary_entry WHERE id = :id")
+                .setParameter("id", checkOut).getSingleResult();
+        var addition = new CreateItineraryStayRequest(
+                new ItineraryStayFields("Guesthouse", arrival, BigDecimal.ONE, "16:00", "11:00", "Booking note"),
+                next, null, "09:00", null);
+        var edit = new UpdateItineraryStayRequest(new ItineraryStayFields("Hotel 1", LocalDate.of(2026, 10, 23),
+                BigDecimal.ONE, "15:00", "10:00", "Changed booking"), null, null, "New keys", "Pay at desk");
+        resetSqlStatementCounts();
+
+        mockMvc.perform(post(path + "/stays").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(addition)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.stayPreview.transfersToRemove.length()").value(1));
+
+        assertReadOnlySelectCount(1);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(put(path + "/stays/{stayId}", stayId).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(edit)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.stayPreview.entries").isNotEmpty());
+
+        assertReadOnlySelectCount(2);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(delete(path + "/entries/{id}", checkOut).header("x-api-version", "1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.stayPreview.entries").isNotEmpty());
+
+        assertReadOnlySelectCount(2);
+    }
+
+    private void seedItineraryWithStays(int count) {
+        seedItineraryWithGroupedAttractions(count);
+        entityManager.createNativeQuery("""
+                UPDATE trip SET trip_end_date = DATE '2026-10-25' WHERE id = 1;
+                INSERT INTO itinerary_day(trip_id, date)
+                SELECT 1, DATE '2026-10-01' + day_offset FROM generate_series(0, 24) AS days(day_offset);
+                UPDATE itinerary SET last_checked_at = '2026-08-31T09:00:00Z' WHERE trip_id = 1;
+                INSERT INTO itinerary_stay(trip_id, name, hotel_check_in_from, hotel_check_out_by, note)
+                SELECT 1, 'Hotel ' || n, TIME '15:00', TIME '11:00', 'Booking ' || n
+                FROM generate_series(1, :count) AS stays(n);
+                WITH stays AS (
+                    SELECT id, DATE '2026-09-01' + (substring(name from 7)::integer * 3) AS arrival
+                    FROM itinerary_stay WHERE trip_id = 1
+                )
+                INSERT INTO itinerary_entry(trip_id, date, path_position, zone_id, start_time, planned_minutes, fixed_start,
+                    item_kind, item_name, item_note, stay_id)
+                SELECT 1, arrival, 1, 'Europe/Belgrade', TIME '18:30', 15, FALSE, 'CHECK_IN', NULL, 'Check-in ' || id, id
+                FROM stays
+                UNION ALL
+                SELECT 1, arrival + 1, 1, 'Europe/Belgrade', TIME '09:00', 15, FALSE, 'CHECK_OUT', NULL, 'Check-out ' || id, id
+                FROM stays
+                UNION ALL
+                SELECT 1, arrival + 1, 2, 'Europe/Belgrade', TIME '10:00', 15, FALSE, 'OTHER', 'Activity ' || id, 'Note ' || id, NULL
+                FROM stays;
+                UPDATE itinerary_entry item SET transfer_to_entry_id = following.id,
+                    transfer_mode = 'WALKING', transfer_minutes = 5, transfer_note = 'Route ' || item.id
+                FROM itinerary_entry following
+                WHERE item.trip_id = 1 AND item.item_kind = 'CHECK_OUT'
+                    AND following.trip_id = 1 AND following.date = item.date AND following.path_position = 2;
+                """).setParameter("count", count).executeUpdate();
     }
 
     @ParameterizedTest

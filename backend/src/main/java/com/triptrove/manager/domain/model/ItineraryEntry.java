@@ -27,6 +27,10 @@ public class ItineraryEntry {
     @Getter
     private ItineraryTypedItem typedItem;
 
+    @Column(name = "stay_id", updatable = false)
+    @Getter
+    private Long stayId;
+
     @Formula("coalesce(item_name, transport_origin || ' \u2192 ' || transport_destination)")
     private String itemDisplayName;
 
@@ -109,6 +113,13 @@ public class ItineraryEntry {
         return entry;
     }
 
+    public void linkToNewStay(long stayId) {
+        if (id != null || this.stayId != null || typedItem == null || !typedItem.kind().isStayEndpoint()) {
+            throw new IllegalStateException("Only a new stay endpoint can be linked to a stay");
+        }
+        this.stayId = stayId;
+    }
+
     public void changeFixedStart(boolean fixed) {
         if (fixedStart != fixed) {
             fixedStart = fixed;
@@ -122,8 +133,12 @@ public class ItineraryEntry {
         }
         if (!typedItem.equals(replacement)) {
             typedItem = replacement;
-            itemChangedSinceCheck = true;
+            markItemChanged();
         }
+    }
+
+    public void markItemChanged() {
+        itemChangedSinceCheck = true;
     }
 
     public void changeOutgoingTransfer(ItineraryTransfer replacement) {

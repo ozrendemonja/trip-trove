@@ -2,6 +2,7 @@ import { useCallback, useContext, useState } from "react";
 import type {
   AttractionEntry,
   GetItineraryResponse,
+  ItineraryBoundaryRemovalResponse,
   ItineraryTransferDto,
   ItineraryTransferRemovalResponse
 } from "../../../clients/manager";
@@ -12,14 +13,15 @@ import type {
 import { fetchTripItinerary } from "../../my-trip/infra/TripApi";
 import type { GroupedAttraction } from "../../my-trip/ItineraryDrag";
 import { transfersForEntryRemoval } from "../../my-trip/ItineraryTransfer";
-import { isAttractionEntry } from "../../my-trip/itineraryEntries";
+import {
+  boundaryRemovalFor,
+  isAttractionEntry
+} from "../../my-trip/itineraryEntries";
 import {
   TripPlanningWorkspace,
   usePlanningDraft,
   usePlanningReads
 } from "../../my-trip/useTripPlanningWorkspace";
-
-type Day = GetItineraryResponse["days"][number];
 
 export interface BoardRemovalSelection {
   attractionIds: number[];
@@ -29,6 +31,7 @@ export interface BoardRemovalSelection {
     member?: GroupedAttraction;
     endDayNumber: number;
     transfers: ItineraryTransferRemovalResponse[];
+    boundaryRemoval?: ItineraryBoundaryRemovalResponse;
   };
 }
 
@@ -61,6 +64,9 @@ export function itineraryRemovalFor({
       }),
     ...(entry.transfers.length && {
       transfersToRemove: entry.transfers.map(({ transfer }) => transfer)
+    }),
+    ...(entry.boundaryRemoval && {
+      boundaryApproval: entry.boundaryRemoval.approval
     })
   };
 }
@@ -108,8 +114,9 @@ export function remainingItineraryRemoval(
 
 function selectionFor(
   proposal: BoardRemovalProposal,
-  days: Day[]
+  itinerary: Pick<GetItineraryResponse, "days" | "alternatives">
 ): BoardRemovalSelection {
+  const { days } = itinerary;
   if (proposal.operation === "city") {
     const scheduled = new Set(
       days.flatMap((day) =>
@@ -152,7 +159,10 @@ function selectionFor(
           endDayNumber: days.findIndex(({ date }) => date === endDate) + 1,
           transfers: member
             ? []
-            : transfersForEntryRemoval(day.entries, position)
+            : transfersForEntryRemoval(day.entries, position),
+          boundaryRemoval: member
+            ? undefined
+            : boundaryRemovalFor(itinerary, saved)
         }
       };
     }
@@ -180,14 +190,14 @@ export function useBoardRemovalPreview(tripId: number | undefined): {
         setPreview({
           proposal,
           state: "ready",
-          selection: selectionFor(proposal, [])
+          selection: selectionFor(proposal, { days: [] })
         });
         return;
       }
       const request = start();
       setPreview({ proposal, state: "loading" });
       void fetchTripItinerary(tripId, request.signal).then(
-        ({ days }) => {
+        (itinerary) => {
           if (!request.isLatest()) return;
           if (!request.isCurrent()) {
             setPreview({
@@ -198,7 +208,7 @@ export function useBoardRemovalPreview(tripId: number | undefined): {
             });
             return;
           }
-          const selection = selectionFor(proposal, days);
+          const selection = selectionFor(proposal, itinerary);
           if (
             proposal.operation === "exclude" &&
             !selection.entry &&

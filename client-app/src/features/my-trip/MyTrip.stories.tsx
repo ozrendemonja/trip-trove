@@ -25,6 +25,7 @@ import type {
   UpdateGroupedAttractionContributionRequest,
   UpdateItineraryDayNoteRequest,
   UpdateItineraryTransferRequest,
+  UpdateItineraryBoundaryTransferRequest,
   UpdateTripAttractionNoteRequest,
   UpdateTripAttractionVisitTimeRequest
 } from "../../clients/manager";
@@ -2813,6 +2814,13 @@ export const OpenAlternativeSpansTheConcurrentMainStops: Story = {
       const cafe = saved.days[0].entries[2];
       cafe.alternativeId = 7;
       cafe.alternativeOriginator = true;
+      saved.alternatives = [
+        {
+          alternativeId: 7,
+          periodStart: cafe.timing.start,
+          periodEnd: cafe.timing.end
+        }
+      ];
       server.get(itineraryUrl, () => saved, { timing: 0 });
     }
   },
@@ -2837,6 +2845,194 @@ export const OpenAlternativeSpansTheConcurrentMainStops: Story = {
   }
 };
 
+export const EditsAnOpenAlternativeBoundaryTransfer: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      compositionWrites.mockClear();
+      const saved = timelineWithScheduledLunaCafe(compositionTimeline(), {
+        start: "09:00",
+        end: "11:15",
+        index: 2
+      });
+      const cafe = saved.days[0].entries[2];
+      cafe.alternativeId = 7;
+      cafe.alternativeOriginator = true;
+      const path = {
+        alternativeId: 7,
+        periodStart: cafe.timing.start,
+        periodEnd: cafe.timing.end
+      };
+      saved.alternatives = [path];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.put(
+        `${itineraryUrl}/alternatives/7/transfers/OUTGOING`,
+        (_schema, request) => {
+          const transfer: UpdateItineraryBoundaryTransferRequest = JSON.parse(
+            request.requestBody
+          );
+          compositionWrites(transfer);
+          saved.alternatives = [
+            {
+              ...path,
+              periodEnd: "2099-06-10T11:25+02:00",
+              outgoingTransfer: transfer
+            }
+          ];
+          return new MirageResponse(204);
+        }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const path = within(
+      await canvas.findByRole("list", { name: "Alternative path" })
+    );
+    await user.click(
+      await path.findByRole("button", {
+        name: "Add outgoing transfer after Luna Cafe"
+      })
+    );
+
+    const body = overlay(canvasElement);
+    const dialog = await body.findByRole("dialog", {
+      name: "Outgoing transfer after Luna Cafe"
+    });
+    const form = within(dialog);
+    await user.selectOptions(
+      form.getByRole("combobox", { name: /^Mode/ }),
+      "BUS"
+    );
+    await user.type(form.getByRole("textbox", { name: /^Minutes/ }), "10");
+    await user.type(form.getByLabelText("Distance (km)"), "1.25");
+    await user.type(form.getByLabelText("Transfer note"), "Via the square");
+    await user.click(form.getByRole("button", { name: "Save transfer" }));
+    await waitForModalToClose(canvasElement, dialog);
+    await expect(compositionWrites).toHaveBeenCalledOnce();
+    await expect(compositionWrites).toHaveBeenCalledWith({
+      mode: "BUS",
+      minutes: 10,
+      distanceKm: 1.25,
+      note: "Via the square"
+    });
+    const transfer = await path.findByRole("button", {
+      name: "Edit outgoing transfer after Luna Cafe"
+    });
+    await expect(transfer).toHaveTextContent("Bus · 10m · 1.25 km");
+    await user.click(transfer);
+    const reopened = within(
+      await body.findByRole("dialog", {
+        name: "Outgoing transfer after Luna Cafe"
+      })
+    );
+    await expect(reopened.getByLabelText("Transfer note")).toHaveValue(
+      "Via the square"
+    );
+  }
+};
+
+export const AddsAMealBeforeTheFirstAlternativeEntry: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      itemWrites.mockClear();
+      const original = timelineWithScheduledLunaCafe(compositionTimeline(), {
+        start: "10:20",
+        end: "10:50",
+        index: 2
+      });
+      const cafe = original.days[0].entries[2];
+      cafe.alternativeId = 7;
+      cafe.alternativeOriginator = true;
+      cafe.fixedStart = true;
+      const alternative = {
+        alternativeId: 7,
+        periodStart: cafe.timing.start,
+        periodEnd: cafe.timing.end,
+        reunionEntryId: 43
+      };
+      let saved: GetItineraryResponse = {
+        ...original,
+        alternatives: [alternative]
+      };
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(`${itineraryUrl}/items`, (_schema, request) => {
+        const intent: AddItineraryItemRequest = JSON.parse(request.requestBody);
+        itemWrites(intent);
+        const breakfast: ItineraryEntry = {
+          entryId: 55,
+          kind: "MEAL",
+          name: "Breakfast",
+          fixedStart: false,
+          alternativeId: 7,
+          warnings: [],
+          timing: {
+            start: "2099-06-10T09:50+02:00",
+            end: "2099-06-10T10:20+02:00",
+            zone: "Europe/Rome"
+          }
+        };
+        const [firstDay, ...rest] = original.days;
+        saved = {
+          ...original,
+          alternatives: [
+            { ...alternative, periodStart: breakfast.timing.start }
+          ],
+          days: [
+            {
+              ...firstDay,
+              entries: [...firstDay.entries.slice(0, 2), breakfast, cafe]
+            },
+            ...rest
+          ]
+        };
+        return new MirageResponse(204);
+      });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await user.click(
+      await canvas.findByRole("button", {
+        name: "Add item before Luna Cafe on the alternative"
+      })
+    );
+    await user.click(await body.findByRole("menuitem", { name: "Meal..." }));
+    const surface = await body.findByRole("dialog", { name: "Add meal" });
+    const dialog = within(surface);
+    await waitFor(() =>
+      expect(dialog.getByText(/Ends at 10:20/)).toBeVisible()
+    );
+    await expect(
+      dialog.queryByLabelText(/^Start clock/)
+    ).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Add item" }));
+    await waitForModalToClose(canvasElement, surface);
+    const alternative = within(
+      await canvas.findByRole("list", { name: "Alternative path" })
+    );
+    await expect(
+      await alternative.findByRole("listitem", { name: "Breakfast" })
+    ).toBeVisible();
+    await expect(
+      alternative.getByRole("textbox", { name: "Start clock for Luna Cafe" })
+    ).toHaveValue("10:20");
+    await expect(itemWrites).toHaveBeenCalledTimes(1);
+    await expect(itemWrites).toHaveBeenCalledWith({
+      date: "2099-06-10",
+      beforeEntryId: 44,
+      kind: "MEAL",
+      item: { name: "Breakfast", plannedMinutes: 30, fixedStart: false }
+    });
+  }
+};
+
 export const ApprovesAnAlternativeFromAnOverlappingDraft: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,
@@ -2854,12 +3050,29 @@ export const ApprovesAnAlternativeFromAnOverlappingDraft: Story = {
         alternativeId: 7,
         alternativeOriginator: true
       });
+      withCafe.alternatives = [
+        {
+          alternativeId: 7,
+          periodStart: cafe.timing.start,
+          periodEnd: cafe.timing.end,
+          split: { entryId: 42, position: "DURING" },
+          reunionEntryId: 43
+        }
+      ];
       const withGardenOnAlternative = structuredClone(withCafe);
       const [garden] = withGardenOnAlternative.days[0].entries.splice(1, 1);
       withGardenOnAlternative.days[0].entries.push({
         ...garden,
         alternativeId: 7
       });
+      withGardenOnAlternative.alternatives = [
+        {
+          alternativeId: 7,
+          periodStart: cafe.timing.start,
+          periodEnd: garden.timing.end,
+          split: { entryId: 42, position: "DURING" }
+        }
+      ];
       const confirmationResponses = new Map([
         [
           "create-alternative",

@@ -152,8 +152,12 @@ public class ItineraryEntry {
     public void changeOutgoingTransfer(ItineraryTransfer replacement) {
         if (!Objects.equals(outgoingTransfer, replacement)) {
             outgoingTransfer = replacement;
-            transferChangedSinceCheck = true;
+            markTransferChanged();
         }
+    }
+
+    public void markTransferChanged() {
+        transferChangedSinceCheck = true;
     }
 
     public void markGroupChanged() {

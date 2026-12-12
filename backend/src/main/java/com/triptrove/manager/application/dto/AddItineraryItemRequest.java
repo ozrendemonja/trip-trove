@@ -27,7 +27,15 @@ public record AddItineraryItemRequest(
         @NotNull @Schema(allowableValues = {"MEAL", "OTHER", "TRANSPORT"}) ItineraryItemKind kind,
         @Valid @Schema(description = "Fields for a meal or other item. Omit for transport.") ItineraryItemFields item,
         List<@NotNull @Valid ItineraryTransferDTO> transfersToRemoveAtInsertionPoint,
-        @Valid @Schema(description = "Fields for a transport item. Omit for other kinds.") TransportItemFields transport) {
+        @Valid @Schema(description = "Fields for a transport item. Omit for other kinds.") TransportItemFields transport,
+        @Positive @Schema(description = "Insert before the first entry of an existing alternative, using planned minutes.")
+        Long beforeEntryId) {
+    public AddItineraryItemRequest(LocalDate date, Long afterEntryId, String startTime, String timeZone,
+                                   ItineraryItemKind kind, ItineraryItemFields item,
+                                   List<ItineraryTransferDTO> transfersToRemoveAtInsertionPoint, TransportItemFields transport) {
+        this(date, afterEntryId, startTime, timeZone, kind, item, transfersToRemoveAtInsertionPoint, transport, null);
+    }
+
     public AddItineraryItemRequest(LocalDate date, Long afterEntryId, String startTime, String timeZone,
                                    ItineraryItemKind kind, ItineraryItemFields item,
                                    List<ItineraryTransferDTO> transfersToRemoveAtInsertionPoint) {
@@ -42,14 +50,22 @@ public record AddItineraryItemRequest(
                 ? transport != null && item == null : item != null && transport == null));
     }
 
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "use planned minutes and omit afterEntryId and startTime when adding before the first alternative entry")
+    public boolean isPrependPositionValid() {
+        return beforeEntryId == null || (afterEntryId == null && startTime == null
+                && (transport == null || transport.plannedMinutes() != null));
+    }
+
     public ItineraryItemToAdd toItemToAdd() {
         var start = startTime == null ? null : LocalTime.parse(startTime);
         var transfers = ItineraryTransferDTO.toSummaries(transfersToRemoveAtInsertionPoint);
         if (kind == ItineraryItemKind.TRANSPORT) {
-            return new ItineraryItemToAdd(date, afterEntryId, start, timeZone, transport.toItem(),
+            return new ItineraryItemToAdd(date, afterEntryId, beforeEntryId, start, timeZone, transport.toItem(),
                     transport.toLength(), transport.fixedStart(), transfers);
         }
-        return new ItineraryItemToAdd(date, afterEntryId, start, timeZone, new ItineraryTypedItem(kind, item.name(), item.note()),
+        return new ItineraryItemToAdd(date, afterEntryId, beforeEntryId, start, timeZone, new ItineraryTypedItem(kind, item.name(), item.note()),
                 new ItineraryItemLength(item.plannedMinutes().intValueExact(), null), item.fixedStart(), transfers);
     }
 }

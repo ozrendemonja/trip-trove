@@ -17,10 +17,12 @@ public record ItineraryStayPreviewResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int nights,
         ItineraryStayPreview.RemovedNotes removedNotes,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryZonePreview.EntryChange> entries,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryTransferRemovalResponse> transfersToRemove) {
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryTransferRemovalResponse> transfersToRemove,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ItineraryBoundaryRemovalResponse.Transfer> boundaryTransfersToRemove) {
     public static ItineraryStayPreviewResponse from(ItineraryStayPreview preview) {
         return new ItineraryStayPreviewResponse(preview.approval(), preview.action(), preview.name(), preview.arrivalDate(),
                 preview.nights(), preview.removedNotes(), preview.entries(),
-                preview.transfersToRemove().stream().map(ItineraryTransferRemovalResponse::from).toList());
+                preview.transfersToRemove().stream().map(ItineraryTransferRemovalResponse::from).toList(),
+                preview.boundaryTransfersToRemove().stream().map(ItineraryBoundaryRemovalResponse.Transfer::from).toList());
     }
 }

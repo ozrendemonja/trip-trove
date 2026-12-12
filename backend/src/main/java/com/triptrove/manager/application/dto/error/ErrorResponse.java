@@ -2,6 +2,7 @@ package com.triptrove.manager.application.dto.error;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.triptrove.manager.application.dto.ItineraryAlternativePreviewResponse;
+import com.triptrove.manager.application.dto.ItineraryBoundaryRemovalResponse;
 import com.triptrove.manager.application.dto.ItineraryStayPreviewResponse;
 import com.triptrove.manager.application.dto.ItineraryTransferRemovalResponse;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
@@ -36,8 +37,11 @@ public record ErrorResponse(ErrorCodeResponse errorCode, String errorMessage,
                             ItineraryStayPreviewResponse stayPreview,
                             @JsonInclude(JsonInclude.Include.NON_NULL)
                             @Schema(description = "New alternative and transfer removals to approve together.")
-                            ItineraryAlternativePreviewResponse alternativePreview) {
+                            ItineraryAlternativePreviewResponse alternativePreview,
+                            @JsonInclude(JsonInclude.Include.NON_NULL)
+                            @Schema(description = "Alternative boundary transfers to review before removing the last member.")
+                            ItineraryBoundaryRemovalResponse boundaryRemoval) {
     public ErrorResponse(ErrorCodeResponse errorCode, String errorMessage) {
-        this(errorCode, errorMessage, null, null, null, null, null, null, null, null);
+        this(errorCode, errorMessage, null, null, null, null, null, null, null, null, null);
     }
 }

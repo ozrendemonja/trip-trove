@@ -8,6 +8,7 @@ import {
   removeGroupedAttraction,
   removeItineraryEntry,
   removeItineraryTransfer,
+  removeItineraryBoundaryTransfer,
   reorderGroupedAttractions,
   scheduleAttraction,
   updateGroupedAttractionContribution,
@@ -16,6 +17,7 @@ import {
   updateItineraryEntryFixedStart,
   updateItineraryEntryPlannedLength,
   updateItineraryEntryStart,
+  updateItineraryBoundaryTransfer,
   updateItineraryItem,
   updateItineraryStay,
   updateItineraryTimeZone,
@@ -37,9 +39,11 @@ import {
   type UpdateItineraryEntryFixedStartRequest,
   type UpdateItineraryEntryPlannedLengthRequest,
   type UpdateItineraryEntryStartRequest,
+  type UpdateItineraryBoundaryTransferRequest,
   type UpdateItineraryStayRequest,
   type UpdateItineraryTransferRequest
 } from "../../../clients/manager";
+import type { BoundaryDirection } from "../itineraryEntries";
 import {
   isUnconfirmedSave,
   PLANNING_REQUEST_TIMEOUT_MS,
@@ -134,6 +138,12 @@ export type EntryEdit =
   | { action: "remove"; removal?: RemoveItineraryEntryRequest }
   | { action: "edit-item"; request: ItineraryItemFields | TransportItemFields }
   | {
+      action: "alternative-transfer";
+      alternativeId: number;
+      direction: BoundaryDirection;
+      transfer?: UpdateItineraryBoundaryTransferRequest;
+    }
+  | {
       action: "transfer";
       toEntryId: number;
       transfer?: UpdateItineraryTransferRequest;
@@ -146,7 +156,8 @@ export class EntryEditError extends PlanningSaveError {
     readonly moveOffsets?: string[],
     readonly transfersToRemove?: ErrorResponse["transfersToRemove"],
     readonly schedulingInputs?: ErrorResponse["schedulingInputs"],
-    readonly maximumPlannedMinutes?: number
+    readonly maximumPlannedMinutes?: number,
+    readonly boundaryRemoval?: ErrorResponse["boundaryRemoval"]
   ) {
     super(message, unconfirmed);
   }
@@ -164,7 +175,8 @@ function requireEntryEditSuccess(
       error?.moveStartChoices?.offsets,
       error?.transfersToRemove,
       error?.schedulingInputs,
-      error?.maximumPlannedMinutes
+      error?.maximumPlannedMinutes,
+      error?.boundaryRemoval
     );
   }
 }
@@ -288,6 +300,22 @@ export async function saveEntryEdit(
                 body: edit.transfer
               })
             : removeItineraryTransfer(transferOptions);
+        }
+        case "alternative-transfer": {
+          const boundaryOptions = {
+            ...options,
+            path: {
+              tripId,
+              alternativeId: edit.alternativeId,
+              direction: edit.direction
+            }
+          };
+          return edit.transfer
+            ? updateItineraryBoundaryTransfer({
+                ...boundaryOptions,
+                body: edit.transfer
+              })
+            : removeItineraryBoundaryTransfer(boundaryOptions);
         }
       }
     }

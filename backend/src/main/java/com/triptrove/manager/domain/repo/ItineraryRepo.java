@@ -1,6 +1,9 @@
 package com.triptrove.manager.domain.repo;
 
 import com.triptrove.manager.domain.model.Itinerary;
+import com.triptrove.manager.domain.model.ItineraryAlternativePeriod;
+import com.triptrove.manager.domain.model.ItineraryAlternativeSummary;
+import com.triptrove.manager.domain.model.ItineraryAlternativeSummary.Split;
 import com.triptrove.manager.domain.model.ItineraryDateContentSummary;
 import com.triptrove.manager.domain.model.ItineraryDay;
 import com.triptrove.manager.domain.model.ItineraryDaySummary;
@@ -28,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -45,7 +49,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     @Query(value = """
             UPDATE itinerary SET last_checked_at = :checkedAt, dates_changed_since_check = FALSE
             WHERE trip_id = :tripId
-              AND itinerary_alternative_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check) = :checkContext
+              AND itinerary_boundary_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check) = :checkContext
             """, nativeQuery = true)
     int recordCheck(Long tripId, Instant checkedAt, String checkContext);
 
@@ -63,11 +67,13 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
             SELECT new com.triptrove.manager.domain.repo.ItinerarySummaryRow(
                 trip.from, trip.to, itinerary.timeZone, day.date, entry.id, entry.attractionId,
                 COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
-                entry.position, entry.fixedStart, entry.timing, entry.outgoingTransfer, entry.alternativeId)
+                entry.position, entry.fixedStart, entry.timing, entry.outgoingTransfer, entry.alternativeId,
+                alternative.incomingTransfer, alternative.outgoingTransfer)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             LEFT JOIN itinerary.days day
             LEFT JOIN ItineraryEntry entry ON entry.tripId = itinerary.tripId AND entry.timing.date = day.date
+            LEFT JOIN ItineraryAlternative alternative ON alternative.id = entry.alternativeId
             LEFT JOIN Attraction attraction ON attraction.id = entry.attractionId
             LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             WHERE itinerary.tripId = :tripId
@@ -86,7 +92,8 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 var entries = entriesByDate.computeIfAbsent(row.itineraryDate(), ignored -> new ArrayList<>());
                 if (row.entryId() != null) {
                     entries.add(new ItinerarySchedulingEntrySummary(row.entryId(), row.attractionId(), row.attractionName(),
-                            row.position(), row.fixedStart(), row.timing(), row.outgoingTransfer(), row.alternativeId()));
+                            row.position(), row.fixedStart(), row.timing(), row.outgoingTransfer(), row.alternativeId(),
+                            row.incomingBoundary(), row.outgoingBoundary()));
                 }
             }
         }
@@ -113,11 +120,13 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                     WHEN entry.typedItem.kind = CHECK_OUT THEN CONCAT('Check-out: ', stay.booking.name)
                     ELSE COALESCE(attraction.name, entry.itemDisplayName)
                 END,
-                entry.fixedStart, entry.timing, entry.outgoingTransfer, entry.alternativeId)
+                entry.fixedStart, entry.timing, entry.outgoingTransfer, entry.alternativeId,
+                alternative.incomingTransfer, alternative.outgoingTransfer)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             JOIN itinerary.days day
             LEFT JOIN ItineraryEntry entry ON entry.tripId = itinerary.tripId AND entry.timing.date = day.date
+            LEFT JOIN ItineraryAlternative alternative ON alternative.id = entry.alternativeId
             LEFT JOIN Attraction attraction ON attraction.id = entry.attractionId
             LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             WHERE itinerary.tripId = :tripId
@@ -159,11 +168,11 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 entry.watchedSourceBaseline, source.snapshot, member.hostEntryId, member.position,
                 member.contributionMinutes, member.includedInLastCheck, member.joinedSinceLastCheck, member.watchedSourceBaseline,
                 entry.typedItem, entry.itemChangedSinceCheck, itinerary.datesChangedSinceCheck,
-                (SELECT cast(function('itinerary_alternative_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
+                (SELECT cast(function('itinerary_boundary_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
                     saved.datesChangedSinceCheck) AS String)
                  FROM Itinerary saved WHERE saved.tripId = :tripId),
                 entry.stayId, stay.booking, checkIn.timing.date, checkOut.timing.date,
-                entry.alternativeId, entry.alternativeOriginator)
+                entry.alternativeId, entry.alternativeOriginator, alternative.incomingTransfer, alternative.outgoingTransfer)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             LEFT JOIN ItineraryDay day ON day.itinerary = itinerary
@@ -186,6 +195,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
             LEFT JOIN attraction.country country
             LEFT JOIN ItineraryEntry entry ON entry.tripId = trip.id
                 AND (entry.attractionId = attraction.id OR entry.id = subject.itemEntryId)
+            LEFT JOIN ItineraryAlternative alternative ON alternative.id = entry.alternativeId
             LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             LEFT JOIN ItineraryEntry checkIn ON checkIn.stayId = stay.id AND checkIn.typedItem.kind = CHECK_IN
             LEFT JOIN ItineraryEntry checkOut ON checkOut.stayId = stay.id AND checkOut.typedItem.kind = CHECK_OUT
@@ -215,7 +225,41 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 .collect(Collectors.groupingBy(ItineraryAndBoardRow::hostEntryId));
         return Optional.of(new ItineraryDetails(firstRow.tripId(), firstRow.timeZone(), firstRow.lastCheckedAt(),
                 itineraryDaysInDateOrder(itineraryRows, daysById, membersByHost), unscheduledAttractionsInBoardOrder(itineraryRows),
-                changeNotices(itineraryRows, firstRow.lastCheckedAt(), membersByHost), firstRow.checkContext()));
+                changeNotices(itineraryRows, firstRow.lastCheckedAt(), membersByHost), firstRow.checkContext(),
+                alternativeSummaries(itineraryRows)));
+    }
+
+    private static List<ItineraryAlternativeSummary> alternativeSummaries(List<ItineraryAndBoardRow> rows) {
+        var byAlternative = rows.stream().filter(row -> row.alternativeId() != null)
+                .collect(Collectors.groupingBy(ItineraryAndBoardRow::alternativeId, TreeMap::new, Collectors.toList()));
+        if (byAlternative.isEmpty()) {
+            return List.of();
+        }
+        var routeOrder = Comparator
+                .comparing((ItineraryAndBoardRow row) -> row.entryTiming().start().toInstant())
+                .thenComparingInt(ItineraryAndBoardRow::entryPosition);
+        var main = rows.stream().filter(row -> row.entryId() != null && row.alternativeId() == null)
+                .sorted(routeOrder).toList();
+        return byAlternative.entrySet().stream().map(alternative -> {
+            var path = alternative.getValue();
+            var first = path.getFirst();
+            var period = ItineraryAlternativePeriod.covering(path.stream().map(ItineraryAndBoardRow::entryTiming).toList(),
+                    first.incomingBoundary(), first.outgoingBoundary());
+            var split = main.stream()
+                    .filter(entry -> entry.entryTiming().start().isBefore(period.start())
+                            && period.start().isBefore(entry.entryTiming().end()))
+                    .findFirst().map(entry -> new Split(entry.entryId(), Split.Position.DURING))
+                    .orElseGet(() -> main.stream()
+                            .filter(entry -> entry.entryTiming().start().isBefore(period.start())
+                                    && !entry.entryTiming().end().isAfter(period.start()))
+                            .max(Comparator.comparing((ItineraryAndBoardRow entry) -> entry.entryTiming().end().toInstant())
+                                    .thenComparing(routeOrder))
+                            .map(entry -> new Split(entry.entryId(), Split.Position.AFTER)).orElse(null));
+            var reunion = main.stream().filter(entry -> !entry.entryTiming().start().isBefore(period.end()))
+                    .map(ItineraryAndBoardRow::entryId).findFirst().orElse(null);
+            return new ItineraryAlternativeSummary(alternative.getKey(), period, split, reunion,
+                    first.incomingBoundary(), first.outgoingBoundary());
+        }).toList();
     }
 
     private static List<ChangeNoticeSummary> changeNotices(List<ItineraryAndBoardRow> rows, Instant lastCheckedAt,

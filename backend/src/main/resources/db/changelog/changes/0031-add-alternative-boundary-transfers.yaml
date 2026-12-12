@@ -1,0 +1,62 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0031-add-alternative-boundary-transfers
+      author: trip-trove
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE itinerary_alternative (
+                id BIGINT PRIMARY KEY DEFAULT nextval('itinerary_alternative_id_seq'),
+                trip_id BIGINT NOT NULL REFERENCES itinerary (trip_id) ON DELETE CASCADE,
+                incoming_mode VARCHAR(16),
+                incoming_minutes INTEGER,
+                incoming_distance_km NUMERIC(12, 3),
+                incoming_note VARCHAR(512),
+                outgoing_mode VARCHAR(16),
+                outgoing_minutes INTEGER,
+                outgoing_distance_km NUMERIC(12, 3),
+                outgoing_note VARCHAR(512),
+                UNIQUE (trip_id, id),
+                CHECK ((incoming_mode IS NULL AND incoming_minutes IS NULL AND incoming_distance_km IS NULL AND incoming_note IS NULL)
+                  OR (incoming_mode IS NOT NULL AND incoming_minutes IS NOT NULL AND incoming_minutes >= 0
+                    AND (incoming_distance_km IS NULL OR incoming_distance_km >= 0))),
+                CHECK ((outgoing_mode IS NULL AND outgoing_minutes IS NULL AND outgoing_distance_km IS NULL AND outgoing_note IS NULL)
+                  OR (outgoing_mode IS NOT NULL AND outgoing_minutes IS NOT NULL AND outgoing_minutes >= 0
+                    AND (outgoing_distance_km IS NULL OR outgoing_distance_km >= 0)))
+              );
+              INSERT INTO itinerary_alternative (id, trip_id)
+                SELECT DISTINCT alternative_id, trip_id FROM itinerary_entry WHERE alternative_id IS NOT NULL;
+              ALTER TABLE itinerary_entry ADD CONSTRAINT itinerary_entry_alternative_fk
+                FOREIGN KEY (trip_id, alternative_id) REFERENCES itinerary_alternative (trip_id, id);
+              CREATE INDEX itinerary_entry_alternative_lookup
+                ON itinerary_entry (trip_id, alternative_id) WHERE alternative_id IS NOT NULL;
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE FUNCTION delete_empty_itinerary_alternative() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+              BEGIN
+                IF OLD.alternative_id IS NOT NULL AND (TG_OP = 'DELETE' OR OLD.alternative_id IS DISTINCT FROM NEW.alternative_id) THEN
+                  DELETE FROM itinerary_alternative route WHERE route.id = OLD.alternative_id AND route.trip_id = OLD.trip_id
+                  AND NOT EXISTS (SELECT 1 FROM itinerary_entry entry
+                    WHERE entry.trip_id = route.trip_id AND entry.alternative_id = route.id);
+                END IF;
+                RETURN NULL;
+              END;
+              $$;
+              CREATE TRIGGER itinerary_delete_empty_alternative AFTER DELETE OR UPDATE OF alternative_id ON itinerary_entry
+                FOR EACH ROW EXECUTE FUNCTION delete_empty_itinerary_alternative();
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE FUNCTION itinerary_boundary_check_context(trip_id BIGINT, itinerary_zone TEXT, checked_at TIMESTAMPTZ,
+                                                               dates_changed BOOLEAN)
+              RETURNS TEXT LANGUAGE sql STABLE AS $$
+                SELECT CASE WHEN boundaries IS NULL THEN context
+                  ELSE encode(sha256(convert_to(context || ':boundaries:' || boundaries::text, 'UTF8')), 'hex') END
+                FROM itinerary_alternative_check_context(trip_id, itinerary_zone, checked_at, dates_changed) AS context
+                CROSS JOIN LATERAL (
+                  SELECT jsonb_agg(to_jsonb(route) - 'trip_id' ORDER BY route.id) AS boundaries
+                  FROM itinerary_alternative route WHERE route.trip_id = $1
+                    AND (route.incoming_mode IS NOT NULL OR route.outgoing_mode IS NOT NULL)
+                ) boundary_transfers
+              $$;

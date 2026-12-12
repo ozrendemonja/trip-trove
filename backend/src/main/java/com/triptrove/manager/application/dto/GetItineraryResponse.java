@@ -3,6 +3,8 @@ package com.triptrove.manager.application.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.triptrove.manager.domain.model.ItineraryAlternativeSummary;
+import com.triptrove.manager.domain.model.ItineraryBoundaryRemovalPreview;
 import com.triptrove.manager.domain.model.ItineraryDetails;
 import com.triptrove.manager.domain.model.ItineraryGroupedAttractionSummary;
 import com.triptrove.manager.domain.model.TypedItineraryEntrySummary;
@@ -26,7 +28,36 @@ public record GetItineraryResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Pending grouped changes to check.")
         List<ChangeNotice> changeNotices,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Context to send back when confirming a check.")
-        String checkContext) {
+        String checkContext,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Alternative> alternatives) {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Alternative(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long alternativeId,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String periodStart,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String periodEnd,
+            Split split,
+            Long reunionEntryId,
+            ItineraryBoundaryTransferDTO incomingTransfer,
+            ItineraryBoundaryTransferDTO outgoingTransfer,
+            @Schema(description = "Approval to include after disclosing both boundary transfers when the last member leaves.")
+            String boundaryRemovalApproval) {
+        public record Split(
+                @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long entryId,
+                @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ItineraryAlternativeSummary.Split.Position position) {
+        }
+
+        private static Alternative from(ItineraryAlternativeSummary alternative) {
+            var split = alternative.split();
+            var boundaries = ItineraryBoundaryRemovalPreview.forPath(alternative.alternativeId(),
+                    alternative.incomingTransfer(), alternative.outgoingTransfer());
+            return new Alternative(alternative.alternativeId(), alternative.period().start().toString(),
+                    alternative.period().end().toString(), split == null ? null : new Split(split.entryId(), split.position()),
+                    alternative.reunionEntryId(), ItineraryBoundaryTransferDTO.from(alternative.incomingTransfer()),
+                    ItineraryBoundaryTransferDTO.from(alternative.outgoingTransfer()),
+                    ItineraryBoundaryRemovalPreview.approvalFor(boundaries));
+        }
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ChangeNotice(
             @Schema(description = "Entry referenced by the change; absent for removed entries and day-level changes.")
@@ -183,6 +214,7 @@ public record GetItineraryResponse(
         var unscheduled = itinerary.unscheduledAttractions().stream().map(UnscheduledAttraction::from).toList();
         var notices = itinerary.changeNotices().stream().map(ChangeNotice::from).toList();
         return new GetItineraryResponse(itinerary.tripId(), itinerary.timeZone(), itinerary.lastCheckedAt(), days,
-                unscheduled, itinerary.checkState(), notices, itinerary.checkContext());
+                unscheduled, itinerary.checkState(), notices, itinerary.checkContext(),
+                itinerary.alternatives().stream().map(Alternative::from).toList());
     }
 }

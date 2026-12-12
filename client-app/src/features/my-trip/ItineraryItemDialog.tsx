@@ -81,6 +81,7 @@ export type ItemChoice = { trigger: HTMLButtonElement | null } & (
       date: string;
       dayLabel: string;
       afterEntryId?: number;
+      beforeEntryId?: number;
     }
   | { action: "edit-item"; item: TypedItineraryEntryResponse & { kind: Kind } }
 );
@@ -266,9 +267,15 @@ export function ItineraryItemDialog({
   const previous = day?.entries.find(
     ({ entryId }) => entryId === addition?.afterEntryId
   );
-  const positionClock = previous?.timing.end.startsWith(`${day?.date}T`)
-    ? localClock(previous.timing.end)
-    : undefined;
+  const prepending = addition?.beforeEntryId !== undefined;
+  const next = day?.entries.find(
+    ({ entryId }) => entryId === addition?.beforeEntryId
+  );
+  const positionClock = next
+    ? localClock(next.timing.start)
+    : previous?.timing.end.startsWith(`${day?.date}T`)
+      ? localClock(previous.timing.end)
+      : undefined;
   const initialMeal =
     addition && kind === "MEAL" && positionClock
       ? suggestedMeal(positionClock)
@@ -300,14 +307,23 @@ export function ItineraryItemDialog({
       entryId === currentItem?.entryId && editKind(edit) === choice.action
   );
   const needsClock =
-    addition !== undefined && addition.afterEntryId === undefined;
+    addition !== undefined &&
+    !prepending &&
+    addition.afterEntryId === undefined;
   const needsZone = addition !== undefined && !timeZone;
+  const positionChanged =
+    !day ||
+    (prepending
+      ? next?.alternativeId === undefined ||
+        day.entries.find(
+          ({ alternativeId }) => alternativeId === next.alternativeId
+        ) !== next
+      : needsClock
+        ? day.entries.some((entry) => entry.alternativeId === undefined)
+        : !previous);
   const positionError =
     addition &&
-    (!day ||
-    (needsClock
-      ? day.entries.some((entry) => entry.alternativeId === undefined)
-      : !previous)
+    (positionChanged
       ? "The insertion position changed. Close this form and choose it again."
       : previous && !positionClock
         ? "The previous entry ends on another date. Choose another position or day."
@@ -318,8 +334,9 @@ export function ItineraryItemDialog({
   const origin = values.origin.trim();
   const destination = values.destination.trim();
   const canChooseDestination =
-    (currentItem?.alternativeId ?? previous?.alternativeId) === undefined &&
-    permitsDestinationZone(values.mode);
+    (currentItem?.alternativeId ??
+      previous?.alternativeId ??
+      next?.alternativeId) === undefined && permitsDestinationZone(values.mode);
   const route =
     values.mode &&
     origin &&
@@ -335,7 +352,7 @@ export function ItineraryItemDialog({
             : undefined
         }
       : undefined;
-  const usingArrival = isTransport && values.deriveFromArrival;
+  const usingArrival = isTransport && !prepending && values.deriveFromArrival;
   const arrival =
     usingArrival && values.arrivalDate && isLocalClock(values.arrivalTime)
       ? { endDate: values.arrivalDate, endTime: values.arrivalTime }
@@ -413,6 +430,7 @@ export function ItineraryItemDialog({
             request: {
               date: addition.date,
               afterEntryId: addition.afterEntryId,
+              beforeEntryId: addition.beforeEntryId,
               startTime: needsClock ? values.startTime : undefined,
               timeZone: needsZone ? values.timeZone.trim() : undefined,
               kind,
@@ -495,7 +513,7 @@ export function ItineraryItemDialog({
         <Caption1>
           {addition.dayLabel}
           {positionClock &&
-            ` · ${isTransport ? "Departs" : "Starts"} at ${positionClock}`}
+            ` · ${prepending ? "Ends" : isTransport ? "Departs" : "Starts"} at ${positionClock}`}
         </Caption1>
       )}
       {currentItem && <SavedTiming item={currentItem} />}
@@ -593,20 +611,22 @@ export function ItineraryItemDialog({
             </Field>
           </div>
           {!anchor && destinationZoneField}
-          <Field label={anchor ? undefined : "Set timing with"}>
-            <RadioGroup
-              aria-label={anchor ? "Set timing with" : undefined}
-              layout="horizontal"
-              value={usingArrival ? "arrival" : "length"}
-              disabled={!!pending}
-              onChange={(_event, { value }) =>
-                update({ deriveFromArrival: value === "arrival" })
-              }
-            >
-              <Radio value="length" label="Planned length" />
-              <Radio value="arrival" label="Arrival date and time" />
-            </RadioGroup>
-          </Field>
+          {!prepending && (
+            <Field label={anchor ? undefined : "Set timing with"}>
+              <RadioGroup
+                aria-label={anchor ? "Set timing with" : undefined}
+                layout="horizontal"
+                value={usingArrival ? "arrival" : "length"}
+                disabled={!!pending}
+                onChange={(_event, { value }) =>
+                  update({ deriveFromArrival: value === "arrival" })
+                }
+              >
+                <Radio value="length" label="Planned length" />
+                <Radio value="arrival" label="Arrival date and time" />
+              </RadioGroup>
+            </Field>
+          )}
         </>
       ) : (
         <Field

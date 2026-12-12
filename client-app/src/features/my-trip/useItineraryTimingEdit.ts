@@ -23,6 +23,7 @@ import {
   saveWithZoneReview
 } from "./infra/PlanningApi";
 import {
+  boundaryTransfer,
   entriesOnPath,
   isAttractionEntry,
   isStayEndpoint,
@@ -266,6 +267,20 @@ function editIsReflected(
   const entry = day?.entries.find((item) => item.entryId === entryId);
   if ("action" in edit) {
     if (edit.action === "initial-zone") return edit.timeZone === saved.timeZone;
+    if (edit.action === "alternative-transfer") {
+      const path = saved.alternatives?.find(
+        ({ alternativeId }) => alternativeId === edit.alternativeId
+      );
+      if (!path) return false;
+      const actual = boundaryTransfer(path, edit.direction);
+      const requested = edit.transfer;
+      return requested === undefined
+        ? actual === undefined
+        : actual?.mode === requested.mode &&
+            actual.minutes === requested.minutes &&
+            actual.distanceKm === requested.distanceKm &&
+            actual.note === requested.note;
+    }
     if (edit.action === "add-stay" || edit.action === "edit-stay")
       return stayEditIsReflected(saved, edit);
     if (edit.action === "visit-duration") {
@@ -281,13 +296,21 @@ function editIsReflected(
       const after = dayEntries.find(
         ({ entryId }) => entryId === request.afterEntryId
       );
+      const before = dayEntries.find(
+        ({ entryId }) => entryId === request.beforeEntryId
+      );
       if (request.afterEntryId !== undefined && !after) return false;
-      const entries = entriesOnPath(dayEntries, after?.alternativeId);
+      if (request.beforeEntryId !== undefined && !before) return false;
+      const entries = entriesOnPath(
+        dayEntries,
+        before?.alternativeId ?? after?.alternativeId
+      );
       const predecessor = entries.findIndex(
         ({ entryId }) => entryId === request.afterEntryId
       );
       if (request.afterEntryId !== undefined && predecessor < 0) return false;
-      const added = entries[predecessor + 1];
+      const added =
+        entries[before ? entries.indexOf(before) - 1 : predecessor + 1];
       const fields = request.transport ?? request.item;
       return (
         fields !== undefined &&

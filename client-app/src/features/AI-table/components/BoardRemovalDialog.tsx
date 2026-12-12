@@ -107,10 +107,14 @@ export function BoardRemovalDialog({
                         members={entry.saved.groupedAttractions}
                       />
                     )}
-                    {entry.transfers.length > 0 && (
+                    {(entry.transfers.length > 0 ||
+                      !!entry.boundaryRemoval?.transfers.length) && (
                       <>
                         <p>These transfers will also be removed:</p>
-                        <TransfersToRemoveList transfers={entry.transfers} />
+                        <TransfersToRemoveList
+                          transfers={entry.transfers}
+                          boundaryTransfers={entry.boundaryRemoval?.transfers}
+                        />
                       </>
                     )}
                   </>

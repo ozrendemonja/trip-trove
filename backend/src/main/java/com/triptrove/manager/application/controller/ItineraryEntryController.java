@@ -12,6 +12,7 @@ import com.triptrove.manager.application.dto.ReorderGroupedAttractionsRequest;
 import com.triptrove.manager.application.dto.ScheduleAttractionRequest;
 import com.triptrove.manager.application.dto.TransportItemFields;
 import com.triptrove.manager.application.dto.UpdateGroupedAttractionContributionRequest;
+import com.triptrove.manager.application.dto.UpdateItineraryBoundaryTransferRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryEndRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryFixedStartRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryPlannedLengthRequest;
@@ -20,6 +21,7 @@ import com.triptrove.manager.application.dto.UpdateItineraryStayRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryTimeZoneRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryTransferRequest;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
+import com.triptrove.manager.domain.model.ItineraryBoundaryTransfer.Direction;
 import com.triptrove.manager.domain.model.ItineraryZoneReview;
 import com.triptrove.manager.domain.service.ItineraryScheduling;
 import com.triptrove.manager.domain.service.ItineraryEntryEditor;
@@ -148,7 +150,8 @@ public class ItineraryEntryController {
         var transfersToRemoveWithSourceEntry =
                 ItineraryTransferDTO.toSummaries(request.transfersToRemoveWithSourceEntry());
         entryEditor.joinAttraction(tripId, hostEntryId, request.attractionId(), request.sourceEntryId(),
-                request.visitDuration(), transfersToRemoveWithSourceEntry, ItineraryZoneReview.parse(zoneReview));
+                request.visitDuration(), transfersToRemoveWithSourceEntry, request.boundaryApproval(),
+                ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -280,6 +283,25 @@ public class ItineraryEntryController {
         return itineraryUpdated(tripId);
     }
 
+    @PutMapping("/alternatives/{alternativeId:\\d+}/transfers/{direction}")
+    @Operation(summary = "Set an alternative's incoming or outgoing boundary transfer")
+    @TimingUpdateResponses
+    public ResponseEntity<Void> updateItineraryBoundaryTransfer(@PathVariable Long tripId,
+            @PathVariable @Positive Long alternativeId, @PathVariable Direction direction,
+            @RequestBody @Valid UpdateItineraryBoundaryTransferRequest request) {
+        entryEditor.replaceAlternativeBoundary(tripId, alternativeId, direction, request.toTransfer());
+        return itineraryUpdated(tripId);
+    }
+
+    @DeleteMapping("/alternatives/{alternativeId:\\d+}/transfers/{direction}")
+    @Operation(summary = "Remove an alternative's incoming or outgoing boundary transfer")
+    @EntryUpdateResponses
+    public ResponseEntity<Void> removeItineraryBoundaryTransfer(@PathVariable Long tripId,
+            @PathVariable @Positive Long alternativeId, @PathVariable Direction direction) {
+        entryEditor.replaceAlternativeBoundary(tripId, alternativeId, direction, null);
+        return itineraryUpdated(tripId);
+    }
+
     @PutMapping("/entries/{entryId:\\d+}/position")
     @Operation(summary = "Move an itinerary entry to a position on the main path or an existing alternative")
     @EntryUpdateResponses
@@ -288,7 +310,7 @@ public class ItineraryEntryController {
             @RequestBody @Valid MoveItineraryEntryRequest request,
             @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         entryEditor.moveEntry(tripId, entryId, request.date(), request.alternativeId(), request.beforeEntryId(), request.startOffset(),
-                request.transferSummariesToRemove(), ItineraryZoneReview.parse(zoneReview));
+                request.transferSummariesToRemove(), request.boundaryApproval(), ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 
@@ -302,7 +324,8 @@ public class ItineraryEntryController {
             @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         var groupedIds = request == null ? null : request.groupedAttractionIdsToRemove();
         entryEditor.removeEntry(tripId, entryId, request == null ? List.of() : request.transferSummariesToRemove(),
-                groupedIds == null ? List.of() : groupedIds, ItineraryZoneReview.parse(zoneReview));
+                groupedIds == null ? List.of() : groupedIds, request == null ? null : request.boundaryApproval(),
+                ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 

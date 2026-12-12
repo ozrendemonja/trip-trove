@@ -3,7 +3,11 @@ package com.triptrove.manager.domain.service;
 import com.triptrove.manager.domain.model.BaseApiException;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
 import com.triptrove.manager.domain.model.AttractionToSchedule.RequiredInput;
+import com.triptrove.manager.domain.model.ItineraryAlternative;
 import com.triptrove.manager.domain.model.ItineraryAlternativePreview;
+import com.triptrove.manager.domain.model.ItineraryBoundaryRemovalPreview;
+import com.triptrove.manager.domain.model.ItineraryBoundaryTransfer;
+import com.triptrove.manager.domain.model.ItineraryBoundaryTransfer.Direction;
 import com.triptrove.manager.domain.model.ItineraryDependency;
 import com.triptrove.manager.domain.model.ItineraryEntry;
 import com.triptrove.manager.domain.model.ItineraryEntryRemoval;
@@ -28,6 +32,7 @@ import com.triptrove.manager.domain.model.ItineraryZoneStartChoices;
 import com.triptrove.manager.domain.model.ItineraryZoneTimeline;
 import com.triptrove.manager.domain.model.SchedulingSummary;
 import com.triptrove.manager.domain.model.VisitDuration;
+import com.triptrove.manager.domain.repo.ItineraryAlternativeRepo;
 import com.triptrove.manager.domain.repo.ItineraryEntryRepo;
 import com.triptrove.manager.domain.repo.ItineraryEntryRemovalRepo;
 import com.triptrove.manager.domain.repo.ItineraryGroupedAttractionRepo;
@@ -40,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -65,6 +71,7 @@ public class ItineraryEntryEditor {
     private final ItineraryGroupedAttractionRepo groupedAttractions;
     private final TripAttractionRepo tripAttractions;
     private final ItineraryStayEditor stayEditor;
+    private final ItineraryAlternativeRepo alternatives;
 
     public void correctInitialZone(long tripId, String requestedZone, ItineraryZoneReview review) {
         var zone = ItineraryTiming.requireNamedZone(requestedZone.strip()).getId();
@@ -107,21 +114,30 @@ public class ItineraryEntryEditor {
         var date = request.date();
         validateDayInTrip(date, tripStart, tripEnd);
         var after = request.afterEntryId() == null ? null : findEntry(itinerary, tripId, request.afterEntryId());
-        var path = new ItineraryPath(date, after == null ? null : after.alternativeId());
+        var before = request.beforeEntryId() == null ? null : findEntry(itinerary, tripId, request.beforeEntryId());
+        var path = new ItineraryPath(date, before != null ? before.alternativeId() : after == null ? null : after.alternativeId());
         var day = entriesOn(itinerary, path);
-        var position = itemInsertionPosition(day, tripId, request);
+        var position = itemInsertionPosition(day, tripId, request, before);
         var zoneName = savedZone == null && request.timeZone() != null ? request.timeZone().strip() : savedZone;
         requireItemTimingInputs(request.start(), day.isEmpty(), zoneName);
         var name = request.item().displayName();
-        var anchor = day.isEmpty() ? null : day.get(position - 1);
-        var startTiming = day.isEmpty()
-                ? ItineraryZonePlanner.timeline(zoneName, itinerary).resolve(date, request.start(), 0, review.offsetFor(null),
-                        name, candidate -> itinerary.stream().filter(path::sameRoute)
-                                .noneMatch(entry -> candidate.overlaps(entry.timing())))
-                : ItineraryTiming.atInstant(anchor.timing().end().toInstant(), anchor.timing().endZone(), 0);
-        var timing = request.length().fromStart(startTiming);
+        ItineraryZonePlanner.requireNoAlternativeZoneChoice(path.alternativeId(), request.length().destinationZone());
+        var anchor = before != null ? before : after;
+        ItineraryTiming timing;
+        if (before != null) {
+            if (request.length().plannedMinutes() == null) {
+                throw new IllegalArgumentException("A prepended item needs planned minutes");
+            }
+            timing = timingBefore(before, request.length().plannedMinutes());
+        } else {
+            var startTiming = after == null
+                    ? ItineraryZonePlanner.timeline(zoneName, itinerary).resolve(date, request.start(), 0, review.offsetFor(null),
+                            name, candidate -> itinerary.stream().filter(path::sameRoute)
+                                    .noneMatch(entry -> candidate.overlaps(entry.timing())))
+                    : ItineraryTiming.atInstant(after.timing().end().toInstant(), after.timing().endZone(), 0);
+            timing = request.length().fromStart(startTiming);
+        }
         requirePositivePlannedMinutes(name, timing.plannedMinutes());
-        ItineraryZonePlanner.requireNoAlternativeZoneChoice(path.alternativeId(), timing.destinationZone());
         var item = ItineraryEntry.forTypedItem(tripId, request.item(), position + 1, timing, request.fixedStart());
         item.changePath(path.alternativeId());
         var summary = new ItineraryTimingEditSummary(item, name, null, tripStart, tripEnd, zoneName, 0, 0);
@@ -132,16 +148,20 @@ public class ItineraryEntryEditor {
         if (review.confirmsPreview() || timing.destinationZone() != null || ItineraryZonePlanner.removesZone(disconnected)) {
             validateKeepsStartDate(summary, timing, date, ItineraryTimingIssue.ENTRY);
             var route = ItineraryZonePlanner.routeOrder(itinerary);
-            var proposed = ItineraryZonePlanner.insert(route, summary, timing, anchor, true);
+            var proposed = ItineraryZonePlanner.insert(route, summary, timing, anchor, before == null);
             var timings = ItineraryZonePlanner.plan(route, proposed, Map.of(),
                     ItineraryZonePlanner.withoutTransfers(itinerary, disconnected), savedZone, zoneName, review,
                     "add:" + tripId + ":" + request);
             timings.forEach(ItineraryEntry::changeInheritedTiming);
         } else {
             var otherDays = entriesNotOn(itinerary, path);
-            var pushedTimings = planItemTiming(request.item().kind(), timing.plannedMinutes(), minutes ->
-                    validateAndPushFollowingEntries(proposedDay, summary, timing.withPlannedMinutes(minutes), date, otherDays,
-                            ItineraryTimingIssue.ENTRY));
+            var pushedTimings = planItemTiming(request.item().kind(), timing.plannedMinutes(), minutes -> {
+                var candidate = before == null ? timing.withPlannedMinutes(minutes) : timingBefore(before, minutes);
+                var pushed = validateAndPushFollowingEntries(proposedDay, summary, candidate, date, otherDays,
+                        ItineraryTimingIssue.ENTRY);
+                checkAlternativeInsertion(itinerary, summary.withTiming(candidate), pushed);
+                return pushed;
+            });
             ItineraryTransferRemovalSummary.requireListed(disconnected, request.transfersToRemoveAtInsertionPoint());
             pushedTimings.forEach(ItineraryEntry::changeTiming);
         }
@@ -154,7 +174,20 @@ public class ItineraryEntryEditor {
         entries.save(item);
     }
 
-    private static int itemInsertionPosition(List<ItineraryTimingEditSummary> day, long tripId, ItineraryItemToAdd request) {
+    private static ItineraryTiming timingBefore(ItineraryTimingEditSummary before, int minutes) {
+        var start = before.timing().start().toInstant().minusSeconds(60L * minutes);
+        return ItineraryTiming.atInstant(start, ZoneId.of(before.timing().zone()), minutes);
+    }
+
+    private static int itemInsertionPosition(List<ItineraryTimingEditSummary> day, long tripId,
+                                             ItineraryItemToAdd request, ItineraryTimingEditSummary before) {
+        if (before != null) {
+            if (before.alternativeId() == null || day.isEmpty() || day.getFirst() != before) {
+                throw new BaseApiException("The insertion anchor is not the first entry of an alternative on the selected date",
+                        RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ITEM_POSITION_CHANGED);
+            }
+            return 0;
+        }
         if (day.isEmpty() && request.afterEntryId() == null) {
             return 0;
         }
@@ -332,7 +365,7 @@ public class ItineraryEntryEditor {
         var contribution = member.contributionMinutes();
         var shortenedHost = sourceHost.withTiming(timingWithoutContribution(sourceHost.entry(), contribution));
         var destinationTiming = hostTimingWithContribution(destination, contribution);
-        var proposedTimings = planTimingChange(withShortenedHost(itinerary, shortenedHost), destination, destinationTiming);
+        var proposedTimings = planTimingChange(withTimingProposal(itinerary, shortenedHost), destination, destinationTiming);
         proposedTimings.putIfAbsent(sourceHost.entry(), shortenedHost.timing());
         proposedTimings.put(destination.entry(), destinationTiming);
         proposedTimings.forEach(ItineraryEntry::changeTiming);
@@ -352,7 +385,7 @@ public class ItineraryEntryEditor {
         var grouped = findGroupedAttraction(tripId, hostEntryId, attractionId);
         var member = grouped.member();
         var shortenedHost = host.withTiming(timingWithoutContribution(host.entry(), member.contributionMinutes()));
-        var proposedItinerary = withShortenedHost(itinerary, shortenedHost);
+        var proposedItinerary = withTimingProposal(itinerary, shortenedHost);
         var path = new ItineraryPath(date, alternativeId);
         var day = entriesOn(proposedItinerary, path);
         if (alternativeId != null) {
@@ -384,6 +417,7 @@ public class ItineraryEntryEditor {
         } else {
             var pushedTimings = validateMoveAndPushFollowingEntries(proposedDay, extractedSummary, timing, date,
                     entriesNotOn(proposedItinerary, path));
+            checkAlternativeInsertion(proposedItinerary, extractedSummary, pushedTimings);
             ItineraryTransferRemovalSummary.requireListed(disconnected, transfersToRemoveAtInsertionPoint);
             var pushesFollowingStarts = !pushedTimings.isEmpty();
             var newHostTiming = pushedTimings.remove(host.entry());
@@ -424,9 +458,9 @@ public class ItineraryEntryEditor {
                 .orElseThrow(() -> groupEditChanged("The attraction is no longer grouped on the requested entry"));
     }
 
-    private static List<ItineraryTimingEditSummary> withShortenedHost(
-            List<ItineraryTimingEditSummary> itinerary, ItineraryTimingEditSummary shortenedHost) {
-        return itinerary.stream().map(summary -> summary.entry() == shortenedHost.entry() ? shortenedHost : summary)
+    private static List<ItineraryTimingEditSummary> withTimingProposal(
+            List<ItineraryTimingEditSummary> itinerary, ItineraryTimingEditSummary proposed) {
+        return itinerary.stream().map(summary -> summary.entry() == proposed.entry() ? proposed : summary)
                 .toList();
     }
 
@@ -442,7 +476,7 @@ public class ItineraryEntryEditor {
 
     public void joinAttraction(long tripId, long hostEntryId, long attractionId, Long sourceEntryId,
                                String visitDuration, List<ItineraryTransferSummary> transfersToRemoveWithSourceEntry,
-                               ItineraryZoneReview review) {
+                               String boundaryApproval, ItineraryZoneReview review) {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var host = findEntry(itinerary, tripId, hostEntryId);
         requireAttractionEntry(host.entry());
@@ -458,11 +492,12 @@ public class ItineraryEntryEditor {
         }
 
         if (sourceEntry == null) {
+            ItineraryBoundaryRemovalPreview.requireApproval(List.of(), boundaryApproval, List.of());
             joinUnscheduledAttraction(tripId, itinerary, host, attractionId, attraction, visitDuration,
                     transfersToRemoveWithSourceEntry);
         } else {
             joinScheduledAttraction(tripId, itinerary, host, sourceEntry, visitDuration,
-                    transfersToRemoveWithSourceEntry, review);
+                    transfersToRemoveWithSourceEntry, boundaryApproval, review);
         }
     }
 
@@ -526,13 +561,16 @@ public class ItineraryEntryEditor {
                                          ItineraryTimingEditSummary host, ItineraryTimingEditSummary sourceEntry,
                                          String visitDuration,
                                          List<ItineraryTransferSummary> transfersToRemoveWithSourceEntry,
-                                         ItineraryZoneReview review) {
+                                         String boundaryApproval, ItineraryZoneReview review) {
         if (visitDuration != null) {
             throw new IllegalArgumentException("A grouped attraction keeps its source entry's planned length");
         }
         var transfersOfSourceEntry = transfersOfSourceEntry(itinerary, sourceEntry);
         var contribution = sourceEntry.entry().getTiming().plannedMinutes();
         var itineraryWithoutSourceEntry = itinerary.stream().filter(entry -> entry != sourceEntry).toList();
+        ItineraryBoundaryRemovalPreview.requireApproval(
+                ItineraryBoundaryRemovalPreview.lostBetween(itinerary, itineraryWithoutSourceEntry),
+                boundaryApproval, transfersOfSourceEntry);
         var hostTiming = hostTimingWithContribution(host, contribution);
         if (review.confirmsPreview() || ItineraryZonePlanner.removesZone(transfersOfSourceEntry)) {
             var route = ItineraryZonePlanner.routeOrder(itinerary);
@@ -604,13 +642,13 @@ public class ItineraryEntryEditor {
                     .anyMatch(row -> newTiming.overlaps(row.timing()));
             if (overlapsMainPath) {
                 validateFitsTripDates(editedEntry, newTiming);
+                ItineraryAlternativePlanner.requireValid(itinerary, newTiming);
                 var transfers = transfersOfSourceEntry(itinerary, editedEntry);
                 if (ItineraryZonePlanner.removesZone(transfers)) {
                     throw ItineraryZonePlanner.alternativeZoneConflict();
                 }
                 ItineraryAlternativePreview.requireConfirmation(review, editedEntry.name(), newTiming, transfers);
-                // The sequence query flushes pending changes, so allocate before editing.
-                var alternativeId = entries.nextAlternativeId();
+                var alternativeId = alternatives.save(new ItineraryAlternative(tripId)).getId();
                 clearTransfers(itinerary, transfers);
                 editedEntry.entry().changeTiming(newTiming);
                 editedEntry.entry().startAlternative(alternativeId);
@@ -685,8 +723,28 @@ public class ItineraryEntryEditor {
         }
         var pushed = pushFollowingEntries(day, from, timing, entriesNotOn(itinerary, path),
                 ItineraryTimingIssue.ENTRY, transfer);
+        if (path.alternativeId() != null) {
+            ItineraryAlternativePlanner.requireValid(itinerary, pushed);
+        }
         from.entry().changeOutgoingTransfer(transfer);
         pushed.forEach(ItineraryEntry::changeTiming);
+    }
+
+    public void replaceAlternativeBoundary(long tripId, long alternativeId, Direction direction,
+                                           ItineraryBoundaryTransfer replacement) {
+        var itinerary = entries.findTimingEditSummariesByTripId(tripId);
+        var path = itinerary.stream()
+                .filter(row -> Objects.equals(row.alternativeId(), alternativeId)).toList();
+        if (path.isEmpty()) {
+            throw new BaseApiException("Alternative not found in trip", RESOURCE_NOT_FOUND, alternativeId, tripId);
+        }
+        var first = path.getFirst();
+        var last = path.getLast();
+        var alternative = first.alternative();
+        ItineraryAlternativePlanner.requireBoundaryEdit(itinerary, alternativeId, direction, replacement);
+        if (alternative.replaceTransfer(direction, replacement)) {
+            (direction == Direction.INCOMING ? first : last).entry().markTransferChanged();
+        }
     }
 
     public void removeTransfer(long tripId, long fromEntryId, long toEntryId, ItineraryZoneReview review) {
@@ -726,7 +784,7 @@ public class ItineraryEntryEditor {
     }
 
     public void moveEntry(long tripId, long entryId, LocalDate date, Long alternativeId, Long beforeEntryId, String startOffset,
-                          List<ItineraryTransferSummary> transfersToRemove, ItineraryZoneReview review) {
+                          List<ItineraryTransferSummary> transfersToRemove, String boundaryApproval, ItineraryZoneReview review) {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var entryForMove = findEntry(itinerary, tripId, entryId);
         if (entryForMove.entry().getStayId() != null && !entryForMove.timing().date().equals(date)) {
@@ -743,10 +801,11 @@ public class ItineraryEntryEditor {
         }
         var proposedDayOrder = proposeDayOrderForMove(entriesOfDay, entryForMove, beforeEntryId, tripId);
         if (proposedDayOrder.equals(entriesOfDay)) {
+            ItineraryBoundaryRemovalPreview.requireApproval(List.of(), boundaryApproval, List.of());
             ItineraryTransferRemovalSummary.requireListed(List.of(), transfersToRemove);
             return; // The same position keeps the interval, including free time before and after it.
         }
-        applyMove(itinerary, proposedDayOrder, entryForMove, path, startOffset, transfersToRemove, review);
+        applyMove(itinerary, proposedDayOrder, entryForMove, path, startOffset, transfersToRemove, boundaryApproval, review);
     }
 
     static void requireExistingAlternative(List<ItineraryTimingEditSummary> path) {
@@ -777,7 +836,7 @@ public class ItineraryEntryEditor {
     }
 
     public void removeEntry(long tripId, long entryId, List<ItineraryTransferSummary> transfersToRemove,
-                            List<Long> groupedAttractionIdsToRemove, ItineraryZoneReview review) {
+                            List<Long> groupedAttractionIdsToRemove, String boundaryApproval, ItineraryZoneReview review) {
         var entryForRemoval = entries.findRemovalSummaryByTripIdAndEntryId(tripId, entryId)
                 .orElseThrow(() -> entryNotFound(tripId, entryId));
         if (entryForRemoval.stay() != null) {
@@ -785,7 +844,7 @@ public class ItineraryEntryEditor {
             return;
         }
         remove(tripId, entryForRemoval, ItineraryEntryRemoval.Cause.ITINERARY, transfersToRemove,
-                groupedAttractionIdsToRemove, review);
+                groupedAttractionIdsToRemove, boundaryApproval, review);
     }
 
     public void unscheduleAttraction(long tripId, long attractionId, ItineraryRemoval itineraryRemoval,
@@ -794,7 +853,7 @@ public class ItineraryEntryEditor {
                 .orElseThrow(() -> boardRemovalChanged(tripId, attractionId));
         if (Objects.equals(entryForRemoval.entry().getAttractionId(), attractionId)) {
             remove(tripId, entryForRemoval, cause, itineraryRemoval.transfersToRemove(),
-                    itineraryRemoval.groupedAttractionIdsToRemove(), itineraryRemoval.zoneReview());
+                    itineraryRemoval.groupedAttractionIdsToRemove(), itineraryRemoval.boundaryApproval(), itineraryRemoval.zoneReview());
             return;
         }
         if (!entryForRemoval.hasGroupedAttractions()) {
@@ -804,6 +863,7 @@ public class ItineraryEntryEditor {
                     tripId, itineraryRemoval.entryId(), attractionId)
                 .orElseThrow(() -> boardRemovalChanged(tripId, attractionId));
         requireSameMembers(List.of(), itineraryRemoval.groupedAttractionIdsToRemove());
+        ItineraryBoundaryRemovalPreview.requireApproval(List.of(), itineraryRemoval.boundaryApproval(), List.of());
         ItineraryTransferRemovalSummary.requireListed(List.of(), itineraryRemoval.transfersToRemove());
         removeMember(entryForRemoval.entry(), grouped.member());
     }
@@ -815,12 +875,14 @@ public class ItineraryEntryEditor {
 
     private void remove(long tripId, ItineraryRemovalSummary entryForRemoval, ItineraryEntryRemoval.Cause cause,
                         List<ItineraryTransferSummary> transfersToRemove, List<Long> groupedAttractionIdsToRemove,
-                        ItineraryZoneReview review) {
+                        String boundaryApproval, ItineraryZoneReview review) {
         var groupedIds = entryForRemoval.hasGroupedAttractions()
                 ? groupedAttractions.findAttractionIdsByTripIdAndHostEntryId(tripId, entryForRemoval.entry().getId())
                 : List.<Long>of();
         requireSameMembers(groupedIds, groupedAttractionIdsToRemove);
         var disconnected = entryForRemoval.transferRemovals();
+        ItineraryBoundaryRemovalPreview.requireApproval(
+                ItineraryBoundaryRemovalPreview.forPath(entryForRemoval.emptiedAlternative()), boundaryApproval, disconnected);
         if (review.confirmsPreview() || entryForRemoval.entry().getTiming().destinationZone() != null
                 || ItineraryZonePlanner.removesZone(disconnected)) {
             var route = ItineraryZonePlanner.routeOrder(entries.findTimingEditSummariesByTripId(tripId));
@@ -864,13 +926,16 @@ public class ItineraryEntryEditor {
     private static void applyMove(List<ItineraryTimingEditSummary> itinerary,
                                   List<ItineraryTimingEditSummary> proposedDayOrder,
                                   ItineraryTimingEditSummary entryForMove, ItineraryPath path, String startOffset,
-                                  List<ItineraryTransferSummary> transfersToRemove, ItineraryZoneReview review) {
+                                  List<ItineraryTransferSummary> transfersToRemove, String boundaryApproval, ItineraryZoneReview review) {
         // The moved entry leaves its old day, so its saved interval there must not block the move.
         var date = path.date();
         var entriesOfOtherDays = entriesNotOn(itinerary, path).stream()
                 .filter(entry -> !entry.equals(entryForMove)).toList();
         var disconnected = transfersDisconnectedByMove(itinerary, proposedDayOrder, entryForMove, path);
         var remaining = itinerary.stream().filter(row -> row != entryForMove).toList();
+        var relocated = entryForMove.onAlternative(path.alternativeId());
+        ItineraryBoundaryRemovalPreview.requireApproval(ItineraryBoundaryRemovalPreview.lostBetween(itinerary,
+                Stream.concat(remaining.stream(), Stream.of(relocated)).toList()), boundaryApproval, disconnected);
         var transfers = ItineraryZonePlanner.withoutTransfers(itinerary, disconnected);
         var zone = entryForMove.itineraryZone();
         var timeline = ItineraryZonePlanner.timeline(zone, remaining, transfers);
@@ -885,7 +950,7 @@ public class ItineraryEntryEditor {
             var position = proposedDayOrder.indexOf(entryForMove);
             var anchor = position > 0 ? proposedDayOrder.get(position - 1)
                     : proposedDayOrder.size() == 1 ? null : proposedDayOrder.get(1);
-            var proposed = ItineraryZonePlanner.insert(route, entryForMove.onAlternative(path.alternativeId()), newTiming,
+            var proposed = ItineraryZonePlanner.insert(route, relocated, newTiming,
                     anchor, position > 0);
             var timings = ItineraryZonePlanner.plan(ItineraryZonePlanner.routeOrder(itinerary), proposed,
                     Map.of(entryForMove.entry(), newTiming), transfers, zone, zone, review,
@@ -905,6 +970,7 @@ public class ItineraryEntryEditor {
         }
         var pushedTimings = validateMoveAndPushFollowingEntries(proposedDayOrder, entryForMove, newTiming, date,
                 entriesOfOtherDays);
+        checkAlternativeInsertion(remaining, relocated.withTiming(newTiming), pushedTimings);
         ItineraryTransferRemovalSummary.requireListed(disconnected, transfersToRemove);
         clearTransfers(itinerary, disconnected);
 
@@ -1113,8 +1179,22 @@ public class ItineraryEntryEditor {
         var entriesOfDay = entriesOn(itinerary, path);
         var entriesOfOtherDays = entriesNotOn(itinerary, path);
 
-        return validateAndPushFollowingEntries(entriesOfDay, editedEntry, newTiming, path.date(), entriesOfOtherDays,
+        var pushed = validateAndPushFollowingEntries(entriesOfDay, editedEntry, newTiming, path.date(), entriesOfOtherDays,
                 ItineraryTimingIssue.ENTRY);
+        if (path.alternativeId() != null) {
+            var proposed = withTimingProposal(itinerary, editedEntry.withTiming(newTiming));
+            ItineraryAlternativePlanner.requireValid(proposed, pushed);
+        }
+        return pushed;
+    }
+
+    private static void checkAlternativeInsertion(List<ItineraryTimingEditSummary> itinerary,
+            ItineraryTimingEditSummary member, Map<ItineraryEntry, ItineraryTiming> pushed) {
+        if (member.alternativeId() != null) {
+            var proposed = new ArrayList<>(itinerary);
+            proposed.add(member);
+            ItineraryAlternativePlanner.requireValid(proposed, pushed);
+        }
     }
 
     static List<ItineraryTimingEditSummary> entriesOn(List<ItineraryTimingEditSummary> itinerary, ItineraryPath path) {

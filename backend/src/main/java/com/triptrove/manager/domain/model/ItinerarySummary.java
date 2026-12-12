@@ -1,10 +1,12 @@
 package com.triptrove.manager.domain.model;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public record ItinerarySummary(LocalDate tripStart, LocalDate tripEnd, String timeZone, List<ItineraryDaySummary> days) {
@@ -31,6 +33,26 @@ public record ItinerarySummary(LocalDate tripStart, LocalDate tripEnd, String ti
                 .min(FIXED_START_FIRST
                         .thenComparing(EARLIEST_START_FIRST)
                         .thenComparing(LOWEST_POSITION_FIRST));
+    }
+
+    public void requireAlternativeCanInclude(Long alternativeId, ItineraryTiming timing) {
+        var alternatives = entries().filter(entry -> entry.alternativeId() != null)
+                .collect(Collectors.groupingBy(ItinerarySchedulingEntrySummary::alternativeId));
+        var periods = new ArrayList<ItineraryAlternativePeriod>(alternatives.size() + 1);
+        alternatives.forEach((id, route) -> {
+            var first = route.getFirst();
+            var timings = new ArrayList<>(route.stream().map(ItinerarySchedulingEntrySummary::timing).toList());
+            if (id.equals(alternativeId)) {
+                timings.add(timing);
+            }
+            var period = ItineraryAlternativePeriod.covering(timings, first.incomingBoundary(), first.outgoingBoundary());
+            period.requireFitsTrip(tripStart, tripEnd);
+            periods.add(period);
+        });
+        if (alternativeId == null) {
+            periods.add(ItineraryAlternativePeriod.between(timing, timing, 0, 0));
+        }
+        ItineraryAlternativePeriod.requireDisjoint(periods);
     }
 
     public ItineraryZoneTimeline zoneTimeline(String initialZone) {

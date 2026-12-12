@@ -25,6 +25,10 @@ public record UpdateItineraryTransferRequest(
     @Schema(hidden = true)
     @AssertTrue(message = "enter non-negative whole transfer minutes")
     public boolean isWholeMinutes() {
+        return isNonNegativeWholeMinutes(minutes);
+    }
+
+    static boolean isNonNegativeWholeMinutes(BigDecimal minutes) {
         return minutes == null || (minutes.signum() >= 0
                 && minutes.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) <= 0
                 && minutes.stripTrailingZeros().scale() <= 0);

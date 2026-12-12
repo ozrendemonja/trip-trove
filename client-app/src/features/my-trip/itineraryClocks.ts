@@ -85,7 +85,7 @@ export function timelineClockLabels(
   };
 }
 
-function instant(dateTime: string): number {
+export function clockInstant(dateTime: string): number {
   const offset = clockOffset(dateTime);
   // Some historic zone offsets have seconds, which Date.parse does not accept.
   return offset.length === 9
@@ -95,7 +95,7 @@ function instant(dateTime: string): number {
 }
 
 export const elapsedMinutes = (from: string, to: string): number =>
-  (instant(to) - instant(from)) / 60_000;
+  (clockInstant(to) - clockInstant(from)) / 60_000;
 
 export function readPlannedMinutes(
   text: string,

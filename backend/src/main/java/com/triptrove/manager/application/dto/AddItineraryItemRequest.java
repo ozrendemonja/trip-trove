@@ -19,9 +19,9 @@ import java.util.List;
 
 public record AddItineraryItemRequest(
         @NotNull LocalDate date,
-        @Schema(description = "Insert after this entry on the selected day. Omit only on an empty day.")
+        @Schema(description = "Insert after this entry on the selected day or after the preceding entry of an alternative.")
         @Positive Long afterEntryId,
-        @Schema(description = "Local start clock when the selected day is empty.", example = "09:00")
+        @Schema(description = "Local start clock when the selected position does not determine one.", example = "09:00")
         @Pattern(regexp = ScheduleAttractionRequest.LOCAL_CLOCK_PATTERN) String startTime,
         @Size(max = 255) String timeZone,
         @NotNull @Schema(allowableValues = {"MEAL", "OTHER", "TRANSPORT"}) ItineraryItemKind kind,

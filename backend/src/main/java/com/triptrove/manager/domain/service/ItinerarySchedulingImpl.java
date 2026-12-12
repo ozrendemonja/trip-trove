@@ -46,8 +46,8 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
 
         tripAttraction.requireEligible(false);
         if (alternativeId != null) {
-            if (day.entries().isEmpty()) {
-                throw new BaseApiException("The selected alternative is not on the scheduling date",
+            if (!itinerary.hasAlternative(alternativeId)) {
+                throw new BaseApiException("The selected alternative is not part of the trip",
                         RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ALTERNATIVE_CHANGED);
             }
             if (!tripAttraction.ifPassingBy()) {
@@ -63,15 +63,14 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
 
         var offset = attraction.startOffset() == null ? review.offsetFor(null) : attraction.startOffset();
         var canOriginate = alternativeId == null && tripAttraction.ifPassingBy();
-        var proposedInterval = itinerary.zoneTimeline(itineraryTimeZone)
-                .resolve(date, attraction.start(), visitDurationMinutes, offset, tripAttraction.name(),
+        var main = itinerary.zoneTimeline(itineraryTimeZone);
+        var proposedInterval = main.resolve(date, attraction.start(), visitDurationMinutes, offset, tripAttraction.name(),
                         timing -> timing.fitsTripDates(itinerary.tripStart(), itinerary.tripEnd())
                                 && (canOriginate || itinerary.findOverlap(timing, alternativeId).isEmpty())
-                                && !itinerary.overlapsZoneTransferOnAnotherDay(timing));
+                                && (alternativeId != null || !itinerary.overlapsZoneTransferOnAnotherDay(timing)));
         if (canOriginate && itinerary.findOverlap(proposedInterval, alternativeId).isPresent()
-                && proposedInterval.fitsTripDates(itinerary.tripStart(), itinerary.tripEnd())
-                && !itinerary.overlapsZoneTransferOnAnotherDay(proposedInterval)) {
-            itinerary.requireAlternativeCanInclude(null, proposedInterval);
+                && proposedInterval.fitsTripDates(itinerary.tripStart(), itinerary.tripEnd())) {
+            itinerary.requireAlternativeCanInclude(null, proposedInterval, main);
             ItineraryAlternativePreview.requireConfirmation(review, tripAttraction.name(), proposedInterval, List.of());
             if (attraction.visitDuration() != null) {
                 tripAttractions.correctSchedulingDuration(tripAttraction.tripAttractionId(), attraction.visitDuration());
@@ -84,13 +83,13 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
         ItineraryAlternativePreview.rejectUnavailableAlternative(review);
         validateProposedIntervalFitsItinerary(proposedInterval, itinerary, alternativeId);
         if (alternativeId != null) {
-            itinerary.requireAlternativeCanInclude(alternativeId, proposedInterval);
+            itinerary.requireAlternativeCanInclude(alternativeId, proposedInterval, main);
         }
 
         var lastPosition = day.lastPosition();
         var position = day.firstPositionAfter(proposedInterval).orElse(lastPosition + 1);
         // The unchanged visits bound every retained transfer. Only the transfer across the insertion can be lost.
-        var disconnectedTransfers = day.transfersToRemoveForInsertionAt(position);
+        var disconnectedTransfers = itinerary.transfersToRemoveForInsertionAt(day, alternativeId, position);
         var scheduled = new ItineraryEntry(tripId, attractionId, position, proposedInterval);
         scheduled.changePath(alternativeId);
         if (review.confirmsPreview() || ItineraryZonePlanner.removesZone(disconnectedTransfers)) {
@@ -152,7 +151,7 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
             }
             throw new BaseApiException("Proposed interval overlaps a saved entry", ITINERARY_ENTRY_OVERLAP);
         });
-        if (itinerary.overlapsZoneTransferOnAnotherDay(proposedInterval)) {
+        if (alternativeId == null && itinerary.overlapsZoneTransferOnAnotherDay(proposedInterval)) {
             throw new BaseApiException("Proposed interval overlaps a transfer on another day", ITINERARY_ENTRY_OVERLAP);
         }
     }

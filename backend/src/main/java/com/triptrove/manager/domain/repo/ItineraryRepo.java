@@ -28,12 +28,10 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static com.triptrove.manager.domain.model.TripAttractionGroup.PRIMARY;
@@ -291,25 +289,35 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 entriesByDate.computeIfAbsent(row.entryDate(), ignored -> new ArrayList<>()).add(row);
             }
         }
-        return daysById.sequencedValues().stream()
-                .map(day -> new ItineraryDetails.Day(day.itineraryDayId(), day.itineraryDate(), day.dayNote(),
-                        entriesInPathOrder(entriesByDate.getOrDefault(day.itineraryDate(), List.of()), membersByHost)))
-                .toList();
+        var nextByAlternative = new HashMap<Long, Long>();
+        var days = new ArrayList<ItineraryDetails.Day>(daysById.size());
+        for (var day : daysById.sequencedValues().reversed()) {
+            days.add(new ItineraryDetails.Day(day.itineraryDayId(), day.itineraryDate(), day.dayNote(),
+                    entriesInPathOrder(entriesByDate.getOrDefault(day.itineraryDate(), List.of()), membersByHost, nextByAlternative)));
+        }
+        return List.copyOf(days.reversed());
     }
 
     private static List<EntrySummary> entriesInPathOrder(List<ItineraryAndBoardRow> rows,
-            Map<Long, List<ItineraryAndBoardRow>> membersByHost) {
+            Map<Long, List<ItineraryAndBoardRow>> membersByHost, Map<Long, Long> nextByAlternative) {
         var ordered = rows.stream()
                 .sorted(Comparator.comparing(ItineraryAndBoardRow::alternativeId,
                                 Comparator.nullsFirst(Comparator.naturalOrder()))
                         .thenComparingInt(ItineraryAndBoardRow::entryPosition))
                 .toList();
-        return IntStream.range(0, ordered.size())
-                .mapToObj(i -> ordered.get(i).toEntrySummary(
-                        i + 1 < ordered.size() && Objects.equals(ordered.get(i).alternativeId(), ordered.get(i + 1).alternativeId())
-                                ? ordered.get(i + 1).entryId() : null,
-                        membersByHost.getOrDefault(ordered.get(i).entryId(), List.of())))
-                .toList();
+        var entries = new ArrayList<EntrySummary>(ordered.size());
+        Long nextMainEntry = null;
+        for (var row : ordered.reversed()) {
+            Long nextEntry;
+            if (row.alternativeId() == null) {
+                nextEntry = nextMainEntry;
+                nextMainEntry = row.entryId();
+            } else {
+                nextEntry = nextByAlternative.put(row.alternativeId(), row.entryId());
+            }
+            entries.add(row.toEntrySummary(nextEntry, membersByHost.getOrDefault(row.entryId(), List.of())));
+        }
+        return List.copyOf(entries.reversed());
     }
 
     private static List<UnscheduledAttractionSummary> unscheduledAttractionsInBoardOrder(

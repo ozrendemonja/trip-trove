@@ -13,10 +13,10 @@ public record ExtractGroupedAttractionRequest(
         @NotNull LocalDate date,
         @Positive @Schema(description = "Entry to insert before, or omit to insert last.") Long beforeEntryId,
         @Pattern(regexp = ScheduleAttractionRequest.LOCAL_CLOCK_PATTERN)
-        @Schema(description = "Local start clock when the destination day has no entries.", example = "09:00")
+        @Schema(description = "Local start clock when the destination path has no entries on the selected day.", example = "09:00")
         String startTime,
         List<@NotNull @Valid ItineraryTransferDTO> transfersToRemoveAtInsertionPoint,
-        @Positive @Schema(description = "Existing alternative on the destination day; omit for the main path.")
+        @Positive @Schema(description = "Existing alternative in the trip; omit for the main path.")
         Long alternativeId) {
     public ExtractGroupedAttractionRequest(LocalDate date, Long beforeEntryId, String startTime,
                                            List<ItineraryTransferDTO> transfersToRemoveAtInsertionPoint) {

@@ -43,7 +43,7 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
 
         public enum Kind {
             DAY_NOTE, ENTRY, OVERNIGHT_ENTRY, CLOCK_GAP, FIXED_START, START_OFF_DATE, END_OUTSIDE_TRIP, OVERLAP, ZONE_POSITION,
-            ALTERNATIVE_BOUNDARY, ALTERNATIVE_PERIOD_OVERLAP
+            ALTERNATIVE_BOUNDARY, ALTERNATIVE_PERIOD_OVERLAP, ALTERNATIVE_ZONE
         }
 
         private BaseApiException toException(LocalDate tripEnd) {
@@ -66,6 +66,7 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
                         ITINERARY_ENTRY_OVERLAP, ItineraryTimingIssue.DATE_SHIFT_ZONE_POSITION, content, date);
                 case ALTERNATIVE_PERIOD_OVERLAP -> new BaseApiException("Shifted alternative periods overlap",
                         ITINERARY_ENTRY_OVERLAP, ItineraryTimingIssue.ALTERNATIVE_PERIOD);
+                case ALTERNATIVE_ZONE -> ItineraryAlternativePeriod.zoneConflict();
             };
         }
     }
@@ -88,7 +89,7 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
         var movedDays = intent == SHIFT ? mapShift(rows, change, offset, blockers) : List.<DayMapping>of();
         if (intent == KEEP_DATES) {
             findCalendarDateBlockers(rows, change, blockers);
-            findAlternativePeriodBlockers(rows, Map.of(), change, blockers);
+            findAlternativePeriodBlockers(rows, Map.of(), change, blockers, null);
         }
         var confirmation = intent != null && (intent == SHIFT || intentRequired)
                 && blockers.isEmpty() && !hasUnresolvedStarts(movedDays)
@@ -108,39 +109,48 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
         var contentByDay = rows.stream().filter(row -> row.dayNote() != null || row.timing() != null)
                 .collect(Collectors.groupingBy(ItineraryDateContentSummary::date, LinkedHashMap::new, Collectors.toList()));
         var usedChoices = new HashSet<Long>();
+        var earliestAlternativeStarts = new HashMap<Long, OffsetDateTime>();
         var movedDays = contentByDay.entrySet().stream()
                 .map(day -> mapShiftedDay(day.getKey(), day.getKey().plusDays(offset), day.getValue(), change,
-                        trimmedDates, blockers, usedChoices))
+                        trimmedDates, blockers, usedChoices, earliestAlternativeStarts))
                 .toList();
         if (!usedChoices.containsAll(change.occurrences().keySet())) {
             throw reviewChanged();
         }
         if (blockers.isEmpty() && !hasUnresolvedStarts(movedDays)) {
             findOverlapsBetweenMappedDays(rows, movedDays, blockers);
-            findInheritedZoneBlockers(rows, movedDays, blockers);
             var shifted = movedDays.stream().flatMap(day -> day.entries().stream())
                     .collect(Collectors.toMap(DayMapping.EntryMapping::entryId, DayMapping.EntryMapping::after));
-            findAlternativePeriodBlockers(rows, shifted, change, blockers);
+            if (!shifted.isEmpty()) {
+                var main = ItineraryZoneTimeline.of(rows.getFirst().initialZone(), rows.stream()
+                        .filter(row -> row.timing() != null && row.alternativeId() == null)
+                        .flatMap(row -> ItineraryZoneTimeline.transitionsOf(shifted.get(row.entryId()), row.outgoingTransfer())));
+                findInheritedZoneBlockers(rows, shifted, main, blockers);
+                findAlternativePeriodBlockers(rows, shifted, change, blockers, main);
+            }
         }
         return movedDays;
     }
 
     private static void findAlternativePeriodBlockers(List<ItineraryDateContentSummary> rows,
-            Map<Long, ItineraryTiming> shifted, TripRangeChange change, Set<Blocker> blockers) {
+            Map<Long, ItineraryTiming> shifted, TripRangeChange change, Set<Blocker> blockers, ItineraryZoneTimeline main) {
         var alternatives = rows.stream().filter(row -> row.alternativeId() != null)
                 .collect(Collectors.groupingBy(ItineraryDateContentSummary::alternativeId, LinkedHashMap::new, Collectors.toList()));
         var periods = new ArrayList<ItineraryAlternativePeriod>();
         var subjects = new HashMap<ItineraryAlternativePeriod, String>();
         for (var route : alternatives.values()) {
             var member = route.getFirst();
-            var period = ItineraryAlternativePeriod.covering(route.stream()
-                    .map(row -> shifted.getOrDefault(row.entryId(), row.timing())).toList(),
+            var timings = route.stream().map(row -> shifted.getOrDefault(row.entryId(), row.timing())).toList();
+            var period = ItineraryAlternativePeriod.covering(timings,
                     member.incomingBoundary(), member.outgoingBoundary());
             if ((member.incomingBoundary() != null || member.outgoingBoundary() != null)
                     && !period.fitsTrip(change.from(), change.to())) {
                 var date = period.start().toLocalDate().isBefore(change.from())
                         ? period.start().toLocalDate() : period.end().toLocalDate();
                 blockers.add(new Blocker(date, Blocker.Kind.ALTERNATIVE_BOUNDARY, member.entryName()));
+            }
+            if (main != null && !period.fitsZone(timings, main)) {
+                blockers.add(new Blocker(period.start().toLocalDate(), Blocker.Kind.ALTERNATIVE_ZONE, member.entryName()));
             }
             periods.add(period);
             subjects.put(period, member.entryName());
@@ -156,7 +166,8 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
 
     private static DayMapping mapShiftedDay(LocalDate original, LocalDate target,
                                              List<ItineraryDateContentSummary> rows, TripRangeChange change,
-                                             List<LocalDate> trimmedDates, Set<Blocker> blockers, Set<Long> usedChoices) {
+                                             List<LocalDate> trimmedDates, Set<Blocker> blockers, Set<Long> usedChoices,
+                                             Map<Long, OffsetDateTime> earliestAlternativeStarts) {
         var note = rows.getFirst().dayNote();
         var trimmed = outside(target, change.from(), change.to());
         if (trimmed && note != null) {
@@ -174,7 +185,7 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
             }
         }
         if (mapped.stream().allMatch(entry -> entry.after() != null)) {
-            propagateShiftedStarts(target, change, entries, mapped, trimmedDates, blockers);
+            propagateShiftedStarts(target, change, entries, mapped, trimmedDates, blockers, earliestAlternativeStarts);
         }
         return new DayMapping(original, target, note, List.copyOf(mapped));
     }
@@ -208,28 +219,25 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
 
     private static void propagateShiftedStarts(LocalDate target, TripRangeChange change,
             List<ItineraryDateContentSummary> entries, List<DayMapping.EntryMapping> mapped,
-            List<LocalDate> trimmedDates, Set<Blocker> blockers) {
-        OffsetDateTime previousEnd = null;
-        ItineraryTransfer outgoing = null;
+            List<LocalDate> trimmedDates, Set<Blocker> blockers, Map<Long, OffsetDateTime> earliestAlternativeStarts) {
+        OffsetDateTime previousMainEnd = null;
+        ItineraryTransfer mainTransfer = null;
         for (int i = 0; i < mapped.size(); i++) {
             var entry = mapped.get(i);
+            var source = entries.get(i);
             var timing = entry.after();
-            if (i > 0 && !Objects.equals(entries.get(i - 1).alternativeId(), entries.get(i).alternativeId())) {
-                previousEnd = null;
-                outgoing = null;
-            }
-            if (previousEnd != null) {
-                var requiredStart = ItineraryTransfer.arrivalAfter(previousEnd,
-                        ItineraryTransfer.between(outgoing, entry.entryId()));
-                if (timing.start().isBefore(requiredStart)) {
-                    if (entries.get(i).fixedStart()) {
-                        blockers.add(new Blocker(target, Blocker.Kind.FIXED_START, entry.name()));
-                        return;
-                    }
-                    timing = timing.withStartAt(requiredStart.toInstant());
-                    mapped.set(i, new DayMapping.EntryMapping(entry.entryId(), entry.name(), entry.before(), timing,
-                            entry.startOffsets()));
+            var alternativeId = source.alternativeId();
+            var requiredStart = alternativeId != null ? earliestAlternativeStarts.get(alternativeId)
+                    : previousMainEnd == null ? null : ItineraryTransfer.arrivalAfter(previousMainEnd,
+                            ItineraryTransfer.between(mainTransfer, entry.entryId()));
+            if (requiredStart != null && timing.start().isBefore(requiredStart)) {
+                if (source.fixedStart()) {
+                    blockers.add(new Blocker(target, Blocker.Kind.FIXED_START, entry.name()));
+                    return;
                 }
+                timing = timing.withStartAt(requiredStart.toInstant());
+                mapped.set(i, new DayMapping.EntryMapping(entry.entryId(), entry.name(), entry.before(), timing,
+                        entry.startOffsets()));
             }
             if (!timing.date().equals(target)) {
                 blockers.add(new Blocker(target, Blocker.Kind.START_OFF_DATE, entry.name()));
@@ -242,8 +250,13 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
                     blockers.add(new Blocker(target, Blocker.Kind.END_OUTSIDE_TRIP, entry.name()));
                 }
             }
-            previousEnd = timing.end();
-            outgoing = entries.get(i).outgoingTransfer();
+            var outgoing = source.outgoingTransfer();
+            if (alternativeId == null) {
+                previousMainEnd = timing.end();
+                mainTransfer = outgoing;
+            } else {
+                earliestAlternativeStarts.put(alternativeId, ItineraryTransfer.arrivalAfter(timing.end(), outgoing));
+            }
             findTransferArrivalBlocker(change, timing, outgoing, entry.name(), blockers);
         }
     }
@@ -268,22 +281,14 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
         }
     }
 
-    private static void findInheritedZoneBlockers(List<ItineraryDateContentSummary> rows, List<DayMapping> movedDays,
-            Set<Blocker> blockers) {
-        var mappedEntries = movedDays.stream().flatMap(day -> day.entries().stream()).toList();
-        if (mappedEntries.isEmpty()) {
-            return;
-        }
-        var transfers = new LinkedHashMap<Long, ItineraryTransfer>();
-        rows.stream().filter(row -> row.outgoingTransfer() != null)
-                .forEach(row -> transfers.put(row.entryId(), row.outgoingTransfer()));
-        var timeline = ItineraryZoneTimeline.of(rows.getFirst().initialZone(), mappedEntries.stream().flatMap(
-                entry -> ItineraryZoneTimeline.transitionsOf(entry.after(), transfers.get(entry.entryId()))));
+    private static void findInheritedZoneBlockers(List<ItineraryDateContentSummary> rows, Map<Long, ItineraryTiming> shifted,
+            ItineraryZoneTimeline timeline, Set<Blocker> blockers) {
         if (!timeline.transitions().isEmpty()) {
-            for (var entry : mappedEntries) {
-                var timing = entry.after();
-                if (!timeline.at(timing.start().toInstant()).getId().equals(timing.zone())) {
-                    blockers.add(new Blocker(timing.date(), Blocker.Kind.ZONE_POSITION, entry.name()));
+            for (var row : rows) {
+                var timing = shifted.get(row.entryId());
+                if (timing != null && row.alternativeId() == null
+                        && !timeline.at(timing.start().toInstant()).getId().equals(timing.zone())) {
+                    blockers.add(new Blocker(timing.date(), Blocker.Kind.ZONE_POSITION, row.entryName()));
                 }
             }
         }

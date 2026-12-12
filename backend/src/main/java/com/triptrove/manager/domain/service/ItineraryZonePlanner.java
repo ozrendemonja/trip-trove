@@ -82,13 +82,8 @@ final class ItineraryZonePlanner {
 
     static void requireNoAlternativeZoneChoice(Long alternativeId, String destinationZone) {
         if (alternativeId != null && destinationZone != null) {
-            throw alternativeZoneConflict();
+            throw ItineraryAlternativePeriod.zoneConflict();
         }
-    }
-
-    static BaseApiException alternativeZoneConflict() {
-        return new BaseApiException("The alternative cannot replace or contain a zone-changing journey",
-                RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ALTERNATIVE_ZONE);
     }
 
     static Map<ItineraryEntry, ItineraryTransfer> withoutTransfers(List<ItineraryTimingEditSummary> itinerary,
@@ -135,26 +130,23 @@ final class ItineraryZonePlanner {
         var alternatives = proposed.stream().filter(row -> row.alternativeId() != null)
                 .collect(Collectors.groupingBy(ItineraryTimingEditSummary::alternativeId, LinkedHashMap::new,
                         Collectors.toList()));
+        ItineraryZoneTimeline inherited = null;
         if (!alternatives.isEmpty()) {
-            var inherited = timeline(initial, withTimings(main, timings), transfers);
+            inherited = timeline(initial, withTimings(main, timings), transfers);
             for (var path : alternatives.values()) {
                 var first = path.getFirst();
                 var start = timingOverrides.getOrDefault(first.entry(), first.timing()).start().toInstant();
                 mapTimings(path, timingOverrides, transfers, inherited.at(start), review, timings);
-                for (var row : path) {
-                    if (!inherited.at(timings.get(row.entry()).start().toInstant()).getId()
-                            .equals(timings.get(row.entry()).zone())) {
-                        throw alternativeZoneConflict();
-                    }
-                }
             }
         }
         validateStayZones(proposed, timings);
-        ItineraryAlternativePlanner.requireValid(proposed, timings);
+        if (inherited != null) {
+            ItineraryAlternativePlanner.requireValid(proposed, timings, inherited);
+        }
     }
 
-    private static List<ItineraryTimingEditSummary> withTimings(List<ItineraryTimingEditSummary> rows,
-                                                                Map<ItineraryEntry, ItineraryTiming> timings) {
+    static List<ItineraryTimingEditSummary> withTimings(List<ItineraryTimingEditSummary> rows,
+                                                       Map<ItineraryEntry, ItineraryTiming> timings) {
         return rows.stream().map(row -> row.withTiming(timings.getOrDefault(row.entry(), row.timing()))).toList();
     }
 
@@ -194,7 +186,7 @@ final class ItineraryZonePlanner {
             timings.put(entry, timing);
             if (earliest != null && timing.start().toInstant().isBefore(earliest)) {
                 if (entry.isFixedStart() || timingOverrides.containsKey(entry)
-                        || entry.getId() == null || !timing.date().equals(lastTiming.date())) {
+                        || entry.getId() == null || (row.alternativeId() == null && !timing.date().equals(lastTiming.date()))) {
                     if (incoming != null && incoming.minutes() > 0) {
                         throw new BaseApiException("The retained transfer conflicts with the zone proposal",
                                 ITINERARY_ENTRY_OVERLAP, ItineraryTimingIssue.TRANSFER,

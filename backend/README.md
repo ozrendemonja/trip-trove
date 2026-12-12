@@ -218,23 +218,30 @@ request with `x-itinerary-zone-review: create-alternative`. The alternative
 and its transfer removals are saved atomically. Other overlaps use the
 ordinary timing rules.
 
-`GET /trips/{id}/itinerary` returns main-path entries first, then entries in
-visit order within each alternative. An entry on an alternative has its
+`GET /trips/{id}/itinerary` returns entries under their own local start dates:
+main-path entries first, then entries in visit order within each alternative.
+An entry on an alternative has its
 `alternativeId`; the attraction that created that path also has
 `alternativeOriginator: true` while it remains there. Individual moves can
-target an existing `alternativeId` on the selected day. Omit it for the main
-path. A nonempty alternative stays independent after its originator leaves.
+target an existing `alternativeId` even on a date with no entries on that
+path. On such dates the saved local clock is the proposal; preceding
+overnight occupancy can push an unlocked start without changing its date.
+Omit `alternativeId` for the main path. A nonempty alternative stays
+independent after its originator leaves.
 
 Only If passing by attractions (including grouped members) and typed items
 can join an alternative. Changing an alternative member's importance is
 blocked until it returns to the main path. Internal transfers are owned by
-consecutive entries on the same path.
+consecutive entries on the same path. These neighbours can be on different
+dates for an alternative; main-path transfers still require the same date.
 
 The optional `alternatives` collection in the same one-SELECT itinerary
 response gives each path's `periodStart`, `periodEnd`, `split` and
 `reunionEntryId`. An absent split or reunion means that end is open. The
 period includes internal gaps and entered boundary travel; distinct periods
-cannot overlap. Changes to one path do not push entries on another.
+cannot overlap, including across dates. Changes to one path do not push
+entries on another. An alternative must stay in one named zone and cannot
+bypass a zone-changing journey, even one with matching UTC offsets.
 
 Use `PUT` or `DELETE /trips/{id}/itinerary/alternatives/{alternativeId}/transfers/{direction}`,
 where `direction` is `INCOMING` or `OUTGOING`, to set or remove a boundary
@@ -246,13 +253,17 @@ cannot strand its occupied travel.
 To add a typed item before an alternative's first entry, send `beforeEntryId`
 instead of `afterEntryId` with the planned length in minutes. The new item
 ends at that entry's start and does not move its clock.
+To insert after a preceding alternative entry on an earlier date, supply its
+`afterEntryId` and the desired `date`. If that entry does not end on the
+selected date, also supply an explicit `startTime`.
 
 Moving or removing the final member discloses any lost boundary transfers.
 Submit the current `boundaryRemoval.approval` as `boundaryApproval`, along
 with any ordinary transfer removals. The itinerary also includes the
 approval for disclosures assembled from the saved path, such as board
 removals. A linked stay change discloses boundary losses in its existing
-stay preview. Multi-date entry placement on one alternative remains separate.
+stay preview. Whole-itinerary date shifts retain alternatives and their
+transfers, and derive split and reunion from the resulting timing.
 
 ### Journey time zones
 

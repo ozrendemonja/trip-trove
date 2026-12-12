@@ -7,6 +7,7 @@ import type {
   TypedItineraryEntryResponse,
   UnscheduledAttraction
 } from "../../clients/manager";
+import { clockInstant } from "./itineraryClocks";
 
 export type ItineraryEntry =
   GetItineraryResponse["days"][number]["entries"][number];
@@ -75,6 +76,52 @@ export function pathsOnDay(day: Day): DayPath[] {
     else paths.set(id, { ...day, alternativeId: id, entries: [entry] });
   }
   return [...paths.values()];
+}
+
+export function entriesOnRoute(
+  days: readonly Day[],
+  path: DayPath
+): ItineraryEntry[] {
+  return path.alternativeId === undefined
+    ? path.entries
+    : days.flatMap(({ entries }) => entriesOnPath(entries, path.alternativeId));
+}
+
+export function alternativeOccupiesDay(
+  alternative: ItineraryAlternative,
+  date: string,
+  zone: string
+): boolean {
+  const lastDate = alternative.periodEnd.slice(0, 10);
+  if (date < alternative.periodStart.slice(0, 10) || date > lastDate)
+    return false;
+  if (date < lastDate) return true;
+  const localDate = new Intl.DateTimeFormat("en", { timeZone: zone });
+  const end = clockInstant(alternative.periodEnd);
+  return localDate.format(end - 1) === localDate.format(end);
+}
+
+export function destinationPathsOnDay(
+  day: Day,
+  days: readonly Day[]
+): (DayPath & { label: string })[] {
+  const alternatives = new Map<number, string>();
+  for (const { entries } of days) {
+    for (const { alternativeId, name } of entries) {
+      if (alternativeId !== undefined && !alternatives.has(alternativeId)) {
+        alternatives.set(alternativeId, `Alternative with ${name}`);
+      }
+    }
+  }
+  return [
+    { ...day, entries: entriesOnPath(day.entries), label: "Main path" },
+    ...Array.from(alternatives, ([alternativeId, label]) => ({
+      ...day,
+      alternativeId,
+      entries: entriesOnPath(day.entries, alternativeId),
+      label
+    }))
+  ];
 }
 
 export function isIfPassingBy(attraction: ItineraryAttraction): boolean {

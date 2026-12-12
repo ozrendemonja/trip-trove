@@ -1690,6 +1690,62 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(ints = {1, 16})
+    void multiDateAlternativeReadsKeepTheirSelectBudgets(int alternativeCount) throws Exception {
+        seedItineraryWithGroupedAttractions(alternativeCount);
+        long draftAttraction = 2L * alternativeCount + 1;
+        entityManager.createNativeQuery("""
+                CREATE TEMP TABLE multi_date_alternative ON COMMIT DROP AS
+                    SELECT id AS entry_id, DATE '2026-09-02' + (path_position - 1) AS departure_date,
+                        nextval('itinerary_alternative_id_seq') AS alternative_id
+                    FROM itinerary_entry WHERE trip_id = 1;
+                INSERT INTO itinerary_alternative (id, trip_id, incoming_mode, incoming_minutes, incoming_distance_km,
+                    incoming_note, outgoing_mode, outgoing_minutes, outgoing_distance_km, outgoing_note)
+                SELECT alternative_id, 1, 'WALKING', 1, 0.15, 'Approach ' || entry_id, 'BUS', 2, 2.5, 'Return ' || entry_id
+                FROM multi_date_alternative;
+                UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false WHERE trip_id = 1;
+                UPDATE itinerary_entry entry SET alternative_id = path.alternative_id, alternative_originator = true,
+                    date = path.departure_date, path_position = 1, start_time = TIME '23:30', planned_minutes = 40
+                FROM multi_date_alternative path WHERE entry.id = path.entry_id;
+                INSERT INTO itinerary_entry(trip_id, date, alternative_id, path_position, zone_id, start_time,
+                    planned_minutes, fixed_start, item_kind, item_name, item_note)
+                SELECT 1, departure_date + 1, alternative_id, 1, 'Europe/Belgrade', TIME '00:30',
+                    20, false, 'OTHER', 'Activity ' || entry_id, 'Note ' || entry_id FROM multi_date_alternative;
+                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id, transfer_mode = 'WALKING',
+                    transfer_minutes = 10, transfer_note = 'Route ' || entry.id
+                FROM multi_date_alternative path JOIN itinerary_entry following
+                    ON following.alternative_id = path.alternative_id AND following.date = path.departure_date + 1
+                WHERE entry.id = path.entry_id;
+                UPDATE trip_attraction SET visit_time = '5m' WHERE attraction_id = :draftAttraction;
+                """).setParameter("draftAttraction", draftAttraction).executeUpdate();
+        var path = (Long) entityManager.createNativeQuery("""
+                SELECT alternative_id FROM multi_date_alternative WHERE departure_date = DATE '2026-09-02'
+                """).getSingleResult();
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[*].entries[*].outgoingTransfer", hasSize(alternativeCount)));
+        assertReadOnlySelectCount(1);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", "2026-09-02").param("toDate", "2026-10-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.movedDays.length()").value(alternativeCount + 1));
+        assertReadOnlySelectCount(1);
+        resetSqlStatementCounts();
+
+        var insertion = new ScheduleAttractionRequest(draftAttraction, LocalDate.of(2026, 9, 3), "00:20",
+                null, null, null, null, path);
+        mockMvc.perform(post("/trips/1/itinerary/attractions").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(insertion)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.transfersToRemove.length()").value(1));
+        assertReadOnlySelectCount(2);
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {2, 30})
     void tripShiftImpactUsesOneSelectRegardlessOfEntryCount(int entryCount) throws Exception {
         seedTripShiftContents(entryCount);

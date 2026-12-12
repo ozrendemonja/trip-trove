@@ -4,6 +4,7 @@ import com.triptrove.manager.domain.model.BaseApiException;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
 import com.triptrove.manager.domain.model.AttractionToSchedule.RequiredInput;
 import com.triptrove.manager.domain.model.ItineraryAlternative;
+import com.triptrove.manager.domain.model.ItineraryAlternativePeriod;
 import com.triptrove.manager.domain.model.ItineraryAlternativePreview;
 import com.triptrove.manager.domain.model.ItineraryBoundaryRemovalPreview;
 import com.triptrove.manager.domain.model.ItineraryBoundaryTransfer;
@@ -53,6 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
@@ -117,9 +119,12 @@ public class ItineraryEntryEditor {
         var before = request.beforeEntryId() == null ? null : findEntry(itinerary, tripId, request.beforeEntryId());
         var path = new ItineraryPath(date, before != null ? before.alternativeId() : after == null ? null : after.alternativeId());
         var day = entriesOn(itinerary, path);
-        var position = itemInsertionPosition(day, tripId, request, before);
+        boolean followsEarlierDate = after != null && path.alternativeId() != null && after.timing().date().isBefore(date);
+        boolean needsStart = before == null && (after == null
+                || (followsEarlierDate && !after.timing().end().toLocalDate().equals(date)));
+        var position = itemInsertionPosition(itinerary, path, day, tripId, request, before, after, followsEarlierDate, needsStart);
         var zoneName = savedZone == null && request.timeZone() != null ? request.timeZone().strip() : savedZone;
-        requireItemTimingInputs(request.start(), day.isEmpty(), zoneName);
+        requireItemTimingInputs(request.start(), needsStart, zoneName);
         var name = request.item().displayName();
         ItineraryZonePlanner.requireNoAlternativeZoneChoice(path.alternativeId(), request.length().destinationZone());
         var anchor = before != null ? before : after;
@@ -130,7 +135,7 @@ public class ItineraryEntryEditor {
             }
             timing = timingBefore(before, request.length().plannedMinutes());
         } else {
-            var startTiming = after == null
+            var startTiming = needsStart
                     ? ItineraryZonePlanner.timeline(zoneName, itinerary).resolve(date, request.start(), 0, review.offsetFor(null),
                             name, candidate -> itinerary.stream().filter(path::sameRoute)
                                     .noneMatch(entry -> candidate.overlaps(entry.timing())))
@@ -154,10 +159,11 @@ public class ItineraryEntryEditor {
                     "add:" + tripId + ":" + request);
             timings.forEach(ItineraryEntry::changeInheritedTiming);
         } else {
-            var otherDays = entriesNotOn(itinerary, path);
+            var route = timingPath(itinerary, path, proposedDay);
+            var otherDays = otherMainPathDays(itinerary, path);
             var pushedTimings = planItemTiming(request.item().kind(), timing.plannedMinutes(), minutes -> {
                 var candidate = before == null ? timing.withPlannedMinutes(minutes) : timingBefore(before, minutes);
-                var pushed = validateAndPushFollowingEntries(proposedDay, summary, candidate, date, otherDays,
+                var pushed = validateAndPushFollowingEntries(route, summary, candidate, date, otherDays,
                         ItineraryTimingIssue.ENTRY);
                 checkAlternativeInsertion(itinerary, summary.withTiming(candidate), pushed);
                 return pushed;
@@ -179,8 +185,9 @@ public class ItineraryEntryEditor {
         return ItineraryTiming.atInstant(start, ZoneId.of(before.timing().zone()), minutes);
     }
 
-    private static int itemInsertionPosition(List<ItineraryTimingEditSummary> day, long tripId,
-                                             ItineraryItemToAdd request, ItineraryTimingEditSummary before) {
+    private static int itemInsertionPosition(List<ItineraryTimingEditSummary> itinerary, ItineraryPath path,
+            List<ItineraryTimingEditSummary> day, long tripId, ItineraryItemToAdd request,
+            ItineraryTimingEditSummary before, ItineraryTimingEditSummary after, boolean followsEarlierDate, boolean needsStart) {
         if (before != null) {
             if (before.alternativeId() == null || day.isEmpty() || day.getFirst() != before) {
                 throw new BaseApiException("The insertion anchor is not the first entry of an alternative on the selected date",
@@ -191,16 +198,25 @@ public class ItineraryEntryEditor {
         if (day.isEmpty() && request.afterEntryId() == null) {
             return 0;
         }
-        if (request.afterEntryId() == null || request.start() != null) {
+        if (after == null || (request.start() != null && !needsStart)) {
             throw new BaseApiException("The selected day now determines the new item's start",
                     RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ITEM_POSITION_CHANGED);
         }
-        return day.indexOf(findEntry(day, tripId, request.afterEntryId())) + 1;
+        if (!followsEarlierDate) {
+            return day.indexOf(findEntry(day, tripId, request.afterEntryId())) + 1;
+        }
+        var previous = itinerary.reversed().stream().filter(path::sameRoute)
+                .filter(entry -> entry.timing().date().isBefore(path.date())).findFirst().orElseThrow();
+        if (previous != after) {
+            throw new BaseApiException("The selected anchor no longer precedes the new item on its alternative",
+                    RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ITEM_POSITION_CHANGED);
+        }
+        return 0;
     }
 
-    private static void requireItemTimingInputs(LocalTime start, boolean emptyDay, String zoneName) {
+    private static void requireItemTimingInputs(LocalTime start, boolean needsStart, String zoneName) {
         var missing = new ArrayList<RequiredInput>();
-        if (emptyDay && start == null) {
+        if (needsStart && start == null) {
             missing.add(RequiredInput.START);
         }
         if (zoneName == null || zoneName.isBlank()) {
@@ -389,7 +405,7 @@ public class ItineraryEntryEditor {
         var path = new ItineraryPath(date, alternativeId);
         var day = entriesOn(proposedItinerary, path);
         if (alternativeId != null) {
-            requireExistingAlternative(day);
+            requireExistingAlternative(itinerary, alternativeId);
             requireAlternativeAttraction(findAttractionToJoin(tripId, attractionId).ifPassingBy());
         }
         var position = beforeEntryId == null ? day.size() : day.indexOf(findEntry(day, tripId, beforeEntryId));
@@ -415,8 +431,9 @@ public class ItineraryEntryEditor {
             timings.forEach(ItineraryEntry::changeInheritedTiming);
             host.entry().markGroupChanged();
         } else {
-            var pushedTimings = validateMoveAndPushFollowingEntries(proposedDay, extractedSummary, timing, date,
-                    entriesNotOn(proposedItinerary, path));
+            var route = timingPath(proposedItinerary, path, proposedDay);
+            var pushedTimings = validateMoveAndPushFollowingEntries(route, extractedSummary, timing, date,
+                    otherMainPathDays(proposedItinerary, path));
             checkAlternativeInsertion(proposedItinerary, extractedSummary, pushedTimings);
             ItineraryTransferRemovalSummary.requireListed(disconnected, transfersToRemoveAtInsertionPoint);
             var pushesFollowingStarts = !pushedTimings.isEmpty();
@@ -645,7 +662,7 @@ public class ItineraryEntryEditor {
                 ItineraryAlternativePlanner.requireValid(itinerary, newTiming);
                 var transfers = transfersOfSourceEntry(itinerary, editedEntry);
                 if (ItineraryZonePlanner.removesZone(transfers)) {
-                    throw ItineraryZonePlanner.alternativeZoneConflict();
+                    throw ItineraryAlternativePeriod.zoneConflict();
                 }
                 ItineraryAlternativePreview.requireConfirmation(review, editedEntry.name(), newTiming, transfers);
                 var alternativeId = alternatives.save(new ItineraryAlternative(tripId)).getId();
@@ -706,8 +723,8 @@ public class ItineraryEntryEditor {
         var from = findEntry(itinerary, tripId, fromEntryId);
         var timing = from.entry().getTiming();
         var path = ItineraryPath.of(from);
-        var day = entriesOn(itinerary, path);
-        requireNextEntry(day, from, transfer.toEntryId());
+        var route = timingPath(itinerary, path, entriesOn(itinerary, path));
+        requireNextEntry(route, from, transfer.toEntryId());
         ItineraryZonePlanner.requireNoAlternativeZoneChoice(path.alternativeId(), transfer.destinationZone());
         var saved = from.entry().getOutgoingTransfer();
         if (Objects.equals(saved, transfer)) {
@@ -721,11 +738,9 @@ public class ItineraryEntryEditor {
             applyTransferZonePlan(itinerary, from, transfer, tripId, review);
             return;
         }
-        var pushed = pushFollowingEntries(day, from, timing, entriesNotOn(itinerary, path),
+        var pushed = pushFollowingEntries(route, from, timing, otherMainPathDays(itinerary, path),
                 ItineraryTimingIssue.ENTRY, transfer);
-        if (path.alternativeId() != null) {
-            ItineraryAlternativePlanner.requireValid(itinerary, pushed);
-        }
+        ItineraryAlternativePlanner.requireValid(itinerary, pushed);
         from.entry().changeOutgoingTransfer(transfer);
         pushed.forEach(ItineraryEntry::changeTiming);
     }
@@ -750,7 +765,8 @@ public class ItineraryEntryEditor {
     public void removeTransfer(long tripId, long fromEntryId, long toEntryId, ItineraryZoneReview review) {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var from = findEntry(itinerary, tripId, fromEntryId);
-        requireNextEntry(entriesOn(itinerary, ItineraryPath.of(from)), from, toEntryId);
+        var path = ItineraryPath.of(from);
+        requireNextEntry(timingPath(itinerary, path, entriesOn(itinerary, path)), from, toEntryId);
         if (from.entry().getOutgoingTransfer() == null) {
             return;
         }
@@ -777,7 +793,7 @@ public class ItineraryEntryEditor {
                                          long toEntryId) {
         var next = day.indexOf(from) + 1;
         if (next == day.size() || day.get(next).entry().getId() != toEntryId) {
-            throw new BaseApiException("Transfer endpoints are not consecutive on the same itinerary day",
+            throw new BaseApiException("Transfer endpoints are not consecutive on their itinerary path",
                     RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.TRANSFER_NEIGHBOURS_CHANGED,
                     from.entry().getId(), toEntryId);
         }
@@ -795,7 +811,7 @@ public class ItineraryEntryEditor {
         var path = new ItineraryPath(date, alternativeId);
         var entriesOfDay = entriesOn(itinerary, path);
         if (alternativeId != null) {
-            requireExistingAlternative(entriesOfDay);
+            requireExistingAlternative(itinerary, alternativeId);
             requireAlternativeAttraction(entryForMove.alternativeEligible());
             ItineraryZonePlanner.requireNoAlternativeZoneChoice(alternativeId, entryForMove.timing().destinationZone());
         }
@@ -808,9 +824,9 @@ public class ItineraryEntryEditor {
         applyMove(itinerary, proposedDayOrder, entryForMove, path, startOffset, transfersToRemove, boundaryApproval, review);
     }
 
-    static void requireExistingAlternative(List<ItineraryTimingEditSummary> path) {
-        if (path.isEmpty()) {
-            throw new BaseApiException("The selected alternative is not on the destination date",
+    static void requireExistingAlternative(List<ItineraryTimingEditSummary> itinerary, long alternativeId) {
+        if (itinerary.stream().noneMatch(row -> Objects.equals(row.alternativeId(), alternativeId))) {
+            throw new BaseApiException("The selected alternative is not part of the trip",
                     RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ALTERNATIVE_CHANGED);
         }
     }
@@ -927,12 +943,13 @@ public class ItineraryEntryEditor {
                                   List<ItineraryTimingEditSummary> proposedDayOrder,
                                   ItineraryTimingEditSummary entryForMove, ItineraryPath path, String startOffset,
                                   List<ItineraryTransferSummary> transfersToRemove, String boundaryApproval, ItineraryZoneReview review) {
-        // The moved entry leaves its old day, so its saved interval there must not block the move.
         var date = path.date();
-        var entriesOfOtherDays = entriesNotOn(itinerary, path).stream()
-                .filter(entry -> !entry.equals(entryForMove)).toList();
         var disconnected = transfersDisconnectedByMove(itinerary, proposedDayOrder, entryForMove, path);
         var remaining = itinerary.stream().filter(row -> row != entryForMove).toList();
+        var entriesOfOtherDays = otherMainPathDays(remaining, path);
+        var destinationRoute = timingPath(remaining, path, proposedDayOrder);
+        Function<ItineraryTiming, ItineraryTiming> adjustStart = path.alternativeId() != null && proposedDayOrder.size() == 1
+                ? timing -> waitForPrecedingAlternativeEntry(destinationRoute, entryForMove, timing) : Function.identity();
         var relocated = entryForMove.onAlternative(path.alternativeId());
         ItineraryBoundaryRemovalPreview.requireApproval(ItineraryBoundaryRemovalPreview.lostBetween(itinerary,
                 Stream.concat(remaining.stream(), Stream.of(relocated)).toList()), boundaryApproval, disconnected);
@@ -944,7 +961,7 @@ public class ItineraryEntryEditor {
                 startOffset == null ? review.offsetFor(null) : startOffset);
         if (review.confirmsPreview() || entryForMove.timing().destinationZone() != null
                 || ItineraryZonePlanner.removesZone(disconnected)) {
-            var newTiming = reviewedMoveStart(entryForMove, startOptions, startOffset, review);
+            var newTiming = adjustStart.apply(reviewedMoveStart(entryForMove, startOptions, startOffset, review));
             validateKeepsStartDate(entryForMove, newTiming, date, ItineraryTimingIssue.MOVE_ENTRY);
             var route = ItineraryZonePlanner.routeOrder(remaining);
             var position = proposedDayOrder.indexOf(entryForMove);
@@ -964,11 +981,12 @@ public class ItineraryEntryEditor {
             renumberPathPositions(proposedDayOrder);
             return;
         }
-        var newTiming = chooseStartOccurrence(proposedDayOrder, entryForMove, date, entriesOfOtherDays, startOptions, startOffset);
+        var newTiming = chooseStartOccurrence(destinationRoute, entryForMove, date, entriesOfOtherDays,
+                startOptions, startOffset, adjustStart);
         if (entryForMove.entry().getStayId() != null) {
             ItineraryZonePlanner.validateStayZones(itinerary, Map.of(entryForMove.entry(), newTiming));
         }
-        var pushedTimings = validateMoveAndPushFollowingEntries(proposedDayOrder, entryForMove, newTiming, date,
+        var pushedTimings = validateMoveAndPushFollowingEntries(destinationRoute, entryForMove, newTiming, date,
                 entriesOfOtherDays);
         checkAlternativeInsertion(remaining, relocated.withTiming(newTiming), pushedTimings);
         ItineraryTransferRemovalSummary.requireListed(disconnected, transfersToRemove);
@@ -1008,12 +1026,19 @@ public class ItineraryEntryEditor {
     static List<ItineraryTransferRemovalSummary> disconnectedTransfers(List<ItineraryTimingEditSummary> itinerary,
             Map<ItineraryPath, List<ItineraryTimingEditSummary>> changedDays) {
         var neighbours = new HashMap<Long, Long>();
-        changedDays.values().forEach(path -> connectNeighbours(neighbours, path));
+        changedDays.forEach((path, rows) -> {
+            if (path.alternativeId() == null) {
+                connectNeighbours(neighbours, rows);
+            }
+        });
+        var alternatives = changedDays.keySet().stream().map(ItineraryPath::alternativeId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        alternatives.forEach(id -> connectNeighbours(neighbours, alternativeRoute(itinerary, id, changedDays)));
         var byId = itinerary.stream().collect(Collectors.toMap(entry -> entry.entry().getId(), Function.identity()));
         var disconnected = new ArrayList<ItineraryTransferRemovalSummary>();
         for (var from : itinerary) {
             var transfer = from.entry().getOutgoingTransfer();
-            if (transfer != null && changedDays.containsKey(ItineraryPath.of(from))
+            if (transfer != null && (alternatives.contains(from.alternativeId()) || changedDays.containsKey(ItineraryPath.of(from)))
                     && !Objects.equals(neighbours.get(from.entry().getId()), transfer.toEntryId())) {
                 disconnected.add(new ItineraryTransferRemovalSummary(from.entry().getId(), from.name(),
                         byId.get(transfer.toEntryId()).name(), transfer));
@@ -1039,19 +1064,19 @@ public class ItineraryEntryEditor {
 
     private static ItineraryTiming chooseStartOccurrence(List<ItineraryTimingEditSummary> entriesOfDay,
             ItineraryTimingEditSummary entryForMove, LocalDate date, List<ItineraryTimingEditSummary> entriesOfOtherDays,
-            List<ItineraryTiming> startOccurrences, String startOffset) {
+            List<ItineraryTiming> startOccurrences, String startOffset, Function<ItineraryTiming, ItineraryTiming> adjustStart) {
         if (startOffset != null) {
-            return requireStartOffset(startOccurrences, startOffset);
+            return adjustStart.apply(requireStartOffset(startOccurrences, startOffset));
         }
         if (startOccurrences.size() == 1) {
-            return startOccurrences.getFirst();
+            return adjustStart.apply(startOccurrences.getFirst());
         }
-        // The local clock repeats: use the only occurrence that fits, or ask which one to use.
+        // Only ask about occurrences that can keep the saved clock without waiting.
         var fittingOccurrences = startOccurrences.stream()
                 .filter(occurrence -> fitsItinerary(entriesOfDay, entryForMove, occurrence, date, entriesOfOtherDays))
                 .toList();
         return switch (fittingOccurrences.size()) {
-            case 0 -> startOccurrences.getFirst(); // Neither fits: validating the first one reports its conflict.
+            case 0 -> adjustStart.apply(startOccurrences.getFirst());
             case 1 -> fittingOccurrences.getFirst();
             default -> throw new BaseApiException("More than one start occurrence fits the proposed move",
                     ITINERARY_MOVE_START_CHOICE_REQUIRED, new ItineraryMoveStartChoices(fittingOccurrences.stream()
@@ -1103,6 +1128,23 @@ public class ItineraryEntryEditor {
         } catch (BaseApiException conflict) {
             return false;
         }
+    }
+
+    private static ItineraryTiming waitForPrecedingAlternativeEntry(List<ItineraryTimingEditSummary> route,
+            ItineraryTimingEditSummary moved, ItineraryTiming proposed) {
+        int position = route.indexOf(moved);
+        if (position == 0) {
+            return proposed;
+        }
+        var previous = route.get(position - 1);
+        var arrival = arrivalAfter(previous.timing().end(), transferBetween(previous, moved));
+        if (!proposed.start().isBefore(arrival)) {
+            return proposed;
+        }
+        if (moved.entry().isFixedStart()) {
+            throw conflictWith(moved, ItineraryTimingIssue.MOVE_FIXED_START);
+        }
+        return proposed.withStartAt(arrival.toInstant());
     }
 
     private static Map<ItineraryEntry, ItineraryTiming> validateMoveAndPushFollowingEntries(
@@ -1176,34 +1218,51 @@ public class ItineraryEntryEditor {
     private static Map<ItineraryEntry, ItineraryTiming> planTimingChange(List<ItineraryTimingEditSummary> itinerary,
             ItineraryTimingEditSummary editedEntry, ItineraryTiming newTiming) {
         var path = ItineraryPath.of(editedEntry);
-        var entriesOfDay = entriesOn(itinerary, path);
-        var entriesOfOtherDays = entriesNotOn(itinerary, path);
+        var route = timingPath(itinerary, path, entriesOn(itinerary, path));
+        var entriesOfOtherDays = otherMainPathDays(itinerary, path);
 
-        var pushed = validateAndPushFollowingEntries(entriesOfDay, editedEntry, newTiming, path.date(), entriesOfOtherDays,
+        var pushed = validateAndPushFollowingEntries(route, editedEntry, newTiming, path.date(), entriesOfOtherDays,
                 ItineraryTimingIssue.ENTRY);
-        if (path.alternativeId() != null) {
-            var proposed = withTimingProposal(itinerary, editedEntry.withTiming(newTiming));
-            ItineraryAlternativePlanner.requireValid(proposed, pushed);
-        }
+        var proposed = withTimingProposal(itinerary, editedEntry.withTiming(newTiming));
+        ItineraryAlternativePlanner.requireValid(proposed, pushed);
         return pushed;
     }
 
     private static void checkAlternativeInsertion(List<ItineraryTimingEditSummary> itinerary,
             ItineraryTimingEditSummary member, Map<ItineraryEntry, ItineraryTiming> pushed) {
-        if (member.alternativeId() != null) {
-            var proposed = new ArrayList<>(itinerary);
-            proposed.add(member);
-            ItineraryAlternativePlanner.requireValid(proposed, pushed);
-        }
+        var proposed = new ArrayList<>(itinerary);
+        proposed.add(member);
+        ItineraryAlternativePlanner.requireValid(proposed, pushed);
     }
 
     static List<ItineraryTimingEditSummary> entriesOn(List<ItineraryTimingEditSummary> itinerary, ItineraryPath path) {
         return itinerary.stream().filter(path::contains).toList();
     }
 
-    private static List<ItineraryTimingEditSummary> entriesNotOn(List<ItineraryTimingEditSummary> itinerary,
-                                                                 ItineraryPath path) {
-        return itinerary.stream().filter(entry -> path.sameRoute(entry) && !path.contains(entry)).toList();
+    private static List<ItineraryTimingEditSummary> timingPath(List<ItineraryTimingEditSummary> itinerary,
+            ItineraryPath path, List<ItineraryTimingEditSummary> proposedDay) {
+        return path.alternativeId() == null ? proposedDay
+                : alternativeRoute(itinerary, path.alternativeId(), Map.of(path, proposedDay));
+    }
+
+    private static List<ItineraryTimingEditSummary> alternativeRoute(List<ItineraryTimingEditSummary> itinerary,
+            long alternativeId, Map<ItineraryPath, List<ItineraryTimingEditSummary>> changedDays) {
+        var days = new TreeMap<LocalDate, List<ItineraryTimingEditSummary>>();
+        itinerary.stream().filter(row -> Objects.equals(row.alternativeId(), alternativeId)).forEach(row ->
+                days.computeIfAbsent(row.timing().date(), ignored -> new ArrayList<>()).add(row));
+        changedDays.forEach((path, rows) -> {
+            if (Objects.equals(path.alternativeId(), alternativeId)) {
+                days.put(path.date(), rows);
+            }
+        });
+        return days.values().stream().flatMap(List::stream).toList();
+    }
+
+    private static List<ItineraryTimingEditSummary> otherMainPathDays(List<ItineraryTimingEditSummary> itinerary,
+            ItineraryPath path) {
+        return path.alternativeId() == null
+                ? itinerary.stream().filter(entry -> path.sameRoute(entry) && !path.contains(entry)).toList()
+                : List.of();
     }
 
     private static void validateStartsAfterPreviousEntry(List<ItineraryTimingEditSummary> entriesOfDay,
@@ -1285,7 +1344,7 @@ public class ItineraryEntryEditor {
                 throw conflictWithTransfer(previousEntry, followingEntry, transfer);
             }
             var pushedTiming = push(followingEntry, arrival, conflict);
-            validateNewTiming(followingEntry, pushedTiming, newTiming.date(), entriesOfOtherDays, conflict);
+            validateNewTiming(followingEntry, pushedTiming, followingEntry.timing().date(), entriesOfOtherDays, conflict);
             pushedTimings.put(followingEntry.entry(), pushedTiming);
             previousEntry = followingEntry;
             previousEnd = pushedTiming.end();

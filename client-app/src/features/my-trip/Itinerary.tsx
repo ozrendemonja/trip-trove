@@ -105,8 +105,10 @@ import { entryTargetId, TimelineEntry } from "./TimelineEntry";
 import { elapsedMinutes, freeTimeLabel } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
 import {
+  alternativeOccupiesDay,
   canJoinAlternative,
   entriesOnPath,
+  entriesOnRoute,
   isAttractionEntry,
   isIfPassingBy,
   isStayEndpoint,
@@ -1321,6 +1323,32 @@ export const ItineraryContent = ({
             const hidden = !visibleDays.includes(day);
             const paths = pathsOnDay(day);
             const alternatives = itinerary.saved?.alternatives ?? [];
+            const continuations = alternatives.flatMap((alternative) => {
+              const { alternativeId } = alternative;
+              if (paths.some((path) => path.alternativeId === alternativeId))
+                return [];
+              const path: DayPath = { ...day, alternativeId, entries: [] };
+              const route = entriesOnRoute(days, path);
+              const first = route[0];
+              if (
+                !first ||
+                !alternativeOccupiesDay(
+                  alternative,
+                  day.date,
+                  first.timing.zone
+                )
+              )
+                return [];
+              return [
+                {
+                  path,
+                  name: first.name,
+                  previous: route.findLast(
+                    (entry) => entry.timing.start.slice(0, 10) < day.date
+                  )
+                }
+              ];
+            });
             const main = paths[0];
             const active = hovered?.date === day.date ? hovered : undefined;
             const timelineEntries =
@@ -1452,6 +1480,23 @@ export const ItineraryContent = ({
                     Drag attractions here
                   </Caption1>
                 )}
+                {continuations.map(({ path, name, previous }) => (
+                  <div
+                    key={path.alternativeId}
+                    data-itinerary-path={path.alternativeId}
+                    data-itinerary-slot={0}
+                    className={mergeClasses(
+                      classes.emptyDropSlot,
+                      active?.alternativeId === path.alternativeId &&
+                        classes.activeEmptyDropSlot
+                    )}
+                  >
+                    <Caption1>
+                      {`Alternative with ${name} ${previous ? "continues" : "starts here"}`}
+                    </Caption1>
+                    {previous && addItemMenu(path, previous)}
+                  </div>
+                ))}
                 {day.entries.length > 0 && (
                   <div className={classes.timeline} style={timelineStyle}>
                     {paths.length > 1 && (
@@ -1465,6 +1510,8 @@ export const ItineraryContent = ({
                       if (!tail) return null;
                       const tailOrder = rowOrder.get(tail) ?? 0;
                       const first = path.entries[0];
+                      const route = entriesOnRoute(days, path);
+                      const previousDateEntry = route[route.indexOf(first) - 1];
                       const alternative = alternatives.find(
                         ({ alternativeId }) =>
                           alternativeId === path.alternativeId
@@ -1475,16 +1522,18 @@ export const ItineraryContent = ({
                       const end = Date.parse(
                         alternative?.periodEnd ?? tail.timing.end
                       );
-                      const incoming = alternative && {
-                        alternative,
-                        direction: "INCOMING" as const,
-                        endpoint: first
-                      };
-                      const outgoing = alternative && {
-                        alternative,
-                        direction: "OUTGOING" as const,
-                        endpoint: tail
-                      };
+                      const incoming = alternative &&
+                        route[0] === first && {
+                          alternative,
+                          direction: "INCOMING" as const,
+                          endpoint: first
+                        };
+                      const outgoing = alternative &&
+                        route.at(-1) === tail && {
+                          alternative,
+                          direction: "OUTGOING" as const,
+                          endpoint: tail
+                        };
                       // The fork precedes all stops at its start clock. Its return
                       // follows every stop covered by the alternative, on either rail.
                       const boundaryOrders = lane > 0 && {
@@ -1531,13 +1580,15 @@ export const ItineraryContent = ({
                           style={pathStyle}
                         >
                           {path.entries.map((entry, index) => {
-                            const previous = path.entries[index - 1];
+                            const previousOnDay = path.entries[index - 1];
+                            const previous = previousOnDay ?? previousDateEntry;
                             const order = rowOrder.get(entry) ?? 0;
-                            const gap = previous
+                            const gap = previousOnDay
                               ? elapsedMinutes(
-                                  previous.timing.end,
+                                  previousOnDay.timing.end,
                                   entry.timing.start
-                                ) - (previous.outgoingTransfer?.minutes ?? 0)
+                                ) -
+                                (previousOnDay.outgoingTransfer?.minutes ?? 0)
                               : 0;
                             return (
                               <Fragment key={entry.entryId}>
@@ -1545,7 +1596,7 @@ export const ItineraryContent = ({
                                   data-itinerary-slot={index}
                                   style={{
                                     order:
-                                      boundaryOrders && index === 0
+                                      boundaryOrders && incoming && index === 0
                                         ? boundaryOrders.start
                                         : order - 1
                                   }}
@@ -1695,15 +1746,16 @@ export const ItineraryContent = ({
                           <li
                             data-itinerary-slot={path.entries.length}
                             style={{
-                              order: boundaryOrders
-                                ? boundaryOrders.end
-                                : tailOrder + 1
+                              order:
+                                boundaryOrders && outgoing
+                                  ? boundaryOrders.end
+                                  : tailOrder + 1
                             }}
                             aria-label={
                               activeSlot === path.entries.length
                                 ? path.alternativeId === undefined
                                   ? "Drop at the end of the day"
-                                  : "Drop at the end of the alternative"
+                                  : "Drop last on this alternative day"
                                 : undefined
                             }
                             className={slotClass(path.entries.length)}
@@ -1717,9 +1769,12 @@ export const ItineraryContent = ({
                                 }
                               />
                             )}
-                            <div className={classes.gapItemActions}>
-                              {addItemMenu(path, tail)}
-                            </div>
+                            {(path.alternativeId === undefined ||
+                              tail.timing.end.startsWith(`${day.date}T`)) && (
+                              <div className={classes.gapItemActions}>
+                                {addItemMenu(path, tail)}
+                              </div>
+                            )}
                           </li>
                         </ol>
                       );

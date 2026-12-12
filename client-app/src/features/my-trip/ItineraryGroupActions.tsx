@@ -26,9 +26,10 @@ import {
 import type { GroupMemberEdit } from "./infra/ItinerarySchedulingApi";
 import { isLocalClock, readPlannedMinutes } from "./itineraryClocks";
 import {
+  destinationPathsOnDay,
+  entriesOnRoute,
   isAttractionEntry,
-  isIfPassingBy,
-  pathsOnDay
+  isIfPassingBy
 } from "./itineraryEntries";
 import {
   editKind,
@@ -139,7 +140,7 @@ export function GroupMemberDialog({
   const [errorMessage, setErrorMessage] = useState<string>();
   const selectedDay = days.find((item) => item.date === date);
   const paths = selectedDay
-    ? pathsOnDay(selectedDay).filter(
+    ? destinationPathsOnDay(selectedDay, days).filter(
         (path) => path.alternativeId === undefined || isIfPassingBy(member)
       )
     : [];
@@ -148,10 +149,17 @@ export function GroupMemberDialog({
     beforeEntryId === undefined
       ? day?.entries.length
       : day?.entries.findIndex((entry) => entry.entryId === beforeEntryId);
-  const gap =
-    day && index !== undefined
-      ? transferBetweenEntries(day.entries[index - 1], day.entries[index])
-      : undefined;
+  const gap = (() => {
+    if (!day || index === undefined) return;
+    const route = entriesOnRoute(days, day);
+    const previous =
+      day.entries[index - 1] ??
+      route.findLast((entry) => entry.timing.start.slice(0, 10) < date);
+    const next =
+      day.entries[index] ??
+      route.find((entry) => entry.timing.start.slice(0, 10) > date);
+    return transferBetweenEntries(previous, next);
+  })();
   const transfers = reviewedTransfers ?? (gap ? [gap] : []);
   const destinations = moving
     ? days.flatMap((item) =>
@@ -351,9 +359,7 @@ export function GroupMemberDialog({
                             key={path.alternativeId ?? "main"}
                             value={path.alternativeId ?? ""}
                           >
-                            {path.alternativeId === undefined
-                              ? "Main path"
-                              : `Alternative with ${path.entries[0].name}`}
+                            {path.label}
                           </option>
                         ))}
                       </Select>
@@ -369,7 +375,11 @@ export function GroupMemberDialog({
                           changeProposal();
                         }}
                       >
-                        <option value="">End of day</option>
+                        <option value="">
+                          {alternativeId === undefined
+                            ? "End of day"
+                            : "Last on this day"}
+                        </option>
                         {day?.entries.map((entry) => (
                           <option key={entry.entryId} value={entry.entryId}>
                             Before {entry.name}

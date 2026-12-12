@@ -4,7 +4,8 @@ import java.time.LocalTime;
 import java.util.List;
 
 public record AttractionToSchedule(Long attractionId, LocalTime start, String timeZone, String visitDuration,
-                                   String startOffset, List<ItineraryTransferSummary> transfersToRemove) {
+                                   String startOffset, List<ItineraryTransferSummary> transfersToRemove,
+                                   Long alternativeId) {
     public enum RequiredInput {
         START, TIME_ZONE, VISIT_DURATION, CHECK_IN_START, CHECK_OUT_START
     }

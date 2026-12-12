@@ -35,13 +35,24 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
                 .orElseThrow(() -> new BaseApiException("Itinerary not found for trip", RESOURCE_NOT_FOUND, tripId));
         var tripAttraction = tripAttractions.findSchedulingSummaryByTripIdAndAttractionId(tripId, attractionId)
                 .orElseThrow(() -> new BaseApiException("Attraction not found in trip", RESOURCE_NOT_FOUND, attractionId, tripId));
+        var alternativeId = attraction.alternativeId();
         var day = itinerary.findDay(date)
                 .orElseThrow(() -> new BaseApiException("No itinerary day for the selected date",
-                        ITINERARY_DAY_NOT_IN_TRIP, date));
+                        ITINERARY_DAY_NOT_IN_TRIP, date)).onAlternative(alternativeId);
         var itineraryTimeZone = itinerary.timeZone() == null && attraction.timeZone() != null
                 ? attraction.timeZone().strip() : itinerary.timeZone();
 
         tripAttraction.requireEligible(false);
+        if (alternativeId != null) {
+            if (day.entries().isEmpty()) {
+                throw new BaseApiException("The selected alternative is not on the scheduling date",
+                        RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ALTERNATIVE_CHANGED);
+            }
+            if (!tripAttraction.ifPassingBy()) {
+                throw new BaseApiException("This attraction cannot join an alternative", RESOURCE_HAS_DEPENDENCIES,
+                        ItineraryDependency.ALTERNATIVE_MEMBER);
+            }
+        }
         if (tripAttraction.groupedUnderEntryId() != null || itinerary.isAlreadyScheduled(attractionId)) {
             throw new BaseApiException("The attraction already has an itinerary placement", ITINERARY_ATTRACTION_ALREADY_SCHEDULED);
         }
@@ -49,18 +60,33 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
         validateStartAndTimeZone(attraction.start(), itineraryTimeZone);
 
         var offset = attraction.startOffset() == null ? review.offsetFor(null) : attraction.startOffset();
+        var canOriginate = alternativeId == null && tripAttraction.ifPassingBy();
         var proposedInterval = itinerary.zoneTimeline(itineraryTimeZone)
                 .resolve(date, attraction.start(), visitDurationMinutes, offset, tripAttraction.name(),
                         timing -> timing.fitsTripDates(itinerary.tripStart(), itinerary.tripEnd())
-                                && itinerary.findOverlap(timing).isEmpty()
+                                && (canOriginate || itinerary.findOverlap(timing, alternativeId).isEmpty())
                                 && !itinerary.overlapsZoneTransferOnAnotherDay(timing));
-        validateProposedIntervalFitsItinerary(proposedInterval, itinerary);
+        if (canOriginate && itinerary.findOverlap(proposedInterval, alternativeId).isPresent()
+                && proposedInterval.fitsTripDates(itinerary.tripStart(), itinerary.tripEnd())
+                && !itinerary.overlapsZoneTransferOnAnotherDay(proposedInterval)) {
+            ItineraryAlternativePreview.requireConfirmation(review, tripAttraction.name(), proposedInterval, List.of());
+            if (attraction.visitDuration() != null) {
+                tripAttractions.correctSchedulingDuration(tripAttraction.tripAttractionId(), attraction.visitDuration());
+            }
+            var originator = new ItineraryEntry(tripId, attractionId, 1, proposedInterval);
+            originator.startAlternative(entries.nextAlternativeId());
+            entries.save(originator);
+            return;
+        }
+        ItineraryAlternativePreview.rejectUnavailableAlternative(review);
+        validateProposedIntervalFitsItinerary(proposedInterval, itinerary, alternativeId);
 
         var lastPosition = day.lastPosition();
         var position = day.firstPositionAfter(proposedInterval).orElse(lastPosition + 1);
         // The unchanged visits bound every retained transfer. Only the transfer across the insertion can be lost.
         var disconnectedTransfers = day.transfersToRemoveForInsertionAt(position);
         var scheduled = new ItineraryEntry(tripId, attractionId, position, proposedInterval);
+        scheduled.changePath(alternativeId);
         if (review.confirmsPreview() || ItineraryZonePlanner.removesZone(disconnectedTransfers)) {
             var route = ItineraryZonePlanner.routeOrder(entries.findTimingEditSummariesByTripId(tripId));
             var nextId = day.entries().stream().filter(entry -> entry.position() == position)
@@ -90,7 +116,7 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
                 throw new IllegalStateException("Could not disconnect listed transfer " + transfer.fromEntryId());
             }
         }
-        makeRoomForInsertion(tripId, day.date(), position, lastPosition);
+        makeRoomForInsertion(tripId, day.date(), alternativeId, position, lastPosition);
         entries.save(scheduled);
     }
 
@@ -107,12 +133,13 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
         }
     }
 
-    private void validateProposedIntervalFitsItinerary(ItineraryTiming proposedInterval, ItinerarySummary itinerary) {
+    private void validateProposedIntervalFitsItinerary(ItineraryTiming proposedInterval, ItinerarySummary itinerary,
+                                                        Long alternativeId) {
         if (!proposedInterval.fitsTripDates(itinerary.tripStart(), itinerary.tripEnd())) {
             throw new BaseApiException("Proposed interval would extend past the trip", ITINERARY_END_OUTSIDE_TRIP,
                     itinerary.tripEnd());
         }
-        itinerary.findOverlap(proposedInterval).ifPresent(entry -> {
+        itinerary.findOverlap(proposedInterval, alternativeId).ifPresent(entry -> {
             if (entry.fixedStart()) {
                 throw new BaseApiException("Proposed interval overlaps a fixed entry", ITINERARY_ENTRY_OVERLAP,
                         ItineraryTimingIssue.SCHEDULING_FIXED_START, entry.name());
@@ -124,12 +151,12 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
         }
     }
 
-    private void makeRoomForInsertion(Long tripId, LocalDate date, int position, int lastPosition) {
+    private void makeRoomForInsertion(Long tripId, LocalDate date, Long alternativeId, int position, int lastPosition) {
         if (position <= lastPosition) {
             // Move the suffix past the current tail before shifting it back, so unique positions never collide.
             var offset = lastPosition - position + 2;
-            entries.shiftPositionsFrom(tripId, date, position, offset);
-            entries.shiftPositionsFrom(tripId, date, position + offset, 1 - offset);
+            entries.shiftPositionsFrom(tripId, date, alternativeId, position, offset);
+            entries.shiftPositionsFrom(tripId, date, alternativeId, position + offset, 1 - offset);
         }
     }
 }

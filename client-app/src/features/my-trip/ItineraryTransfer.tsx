@@ -172,7 +172,10 @@ export function TransferEditor({
     /^\d+$/.test(minutes) && Number(minutes) <= 2_147_483_647;
   const valid = !!mode && minutesValid && note.length <= 512;
   const canChooseDestination =
-    permitsDestinationZone(mode) && minutesValid && Number(minutes) > 0;
+    from.alternativeId === undefined &&
+    permitsDestinationZone(mode) &&
+    minutesValid &&
+    Number(minutes) > 0;
   useSaveShortcut(() => form.current?.requestSubmit(), !pending);
 
   const save = (transfer?: UpdateItineraryTransferRequest): void => {

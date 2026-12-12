@@ -5,5 +5,5 @@ import java.time.LocalDate;
 public record ItineraryDateContentSummary(LocalDate tripFrom, LocalDate tripTo, String initialZone, Long dayId,
                                           LocalDate date, String dayNote,
                                           Long entryId, String entryName, Boolean fixedStart, ItineraryTiming timing,
-                                          ItineraryTransfer outgoingTransfer) {
+                                          ItineraryTransfer outgoingTransfer, Long alternativeId) {
 }

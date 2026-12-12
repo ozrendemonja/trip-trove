@@ -43,7 +43,12 @@ type Day = GetItineraryResponse["days"][number];
 type End = "checkIn" | "checkOut";
 
 export type StayChoice = { trigger: HTMLButtonElement | null } & (
-  | { action: "add-stay"; date: string; beforeEntryId?: number }
+  | {
+      action: "add-stay";
+      date: string;
+      beforeEntryId?: number;
+      alternativeId?: number;
+    }
   | {
       action: "edit-stay";
       checkIn: StayEndpoint;
@@ -113,8 +118,8 @@ export function ItineraryStayDialog({
         ? choice.date
         : choice.checkIn.stay.arrivalDate,
     nights: String(stay?.nights ?? 1),
-    hotelCheckInFrom: stay?.hotelCheckInFrom ?? "",
-    hotelCheckOutBy: stay?.hotelCheckOutBy ?? "",
+    checkInFrom: stay?.checkInFrom ?? "",
+    checkOutBy: stay?.checkOutBy ?? "",
     note: stay?.note ?? "",
     checkInNote: existing?.checkIn.note ?? "",
     checkOutNote: existing?.checkOut.note ?? "",
@@ -159,12 +164,24 @@ export function ItineraryStayDialog({
   const checkOutDay =
     arrivalIndex >= 0 && validNights ? days[arrivalIndex + nights] : undefined;
   const tooManyNights = arrivalIndex >= 0 && validNights && !checkOutDay;
-  const otherEntries = (day?: Day): ItineraryEntry[] =>
+  const checkInAlternative =
+    choice.action === "add-stay" && checkInDay?.date === choice.date
+      ? choice.alternativeId
+      : checkInDay?.date === existing?.checkIn.timing.start.slice(0, 10)
+        ? existing?.checkIn.alternativeId
+        : undefined;
+  const checkOutAlternative =
+    checkOutDay?.date === existing?.checkOut.timing.start.slice(0, 10)
+      ? existing?.checkOut.alternativeId
+      : undefined;
+  const otherEntries = (day?: Day, alternativeId?: number): ItineraryEntry[] =>
     day?.entries.filter(
-      (entry) => !isStayEndpoint(entry) || entry.stay.stayId !== stay?.stayId
+      (entry) =>
+        entry.alternativeId === alternativeId &&
+        (!isStayEndpoint(entry) || entry.stay.stayId !== stay?.stayId)
     ) ?? [];
-  const checkInEntries = otherEntries(checkInDay);
-  const checkOutEntries = otherEntries(checkOutDay);
+  const checkInEntries = otherEntries(checkInDay, checkInAlternative);
+  const checkOutEntries = otherEntries(checkOutDay, checkOutAlternative);
   const needsCheckInStart =
     !existing && !!checkInDay && checkInEntries.length === 0;
   const needsCheckOutStart =
@@ -182,8 +199,8 @@ export function ItineraryStayDialog({
     notesFit &&
     !!checkInDay &&
     !!checkOutDay &&
-    (!values.hotelCheckInFrom || isLocalClock(values.hotelCheckInFrom)) &&
-    (!values.hotelCheckOutBy || isLocalClock(values.hotelCheckOutBy)) &&
+    (!values.checkInFrom || isLocalClock(values.checkInFrom)) &&
+    (!values.checkOutBy || isLocalClock(values.checkOutBy)) &&
     (!needsCheckInStart || isLocalClock(values.checkInStart)) &&
     (!needsCheckOutStart || isLocalClock(values.checkOutStart)) &&
     (!needsZone || !!zone);
@@ -216,8 +233,8 @@ export function ItineraryStayDialog({
       name,
       arrivalDate: checkInDay.date,
       nights,
-      hotelCheckInFrom: values.hotelCheckInFrom || undefined,
-      hotelCheckOutBy: values.hotelCheckOutBy || undefined,
+      checkInFrom: values.checkInFrom || undefined,
+      checkOutBy: values.checkOutBy || undefined,
       note: values.note || undefined
     };
     const edit: StayEdit = existing
@@ -252,6 +269,7 @@ export function ItineraryStayDialog({
           ),
           request: {
             stay: fields,
+            alternativeId: checkInAlternative,
             beforeEntryId: before("checkIn", checkInDay, checkInEntries),
             checkInStart: needsCheckInStart ? values.checkInStart : undefined,
             checkOutStart: needsCheckOutStart
@@ -319,8 +337,7 @@ export function ItineraryStayDialog({
   };
   const clockField = (
     label: string,
-    field:
-      "checkInStart" | "checkOutStart" | "hotelCheckInFrom" | "hotelCheckOutBy",
+    field: "checkInStart" | "checkOutStart" | "checkInFrom" | "checkOutBy",
     required = false
   ): ReactElement => (
     <Field label={label} required={required}>
@@ -436,11 +453,11 @@ export function ItineraryStayDialog({
                 />
               )}
               <div className={classes.pair}>
-                {clockField("Hotel check-in from", "hotelCheckInFrom")}
-                {clockField("Hotel check-out by", "hotelCheckOutBy")}
+                {clockField("Check-in from", "checkInFrom")}
+                {clockField("Check-out by", "checkOutBy")}
               </div>
               <Caption1>
-                Hotel hours are information only, not entry starts.
+                These times do not set your planned arrival or departure.
               </Caption1>
               {noteField("Stay note", "note")}
               {existing && (

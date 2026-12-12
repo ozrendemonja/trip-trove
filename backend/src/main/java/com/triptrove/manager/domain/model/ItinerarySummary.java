@@ -23,10 +23,11 @@ public record ItinerarySummary(LocalDate tripStart, LocalDate tripEnd, String ti
         return entries().anyMatch(entry -> Objects.equals(entry.attractionId(), attractionId));
     }
 
-    public Optional<ItinerarySchedulingEntrySummary> findOverlap(ItineraryTiming proposedInterval) {
+    public Optional<ItinerarySchedulingEntrySummary> findOverlap(ItineraryTiming proposedInterval, Long alternativeId) {
         // A conflict with a fixed start must name that entry, so fixed starts come first.
         return entries()
-                .filter(entry -> proposedInterval.overlaps(entry.timing()))
+                .filter(entry -> Objects.equals(alternativeId, entry.alternativeId())
+                        && proposedInterval.overlaps(entry.timing()))
                 .min(FIXED_START_FIRST
                         .thenComparing(EARLIEST_START_FIRST)
                         .thenComparing(LOWEST_POSITION_FIRST));

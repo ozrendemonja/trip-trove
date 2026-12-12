@@ -38,8 +38,11 @@ preserve that order even when two entries start at the same instant.
 
 Scheduling one attraction on a day (ticket 07) is one write request after the
 start is chosen. A free earlier proposed interval is inserted chronologically
-without changing saved clocks. An overlap is rejected, not moved. The server
-either saves the result in one transaction and returns `204 No Content`, or
+without changing saved clocks. An ordinary overlap is rejected, not moved.
+An overlapping main-path start for an If passing by attraction proposes a
+new alternative at that clock; it only applies after approval of the path
+and any transfer removals. The server either saves the result in one
+transaction and returns `204 No Content`, or
 returns an error without saving. A successful response includes a `Location`
 header pointing to `/trips/{id}/itinerary`. The client reads the updated itinerary
 with GET.
@@ -82,7 +85,8 @@ transfer's elapsed minutes to the preceding end before checking the next
 start. Only push unlocked starts as needed. If a retained transfer cannot
 fit around fixed starts or bounds, reject the action.
 
-Transfers belong to ordered pairs of neighbouring entries on the same day.
+Transfers belong to ordered pairs of neighbouring entries on the same path
+and day.
 Losing that relationship requires confirming those specific removals within
 the composition change. A pool addition that disconnects a transfer without
 a zone choice keeps the submitted clock and the saved clocks of existing entries.

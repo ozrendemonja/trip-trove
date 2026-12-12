@@ -172,12 +172,14 @@ departure does not lock it.
 ### Stays
 
 `POST /trips/{id}/itinerary/stays` adds a stay and both linked entries.
-The `stay` fields are its name, arrival date, positive whole nights and optional
-hotel check-in-from, check-out-by and shared note. Insert check-in before
+The `stay` fields are its name, arrival date, a positive JSON integer `nights`
+and optional `checkInFrom`, `checkOutBy` and shared note. Decimal notation
+such as `1.0` or `1.5` is rejected. Insert check-in before
 `beforeEntryId` or at the end of the arrival day. Check-out starts at the
 beginning of its day. The server requests both actual clocks together if
-neither position supplies one. Hotel clocks never supply an entry start
-or lock. The initial length of each entry is 15 minutes.
+neither position supplies one. The accommodation's earliest check-in and
+latest check-out times never set or lock an entry's start. The initial
+length of each entry is 15 minutes.
 
 Both `CHECK_IN` and `CHECK_OUT` expose the same `stay` details, identified by
 `stayId`, in `GET /trips/{id}/itinerary`. An entry's own note, interval and
@@ -205,6 +207,29 @@ itinerary before retrying instead of sending a second creation automatically.
 Trip date shortening cannot drop either endpoint, so it cannot cut the
 nights between them. The whole-trip shift maps both endpoints by the same
 calendar offset, keeping the nights intact.
+
+### Alternative paths
+
+Submitting an overlapping main-path start for an **If passing by** attraction
+proposes a new alternative, both when adding the attraction and when editing
+its saved start. The `409` response contains `alternativePreview` with the
+requested interval and any transfers to remove. To confirm, resubmit the same
+request with `x-itinerary-zone-review: create-alternative`. The alternative
+and its transfer removals are saved atomically. Other overlaps use the
+ordinary timing rules.
+
+`GET /trips/{id}/itinerary` returns main-path entries first, then entries in
+visit order within each alternative. An entry on an alternative has its
+`alternativeId`; the attraction that created that path also has
+`alternativeOriginator: true` while it remains there. Individual moves can
+target an existing `alternativeId` on the selected day. Omit it for the main
+path. A nonempty alternative stays independent after its originator leaves.
+
+Only If passing by attractions (including grouped members) and typed items
+can join an alternative. Changing an alternative member's importance is
+blocked until it returns to the main path. Internal transfers are owned by
+consecutive entries on the same path. Boundary transfers and multi-date
+alternatives are not part of this workflow.
 
 ### Journey time zones
 

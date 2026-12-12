@@ -14,6 +14,9 @@ import java.util.Optional;
 public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> {
     Optional<ItineraryEntry> findByIdAndTripId(Long id, Long tripId);
 
+    @Query(value = "SELECT nextval('itinerary_alternative_id_seq')", nativeQuery = true)
+    long nextAlternativeId();
+
     @Modifying
     @Query(value = """
             UPDATE itinerary_entry entry SET included_in_last_check = true,
@@ -67,7 +70,15 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
             SELECT new com.triptrove.manager.domain.model.ItineraryTimingEditSummary(
                 entry, COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
                 item.visitTime, trip.from, trip.to, itinerary.timeZone,
-                COALESCE(members.lastPosition, 0), COALESCE(members.totalContribution, 0L))
+                COALESCE(members.lastPosition, 0), COALESCE(members.totalContribution, 0L),
+                CASE WHEN entry.attractionId IS NULL THEN true
+                    WHEN item.attractionGroup = SECONDARY AND NOT item.mustVisit AND NOT EXISTS (
+                        SELECT 1 FROM ItineraryGroupedAttraction grouped
+                        JOIN TripAttraction groupedItem ON groupedItem.trip.id = grouped.tripId
+                            AND groupedItem.attraction.id = grouped.attractionId
+                        WHERE grouped.hostEntryId = entry.id
+                            AND (groupedItem.attractionGroup <> SECONDARY OR groupedItem.mustVisit)
+                    ) THEN true ELSE false END)
             FROM ItineraryEntry entry
             JOIN Itinerary itinerary ON itinerary.tripId = entry.tripId
             JOIN Trip trip ON trip.id = entry.tripId
@@ -81,7 +92,7 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
                 GROUP BY member.hostEntryId
             ) members ON members.hostId = entry.id
             WHERE entry.tripId = :tripId
-            ORDER BY entry.timing.date, entry.position
+            ORDER BY entry.timing.date, entry.alternativeId NULLS FIRST, entry.position
             """)
     List<ItineraryTimingEditSummary> findTimingEditSummariesByTripId(Long tripId);
 
@@ -109,8 +120,9 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
     @Query("""
             UPDATE ItineraryEntry entry SET entry.position = entry.position + :offset
             WHERE entry.tripId = :tripId AND entry.timing.date = :date AND entry.position >= :fromPosition
+                AND entry.alternativeId IS NOT DISTINCT FROM :alternativeId
             """)
-    void shiftPositionsFrom(Long tripId, LocalDate date, int fromPosition, int offset);
+    void shiftPositionsFrom(Long tripId, LocalDate date, Long alternativeId, int fromPosition, int offset);
 
     @Modifying
     @Query(value = """

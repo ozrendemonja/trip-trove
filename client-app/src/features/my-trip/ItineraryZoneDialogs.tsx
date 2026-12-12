@@ -107,7 +107,7 @@ function StayReviewDialog({
               {removing
                 ? "Both check-in and check-out will be removed."
                 : `${preview.name}: ${preview.nights} ${preview.nights === 1 ? "night" : "nights"} from ${formatItineraryDate(preview.arrivalDate)}.`}{" "}
-              This does not change your hotel booking.
+              This does not change your booking.
             </Text>
             {notes.length > 0 && (
               <>
@@ -153,6 +153,40 @@ export function ItineraryZoneReviewDialog({
 }): ReactElement {
   if (action.kind === "stay")
     return <StayReviewDialog preview={action.preview} decide={decide} />;
+  if (action.kind === "alternative") {
+    const { name, timing, transfersToRemove } = action.preview;
+    return (
+      <Dialog open onOpenChange={(_event, { open }) => !open && decide()}>
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Add alternative path?</DialogTitle>
+            <DialogContent>
+              <Text block>
+                {name}: {localClock(timing.start)} to {localClock(timing.end)}.
+                Take this alternative instead of the overlapping main-path
+                activities.
+              </Text>
+              {transfersToRemove.length > 0 && (
+                <>
+                  <p>These transfers will be removed:</p>
+                  <TransfersToRemoveList transfers={transfersToRemove} />
+                </>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => decide()}>Cancel</Button>
+              <Button
+                appearance="primary"
+                onClick={() => decide("create-alternative")}
+              >
+                Add alternative
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+    );
+  }
   const preview = action.kind !== "choice" ? action.preview : undefined;
   const choices = action.kind === "choice" ? action.choices : undefined;
   const differentPositions =

@@ -52,7 +52,8 @@ public record ItineraryDetails(Long tripId, String timeZone, Instant lastChecked
                                          String workingHours, String visitDuration, String tripNote,
                                          ItineraryTransferSummary outgoingTransfer,
                                          List<EntryWarning> warnings, List<ItineraryGroupedAttractionSummary> groupedAttractions,
-                                         Integer cityId, Long mainAttractionId) implements EntrySummary {
+                                         Integer cityId, Long mainAttractionId, Long alternativeId,
+                                         boolean alternativeOriginator) implements EntrySummary {
     }
 
     public record UnscheduledAttractionSummary(Long attractionId, String name, String place,

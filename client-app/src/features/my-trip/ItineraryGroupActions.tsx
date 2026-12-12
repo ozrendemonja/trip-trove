@@ -25,7 +25,11 @@ import {
 } from "./ItineraryTransfer";
 import type { GroupMemberEdit } from "./infra/ItinerarySchedulingApi";
 import { isLocalClock, readPlannedMinutes } from "./itineraryClocks";
-import { isAttractionEntry } from "./itineraryEntries";
+import {
+  isAttractionEntry,
+  isIfPassingBy,
+  pathsOnDay
+} from "./itineraryEntries";
 import {
   editKind,
   type ItineraryTimingEditing
@@ -38,7 +42,12 @@ export type GroupMemberChoice = {
   item: GroupMemberItem;
   trigger?: HTMLButtonElement;
 } & (
-  | { action: "extract-group-member"; date?: string; beforeEntryId?: number }
+  | {
+      action: "extract-group-member";
+      date?: string;
+      beforeEntryId?: number;
+      alternativeId?: number;
+    }
   | { action: "move-group-member"; destinationEntryId?: number }
   | { action: "edit-group-member-contribution" }
   | { action: "remove-group-member" }
@@ -118,6 +127,9 @@ export function GroupMemberDialog({
   const [beforeEntryId, setBeforeEntryId] = useState(
     extracting ? choice.beforeEntryId : undefined
   );
+  const [alternativeId, setAlternativeId] = useState(
+    extracting ? choice.alternativeId : undefined
+  );
   const [startTime, setStartTime] = useState("");
   const [destinationEntryId, setDestinationEntryId] = useState(
     moving ? choice.destinationEntryId : undefined
@@ -125,7 +137,13 @@ export function GroupMemberDialog({
   const [reviewedTransfers, setReviewedTransfers] =
     useState<ItineraryTransferRemovalResponse[]>();
   const [errorMessage, setErrorMessage] = useState<string>();
-  const day = days.find((item) => item.date === date);
+  const selectedDay = days.find((item) => item.date === date);
+  const paths = selectedDay
+    ? pathsOnDay(selectedDay).filter(
+        (path) => path.alternativeId === undefined || isIfPassingBy(member)
+      )
+    : [];
+  const day = paths.find((path) => path.alternativeId === alternativeId);
   const index =
     beforeEntryId === undefined
       ? day?.entries.length
@@ -139,7 +157,11 @@ export function GroupMemberDialog({
     ? days.flatMap((item) =>
         item.entries
           .filter(isAttractionEntry)
-          .filter((entry) => entry.entryId !== entryId)
+          .filter(
+            (entry) =>
+              entry.entryId !== entryId &&
+              (entry.alternativeId === undefined || isIfPassingBy(member))
+          )
           .map((entry) => ({ entry, date: item.date }))
       )
     : [];
@@ -190,6 +212,7 @@ export function GroupMemberDialog({
         request: {
           date,
           beforeEntryId,
+          alternativeId,
           startTime: needsStart ? clock : undefined,
           transfersToRemoveAtInsertionPoint: transfers.length
             ? transfers.map(({ transfer }) => transfer)
@@ -298,6 +321,7 @@ export function GroupMemberDialog({
                       disabled={!!pending}
                       onChange={(_event, { value }) => {
                         setDate(value);
+                        setAlternativeId(undefined);
                         setBeforeEntryId(undefined);
                         setStartTime("");
                         changeProposal();
@@ -310,6 +334,31 @@ export function GroupMemberDialog({
                       ))}
                     </Select>
                   </Field>
+                  {paths.length > 1 && (
+                    <Field label="Path">
+                      <Select
+                        value={alternativeId ?? ""}
+                        disabled={!!pending}
+                        onChange={(_event, { value }) => {
+                          setAlternativeId(value ? Number(value) : undefined);
+                          setBeforeEntryId(undefined);
+                          setStartTime("");
+                          changeProposal();
+                        }}
+                      >
+                        {paths.map((path) => (
+                          <option
+                            key={path.alternativeId ?? "main"}
+                            value={path.alternativeId ?? ""}
+                          >
+                            {path.alternativeId === undefined
+                              ? "Main path"
+                              : `Alternative with ${path.entries[0].name}`}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  )}
                   {!needsStart && (
                     <Field label="Position">
                       <Select

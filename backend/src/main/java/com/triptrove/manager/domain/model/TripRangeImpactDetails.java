@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -111,7 +112,7 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
             throw reviewChanged();
         }
         if (blockers.isEmpty() && !hasUnresolvedStarts(movedDays)) {
-            findOverlapsBetweenMappedDays(movedDays, blockers);
+            findOverlapsBetweenMappedDays(rows, movedDays, blockers);
             findInheritedZoneBlockers(rows, movedDays, blockers);
         }
         return movedDays;
@@ -177,6 +178,10 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
         for (int i = 0; i < mapped.size(); i++) {
             var entry = mapped.get(i);
             var timing = entry.after();
+            if (i > 0 && !Objects.equals(entries.get(i - 1).alternativeId(), entries.get(i).alternativeId())) {
+                previousEnd = null;
+                outgoing = null;
+            }
             if (previousEnd != null) {
                 var requiredStart = ItineraryTransfer.arrivalAfter(previousEnd,
                         ItineraryTransfer.between(outgoing, entry.entryId()));
@@ -207,16 +212,22 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
         }
     }
 
-    private static void findOverlapsBetweenMappedDays(List<DayMapping> movedDays, Set<Blocker> blockers) {
+    private static void findOverlapsBetweenMappedDays(List<ItineraryDateContentSummary> rows, List<DayMapping> movedDays,
+                                                     Set<Blocker> blockers) {
         var entries = movedDays.stream().flatMap(day -> day.entries().stream())
                 .sorted(Comparator.comparing(entry -> entry.after().start().toInstant())).toList();
-        DayMapping.EntryMapping latestEnd = null;
+        var alternatives = new HashMap<Long, Long>();
+        rows.stream().filter(row -> row.entryId() != null)
+                .forEach(row -> alternatives.put(row.entryId(), row.alternativeId()));
+        var latestEndByPath = new HashMap<Long, DayMapping.EntryMapping>();
         for (var entry : entries) {
+            var alternativeId = alternatives.get(entry.entryId());
+            var latestEnd = latestEndByPath.get(alternativeId);
             if (latestEnd != null && entry.after().overlaps(latestEnd.after())) {
                 blockers.add(new Blocker(entry.after().date(), Blocker.Kind.OVERLAP, entry.name()));
             }
             if (latestEnd == null || entry.after().end().isAfter(latestEnd.after().end())) {
-                latestEnd = entry;
+                latestEndByPath.put(alternativeId, entry);
             }
         }
     }
@@ -320,6 +331,9 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
         for (var row : rows) {
             appendTo(digest, row.dayId(), row.date(), row.dayNote(), row.entryId(), row.entryName(), row.fixedStart(),
                     row.timing(), row.outgoingTransfer());
+            if (row.alternativeId() != null) {
+                appendTo(digest, row.alternativeId());
+            }
         }
         movedDays.forEach(day -> day.entries().forEach(entry -> appendTo(digest, entry.entryId(),
                 change.occurrences().get(entry.entryId()), entry.after().start(), entry.after().end())));

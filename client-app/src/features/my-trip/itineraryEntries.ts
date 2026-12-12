@@ -12,6 +12,40 @@ export type ItineraryEntry =
 export type ItineraryAttraction =
   UnscheduledAttraction | AttractionEntry | GroupedAttraction;
 
+type Day = GetItineraryResponse["days"][number];
+export type DayPath = Day & { alternativeId?: number };
+
+export function entriesOnPath(
+  entries: readonly ItineraryEntry[],
+  alternativeId?: number
+): ItineraryEntry[] {
+  return entries.filter((entry) => entry.alternativeId === alternativeId);
+}
+
+export function pathsOnDay(day: Day): DayPath[] {
+  const paths = new Map<number | undefined, DayPath>([
+    [undefined, { ...day, entries: [] }]
+  ]);
+  for (const entry of day.entries) {
+    const id = entry.alternativeId;
+    const path = paths.get(id);
+    if (path) path.entries.push(entry);
+    else paths.set(id, { ...day, alternativeId: id, entries: [entry] });
+  }
+  return [...paths.values()];
+}
+
+export function isIfPassingBy(attraction: ItineraryAttraction): boolean {
+  return attraction.attractionGroup === "SECONDARY" && !attraction.mustVisit;
+}
+
+export function canJoinAlternative(entry: ItineraryEntry): boolean {
+  return isAttractionEntry(entry)
+    ? isIfPassingBy(entry) &&
+        (entry.groupedAttractions?.every(isIfPassingBy) ?? true)
+    : !entry.transport?.destinationZone;
+}
+
 export const isAttractionEntry = (
   entry: ItineraryEntry
 ): entry is AttractionEntry => "attractionId" in entry;

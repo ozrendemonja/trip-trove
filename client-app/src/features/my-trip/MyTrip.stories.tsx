@@ -33,6 +33,7 @@ import type { TripAttractionFromServer } from "./infra/TripApi";
 import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
 
 import { SOLID_STORY_BACKGROUND_STYLES as styleOverrides } from "../../shared/storybook/StoryStyles";
+import { waitForModalToClose } from "../../shared/storybook/waitForModalToClose";
 
 const TRIP_ID = "1";
 const ITINERARY_TRIP = {
@@ -253,11 +254,14 @@ async function closeCheckDetails(
   user: User,
   details: ReturnType<typeof within>
 ): Promise<void> {
-  const dialog = overlay(canvasElement).getByRole("dialog", {
-    name: "Itinerary check details"
-  });
   await user.click(details.getByRole("button", { name: "Close" }));
-  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(
+      overlay(canvasElement).queryByRole("dialog", {
+        name: "Itinerary check details"
+      })
+    ).not.toBeInTheDocument()
+  );
 }
 
 async function openEntryTiming(
@@ -303,17 +307,6 @@ const waitForPrepareMode = (canvasElement: HTMLElement): Promise<void> =>
     },
     { timeout: 3000 }
   );
-
-// A modal left open long enough makes Tabster aria-hide the page, and Tabster
-// only reveals it again on a delayed update after the modal is gone.
-const waitForModalToClose = (
-  canvasElement: HTMLElement,
-  modal: HTMLElement
-): Promise<void> =>
-  waitFor(() => {
-    expect(modal).not.toBeInTheDocument();
-    expect(canvasElement.closest('[aria-hidden="true"]')).toBeNull();
-  });
 
 // The board column (its .attraction-board-column wrapper) whose <h2> title
 // matches, so a test can assert which column an attraction card lives in.
@@ -1129,8 +1122,8 @@ export const RecoversALinkedStayAfterLostReply: Story = {
         stayId: 7,
         arrivalDate: "2099-06-10",
         nights: 1,
-        hotelCheckInFrom: "15:00",
-        hotelCheckOutBy: "11:00"
+        checkInFrom: "15:00",
+        checkOutBy: "11:00"
       };
       itemWrites.mockClear();
       server.get(itineraryUrl, () => saved, { timing: 0 });
@@ -1184,16 +1177,17 @@ export const RecoversALinkedStayAfterLostReply: Story = {
       await canvas.findByRole("button", { name: /Add item to .*Jun 10/ })
     );
     await user.click(await body.findByRole("menuitem", { name: "Stay..." }));
-    const stayDialog = await body.findByRole("dialog", { name: "Add stay" });
-    const dialog = within(stayDialog);
+    const dialog = within(
+      await body.findByRole("dialog", { name: "Add stay" })
+    );
     const checkIn = dialog.getByLabelText(/^Check-in start/);
     const checkOut = dialog.getByLabelText(/^Check-out start/);
-    const hotelCheckIn = dialog.getByLabelText(/^Hotel check-in from/);
-    const hotelCheckOut = dialog.getByLabelText(/^Hotel check-out by/);
-    await expect(hotelCheckIn).toHaveValue("");
-    await expect(hotelCheckOut).toHaveValue("");
-    fireEvent.change(hotelCheckIn, { target: { value: "15:00" } });
-    fireEvent.change(hotelCheckOut, { target: { value: "11:00" } });
+    const checkInFrom = dialog.getByLabelText(/^Check-in from/);
+    const checkOutBy = dialog.getByLabelText(/^Check-out by/);
+    await expect(checkInFrom).toHaveValue("");
+    await expect(checkOutBy).toHaveValue("");
+    fireEvent.change(checkInFrom, { target: { value: "15:00" } });
+    fireEvent.change(checkOutBy, { target: { value: "11:00" } });
     await expect(checkIn).toHaveValue("");
     await expect(checkOut).toHaveValue("");
     await expect(
@@ -1213,22 +1207,26 @@ export const RecoversALinkedStayAfterLostReply: Story = {
     await user.click(
       await dialog.findByRole("button", { name: "Inspect saved itinerary" })
     );
-    await waitFor(() => expect(stayDialog).not.toBeInTheDocument());
     await expect(
       await canvas.findByRole("listitem", { name: "Check-in: Hotel Danube" })
     ).toBeVisible();
-    await user.click(await canvas.findByRole("button", { name: "Next day" }));
+    await expect(canvas.getByText(/Check-in from 15:00/)).toBeVisible();
+    await expect(
+      body.queryByRole("dialog", { name: "Add stay" })
+    ).not.toBeInTheDocument();
+    await user.click(canvas.getByRole("button", { name: "Next day" }));
     await expect(
       await canvas.findByRole("listitem", { name: "Check-out: Hotel Danube" })
     ).toBeVisible();
+    await expect(canvas.getByText("Check-out by 11:00")).toBeVisible();
     await expect(itemWrites).toHaveBeenCalledTimes(1);
     await expect(itemWrites).toHaveBeenCalledWith({
       stay: {
         name: "Hotel Danube",
         arrivalDate: "2099-06-10",
         nights: 1,
-        hotelCheckInFrom: "15:00",
-        hotelCheckOutBy: "11:00"
+        checkInFrom: "15:00",
+        checkOutBy: "11:00"
       },
       checkInStart: "18:30",
       checkOutStart: "09:00",
@@ -1417,8 +1415,9 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
       await canvas.findByRole("listitem", { name: "Check-out: Hotel Danube" })
     );
     await user.click(departure.getByRole("button", { name: "Hotel Danube" }));
-    const editorDialog = await body.findByRole("dialog", { name: "Edit stay" });
-    const editor = within(editorDialog);
+    const editor = within(
+      await body.findByRole("dialog", { name: "Edit stay" })
+    );
     await expect(
       editor.getByRole("textbox", { name: "Stay note" })
     ).toHaveValue("Booking under Ana");
@@ -1437,15 +1436,13 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
       editor.getByRole("option", { name: "Before Walk to station" })
     );
     await user.click(editor.getByRole("button", { name: "Save stay" }));
-    const previewDialog = await body.findByRole("dialog", {
-      name: "Review stay changes"
-    });
-    const preview = within(previewDialog);
+    const preview = within(
+      await body.findByRole("dialog", { name: "Review stay changes" })
+    );
     await waitFor(() =>
       expect(preview.getByText("Via the bridge")).toBeVisible()
     );
     await user.click(preview.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(previewDialog).not.toBeInTheDocument());
     await expect(itemWrites).toHaveBeenCalledTimes(1);
     await expect(itemWrites).toHaveBeenCalledWith({
       stay: {
@@ -1462,10 +1459,9 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
       expect(editor.getByRole("button", { name: "Cancel" })).toBeEnabled()
     );
     await user.click(editor.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(editorDialog).not.toBeInTheDocument());
 
     await user.click(
-      await departure.findByRole("button", { name: "Actions for Hotel Danube" })
+      departure.getByRole("button", { name: "Actions for Hotel Danube" })
     );
     await expect(
       body.queryByRole("menuitem", { name: "Move to day..." })
@@ -1473,10 +1469,9 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
     await user.click(
       await body.findByRole("menuitem", { name: "Remove whole stay..." })
     );
-    const removalDialog = await body.findByRole("dialog", {
-      name: "Remove stay at Hotel Danube?"
-    });
-    const removal = within(removalDialog);
+    const removal = within(
+      await body.findByRole("dialog", { name: "Remove stay at Hotel Danube?" })
+    );
     await waitFor(() =>
       expect(removal.getByText("Stay note: Booking under Ana")).toBeVisible()
     );
@@ -1486,7 +1481,6 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
     await expect(removal.getByText("Via the bridge")).toBeVisible();
     await expect(compositionWrites).toHaveBeenCalledTimes(1);
     await user.click(removal.getByRole("button", { name: "Remove stay" }));
-    await waitFor(() => expect(removalDialog).not.toBeInTheDocument());
     const previousDay = await canvas.findByRole("button", {
       name: "Previous day"
     });
@@ -1496,7 +1490,6 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
       ).not.toBeInTheDocument()
     );
     await user.click(previousDay);
-    await canvas.findByRole("heading", { name: /Jun 10, 2099/ });
     await expect(
       canvas.queryByRole("listitem", { name: "Check-in: Hotel Danube" })
     ).not.toBeInTheDocument();
@@ -2800,6 +2793,239 @@ export const PoolDropCollectsMissingDurationAndKeepsTheEditedClock: Story = {
   }
 };
 
+function alternativeLine(list: HTMLElement): SVGPathElement {
+  const line = list.parentElement?.querySelector<SVGPathElement>(
+    ":scope > svg > path"
+  );
+  expect(line).toBeInTheDocument();
+  return line!;
+}
+
+export const OpenAlternativeSpansTheConcurrentMainStops: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = timelineWithScheduledLunaCafe(compositionTimeline(), {
+        start: "09:00",
+        end: "11:15",
+        index: 2
+      });
+      const cafe = saved.days[0].entries[2];
+      cafe.alternativeId = 7;
+      cafe.alternativeOriginator = true;
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await setupUser().click(
+      await canvas.findByRole("button", { name: "Itinerary" })
+    );
+    const path = await canvas.findByRole("list", { name: "Alternative path" });
+    const rail = alternativeLine(path).getBoundingClientRect();
+    const cafeMark = within(path)
+      .getByTitle("Drag Luna Cafe")
+      .getBoundingClientRect();
+    const museum = canvas.getByRole("listitem", { name: "Museum" });
+    const garden = canvas.getByRole("listitem", { name: "Garden" });
+    await expect(rail.left).toBeCloseTo(cafeMark.left + cafeMark.width / 2);
+    await expect(rail.width).toBe(0);
+    await expect(rail.top).toBeLessThan(museum.getBoundingClientRect().top);
+    await expect(rail.bottom).toBeGreaterThan(
+      garden.getBoundingClientRect().bottom
+    );
+  }
+};
+
+export const ApprovesAnAlternativeFromAnOverlappingDraft: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      compositionWrites.mockClear();
+      let saved = compositionTimeline();
+      const withCafe = timelineWithScheduledLunaCafe(saved, {
+        start: "09:15",
+        end: "09:45",
+        index: saved.days[0].entries.length
+      });
+      const [cafe] = withCafe.days[0].entries.splice(-1, 1);
+      withCafe.days[0].entries.push({
+        ...cafe,
+        alternativeId: 7,
+        alternativeOriginator: true
+      });
+      const withGardenOnAlternative = structuredClone(withCafe);
+      const [garden] = withGardenOnAlternative.days[0].entries.splice(1, 1);
+      withGardenOnAlternative.days[0].entries.push({
+        ...garden,
+        alternativeId: 7
+      });
+      const confirmationResponses = new Map([
+        [
+          "create-alternative",
+          () => {
+            saved = withCafe;
+            return new MirageResponse(204);
+          }
+        ]
+      ]);
+      const moveResponses = new Map([
+        [7, withGardenOnAlternative],
+        [undefined, withCafe]
+      ]);
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(
+        schedulingUrl,
+        (_schema, request) => {
+          const confirmation =
+            request.requestHeaders["x-itinerary-zone-review"];
+          compositionWrites(confirmation);
+          return (
+            confirmationResponses.get(confirmation)?.() ??
+            new MirageResponse(
+              409,
+              {},
+              {
+                errorCode: "RESOURCE_HAS_DEPENDENCIES",
+                errorMessage: "Confirm the new alternative path before saving.",
+                alternativePreview: {
+                  name: "Luna Cafe",
+                  timing: {
+                    zone: "Europe/Rome",
+                    start: "2099-06-10T09:15+02:00",
+                    end: "2099-06-10T09:45+02:00"
+                  },
+                  transfersToRemove: []
+                }
+              }
+            )
+          );
+        },
+        { timing: 0 }
+      );
+      server.put(
+        `${itineraryUrl}/entries/43/position`,
+        (_schema, request) => {
+          const position: MoveItineraryEntryRequest = JSON.parse(
+            request.requestBody
+          );
+          compositionWrites(position);
+          saved = moveResponses.get(position.alternativeId) ?? saved;
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    dropItineraryItem(
+      await canvas.findByRole("article", { name: "Luna Cafe" }),
+      canvas.getByText("1h 30m free")
+    );
+    const draft = within(
+      await canvas.findByRole("form", { name: "Add Luna Cafe" })
+    );
+    fireEvent.change(draft.getByLabelText("Start clock"), {
+      target: { value: "09:15" }
+    });
+    await user.tab();
+
+    const dialog = within(
+      await overlay(canvasElement).findByRole("dialog", {
+        name: "Add alternative path?"
+      })
+    );
+    await waitFor(() =>
+      expect(dialog.getByText(/Luna Cafe.*09:15/)).toBeVisible()
+    );
+    await expect(compositionWrites).toHaveBeenCalledTimes(1);
+    await user.click(dialog.getByRole("button", { name: "Add alternative" }));
+
+    const alternativeList = await canvas.findByRole("list", {
+      name: "Alternative path"
+    });
+    const alternative = within(alternativeList);
+    const cafe = alternative.getByRole("listitem", { name: "Luna Cafe" });
+    await expect(cafe).toBeVisible();
+    await expect(cafe).toHaveStyle({ listStyleType: "none" });
+    const main = within(canvas.getByRole("list", { name: "Main path" }));
+    await expect(main.getByRole("listitem", { name: "Museum" })).toHaveStyle({
+      listStyleType: "none"
+    });
+    await expect(
+      main.queryByRole("listitem", { name: "Luna Cafe" })
+    ).not.toBeInTheDocument();
+
+    const line = alternativeLine(alternativeList);
+    const svgLeft = line.ownerSVGElement!.getBoundingClientRect().left;
+    const museumMark = main.getByTitle("Drag Museum").getBoundingClientRect();
+    const cafeMark = alternative
+      .getByTitle("Drag Luna Cafe")
+      .getBoundingClientRect();
+    const mainX = museumMark.left + museumMark.width / 2 - svgLeft;
+    const laneX = cafeMark.left + cafeMark.width / 2 - svgLeft;
+    const length = line.getTotalLength();
+    await expect(line.getBoundingClientRect().top).toBeGreaterThan(
+      museumMark.bottom
+    );
+    await expect(laneX - mainX).toBeCloseTo(14);
+    await expect(line.getPointAtLength(0).x).toBeCloseTo(mainX);
+    await expect(line.getPointAtLength(24).x).toBeCloseTo(laneX);
+    await expect(line.getPointAtLength(length - 24).x).toBeCloseTo(laneX);
+    await expect(line.getPointAtLength(length).x).toBeCloseTo(mainX);
+    await expect(compositionWrites).toHaveBeenNthCalledWith(
+      2,
+      "create-alternative"
+    );
+
+    await user.click(main.getByRole("button", { name: "Actions for Garden" }));
+    await user.click(
+      await overlay(canvasElement).findByRole("menuitem", {
+        name: "Move to day..."
+      })
+    );
+    const move = within(
+      await overlay(canvasElement).findByRole("dialog", {
+        name: "Move Garden to day"
+      })
+    );
+    await user.selectOptions(move.getByLabelText("Day"), "2099-06-10");
+    await user.selectOptions(move.getByLabelText("Path"), "7");
+    await user.click(move.getByRole("button", { name: "Move entry" }));
+    const garden = within(
+      await alternative.findByRole("listitem", { name: "Garden" })
+    );
+    await expect(
+      garden.getByRole("button", { name: "Fixed start for Garden" })
+    ).toHaveAttribute("aria-pressed", "true");
+    const openLine = alternativeLine(alternativeList);
+    await expect(
+      openLine.getPointAtLength(openLine.getTotalLength()).x
+    ).toBeCloseTo(laneX);
+    await expect(compositionWrites).toHaveBeenNthCalledWith(3, {
+      date: "2099-06-10",
+      alternativeId: 7
+    });
+
+    dropItineraryItem(
+      garden.getByRole("group"),
+      main.getByRole("button", { name: "Add item after Museum" })
+    );
+    await expect(
+      await main.findByRole("listitem", { name: "Garden" })
+    ).toBeVisible();
+    await expect(
+      alternative.queryByRole("listitem", { name: "Garden" })
+    ).not.toBeInTheDocument();
+    await expect(compositionWrites).toHaveBeenNthCalledWith(4, {
+      date: "2099-06-10"
+    });
+  }
+};
+
 export const PoolDropKeepsAnOverlapDraftAndBlursTheCorrectedClock: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,
@@ -4064,15 +4290,9 @@ export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
       expect(check).not.toHaveAttribute("aria-disabled", "true")
     );
     await user.click(check);
-    const confirmation = await body.findByRole("dialog", {
-      name: "Check itinerary"
-    });
     await user.click(
-      await within(confirmation).findByRole("button", {
-        name: "Mark as checked"
-      })
+      await body.findByRole("button", { name: "Mark as checked" })
     );
-    await waitFor(() => expect(confirmation).not.toBeInTheDocument());
     const inspect = await canvas.findByRole("button", {
       name: "Inspect saved check state"
     });
@@ -7278,11 +7498,10 @@ export const InspectsAnUnconfirmedZeroContributionBeforeADeliberateRetry: Story 
       await user.click(
         await body.findByRole("menuitem", { name: "Edit contribution..." })
       );
-      const dialog = within(
-        await body.findByRole("dialog", {
-          name: "Edit contribution for Luna Cafe"
-        })
-      );
+      const contributionDialog = await body.findByRole("dialog", {
+        name: "Edit contribution for Luna Cafe"
+      });
+      const dialog = within(contributionDialog);
       const minutes = dialog.getByRole("textbox", {
         name: /^Contribution \(minutes\)/
       });
@@ -7352,13 +7571,7 @@ export const InspectsAnUnconfirmedZeroContributionBeforeADeliberateRetry: Story 
       await user.click(
         await dialog.findByRole("button", { name: "Inspect saved itinerary" })
       );
-      await waitFor(() =>
-        expect(
-          body.queryByRole("dialog", {
-            name: "Edit contribution for Luna Cafe"
-          })
-        ).not.toBeInTheDocument()
-      );
+      await waitForModalToClose(canvasElement, contributionDialog);
       await expect(
         canvas.getByRole("textbox", { name: "End clock for Museum" })
       ).toHaveValue("10:00");

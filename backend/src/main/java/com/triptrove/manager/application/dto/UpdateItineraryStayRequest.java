@@ -18,7 +18,7 @@ public record UpdateItineraryStayRequest(
     }
 
     public ItineraryStayToEdit toStayToEdit() {
-        return new ItineraryStayToEdit(stay.toBooking(), stay.arrivalDate(), stay.nights().intValueExact(),
+        return new ItineraryStayToEdit(stay.toBooking(), stay.arrivalDate(), stay.nights(),
                 toPosition(checkInPosition), toPosition(checkOutPosition), checkInNote, checkOutNote);
     }
 

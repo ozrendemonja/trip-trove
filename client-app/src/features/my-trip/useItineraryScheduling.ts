@@ -8,11 +8,14 @@ import type {
 import { EntrySaveError, saveEntry } from "./infra/ItinerarySchedulingApi";
 import { PlanningSaveError, saveWithZoneReview } from "./infra/PlanningApi";
 import { clockOffset, localClock } from "./itineraryClocks";
-import { isAttractionEntry } from "./itineraryEntries";
+import {
+  entriesOnPath,
+  isAttractionEntry,
+  type DayPath
+} from "./itineraryEntries";
 import type { PlanningWorkspace } from "./useTripPlanningWorkspace";
 
 type Attraction = GetItineraryResponse["unscheduledAttractions"][number];
-type Day = GetItineraryResponse["days"][number];
 type Input = NonNullable<MissingInputs["requiredInputs"]>[number];
 type Field = "startTime" | "visitDuration" | "timeZone";
 type Suggestion = Pick<ScheduleAttractionRequest, "startTime" | "startOffset">;
@@ -25,9 +28,10 @@ export const hasVisitDurationFormat = (value?: string): boolean =>
 
 const suggestedStart = ({
   date,
-  entries
-}: Day): Pick<ScheduleAttractionRequest, "startTime"> => {
-  const end = entries.at(-1)?.timing.end;
+  entries,
+  alternativeId
+}: DayPath): Pick<ScheduleAttractionRequest, "startTime"> => {
+  const end = entriesOnPath(entries, alternativeId).at(-1)?.timing.end;
   if (!end?.startsWith(`${date}T`) || !clockOffset(end)) return {};
   return { startTime: localClock(end) };
 };
@@ -57,7 +61,7 @@ export interface ItineraryScheduling {
   feedback?: string;
   choose: (
     attraction: Attraction,
-    day: Day,
+    day: DayPath,
     button: HTMLButtonElement | null,
     suggestion?: Suggestion
   ) => void;
@@ -152,7 +156,7 @@ export function useItineraryScheduling({
 
   const choose = (
     attraction: Attraction,
-    day: Day,
+    day: DayPath,
     button: HTMLButtonElement | null,
     suggestion?: Suggestion
   ): void => {
@@ -171,6 +175,7 @@ export function useItineraryScheduling({
       intent: {
         attractionId: attraction.attractionId,
         date: day.date,
+        alternativeId: day.alternativeId,
         ...(suggestion ?? suggestedStart(day))
       },
       inputs
@@ -221,7 +226,9 @@ export function useItineraryScheduling({
         day.entries.some(
           (entry) =>
             isAttractionEntry(entry) &&
-            entry.attractionId === draft.intent.attractionId
+            entry.attractionId === draft.intent.attractionId &&
+            (draft.intent.alternativeId === undefined ||
+              draft.intent.alternativeId === entry.alternativeId)
         )
       );
       if (!saved) {

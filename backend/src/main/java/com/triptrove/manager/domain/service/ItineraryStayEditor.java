@@ -78,8 +78,13 @@ public class ItineraryStayEditor {
         var checkOutDate = checkOutDate(arrival, request.nights(), tripStart, tripEnd, name);
         requireAvailableNights(itinerary, arrival, checkOutDate, null);
 
-        var checkIns = new ArrayList<>(entriesOn(itinerary, arrival));
-        var checkOuts = new ArrayList<>(entriesOn(itinerary, checkOutDate));
+        var checkInPath = new ItineraryPath(arrival, request.alternativeId());
+        var checkOutPath = ItineraryPath.main(checkOutDate);
+        var checkIns = new ArrayList<>(entriesOn(itinerary, checkInPath));
+        if (checkInPath.alternativeId() != null) {
+            ItineraryEntryEditor.requireExistingAlternative(checkIns);
+        }
+        var checkOuts = new ArrayList<>(entriesOn(itinerary, checkOutPath));
         int checkInPosition = positionBefore(checkIns, tripId, request.beforeEntryId());
         var zone = savedZone == null && request.timeZone() != null ? request.timeZone().strip() : savedZone;
         requireActualStarts(request, checkIns.isEmpty(), checkOuts.isEmpty(), zone);
@@ -89,12 +94,14 @@ public class ItineraryStayEditor {
                 "Check-in: " + name, review, DRAFT_CHECK_IN);
         var checkOutTiming = newTiming(checkOuts, 0, checkOutDate, request.checkOutStart(), timeline, itinerary,
                 "Check-out: " + name, review, DRAFT_CHECK_OUT);
-        var checkIn = newEndpoint(tripId, name, CHECK_IN, checkInTiming, tripStart, tripEnd, zone);
+        var checkIn = newEndpoint(tripId, name, CHECK_IN, checkInTiming, tripStart, tripEnd, zone)
+                .onAlternative(checkInPath.alternativeId());
         var checkOut = newEndpoint(tripId, name, CHECK_OUT, checkOutTiming, tripStart, tripEnd, zone);
         checkIns.add(checkInPosition, checkIn);
         checkOuts.addFirst(checkOut);
 
-        Map<LocalDate, List<ItineraryTimingEditSummary>> changedDays = Map.of(arrival, checkIns, checkOutDate, checkOuts);
+        var changedDays = Map.<ItineraryPath, List<ItineraryTimingEditSummary>>of(
+                checkInPath, checkIns, checkOutPath, checkOuts);
         var disconnected = disconnectedTransfers(itinerary, changedDays);
         var transfers = ItineraryZonePlanner.withoutTransfers(itinerary, disconnected);
         var route = ItineraryZonePlanner.routeOrder(itinerary);
@@ -117,6 +124,7 @@ public class ItineraryStayEditor {
         var stay = stays.save(new ItineraryStay(tripId, request.booking()));
         for (var endpoint : List.of(checkIn, checkOut)) {
             endpoint.entry().linkToNewStay(stay.getId());
+            endpoint.entry().changePath(endpoint.alternativeId());
             entries.save(endpoint.entry());
         }
     }
@@ -156,7 +164,7 @@ public class ItineraryStayEditor {
         if (position == null) {
             return false;
         }
-        var day = entriesOn(itinerary, date);
+        var day = entriesOn(itinerary, ItineraryPath.of(endpoint));
         var next = day.indexOf(endpoint) + 1;
         return !Objects.equals(position.beforeEntryId(), next < day.size() ? day.get(next).entry().getId() : null);
     }
@@ -164,10 +172,14 @@ public class ItineraryStayEditor {
     private static void moveEndpoints(long tripId, List<ItineraryTimingEditSummary> itinerary, ItineraryStay stay,
             Map<ItineraryTimingEditSummary, LocalDate> moving, ItineraryStayToEdit request, ItineraryZoneReview review) {
         var remaining = itinerary.stream().filter(row -> !moving.containsKey(row)).toList();
-        var changedDays = new LinkedHashMap<LocalDate, List<ItineraryTimingEditSummary>>();
+        var changedDays = new LinkedHashMap<ItineraryPath, List<ItineraryTimingEditSummary>>();
+        var destinationPaths = new LinkedHashMap<ItineraryEntry, ItineraryPath>();
         moving.forEach((row, date) -> {
-            changedDays.put(row.timing().date(), new ArrayList<>(entriesOn(remaining, row.timing().date())));
-            changedDays.put(date, new ArrayList<>(entriesOn(remaining, date)));
+            var source = ItineraryPath.of(row);
+            var destination = source.date().equals(date) ? source : ItineraryPath.main(date);
+            destinationPaths.put(row.entry(), destination);
+            changedDays.put(source, new ArrayList<>(entriesOn(remaining, source)));
+            changedDays.put(destination, new ArrayList<>(entriesOn(remaining, destination)));
         });
         var zone = itinerary.getFirst().itineraryZone();
         var sourceTransfers = disconnectedTransfers(itinerary, changedDays);
@@ -179,20 +191,22 @@ public class ItineraryStayEditor {
         for (var entry : moving.entrySet()) {
             var endpoint = entry.getKey();
             var date = entry.getValue();
-            var day = changedDays.get(date);
+            var destination = destinationPaths.get(endpoint.entry());
+            var day = changedDays.get(destination);
             var in = endpoint.entry().getTypedItem().kind() == CHECK_IN;
             var position = in ? request.checkInPosition() : request.checkOutPosition();
             var name = (in ? "Check-in: " : "Check-out: ") + endpoint.name();
             int index;
             ItineraryTiming timing;
             if (day.isEmpty() || endpoint.entry().isFixedStart()) {
-                timing = moveKeepingClock(endpoint, date, timeline, remaining, review, name);
+                timing = moveKeepingClock(endpoint, date, timeline, remaining.stream().filter(destination::sameRoute).toList(),
+                        review, name);
                 index = chronologicalPosition(day, timing);
             } else {
                 index = position == null ? (in ? day.size() : 0) : positionBefore(day, tripId, position.beforeEntryId());
                 timing = positionTiming(day, index, date, endpoint.timing().plannedMinutes(), timeline, name);
             }
-            var projected = endpoint.withTiming(timing);
+            var projected = endpoint.withTiming(timing).onAlternative(destination.alternativeId());
             day.add(index, projected);
             proposed = insert(proposed, day, projected, timing);
             overrides.put(endpoint.entry(), timing);
@@ -210,6 +224,7 @@ public class ItineraryStayEditor {
         clearTransfers(itinerary, disconnected);
         timings.forEach((entry, timing) -> {
             if (overrides.containsKey(entry)) {
+                entry.changePath(destinationPaths.get(entry).alternativeId());
                 entry.moveTo(timing, false);
             } else {
                 entry.changeInheritedTiming(timing);
@@ -227,8 +242,10 @@ public class ItineraryStayEditor {
         var departure = checkOut.timing().date();
         var name = stay.getBooking().name();
         var remaining = itinerary.stream().filter(row -> row != checkIn && row != checkOut).toList();
-        var disconnected = disconnectedTransfers(itinerary, Map.of(arrival, entriesOn(remaining, arrival),
-                departure, entriesOn(remaining, departure)));
+        var checkInPath = ItineraryPath.of(checkIn);
+        var checkOutPath = ItineraryPath.of(checkOut);
+        var disconnected = disconnectedTransfers(itinerary, Map.of(checkInPath, entriesOn(remaining, checkInPath),
+                checkOutPath, entriesOn(remaining, checkOutPath)));
         var transfers = ItineraryZonePlanner.withoutTransfers(itinerary, disconnected);
         var route = ItineraryZonePlanner.routeOrder(itinerary);
         var proposed = ItineraryZonePlanner.routeOrder(remaining);
@@ -355,7 +372,8 @@ public class ItineraryStayEditor {
             ItineraryZoneReview review, long choiceKey) {
         if (day.isEmpty()) {
             return timeline.resolve(date, start, INITIAL_ENDPOINT_MINUTES, review.offsetFor(choiceKey), name,
-                    candidate -> itinerary.stream().noneMatch(entry -> candidate.overlaps(entry.timing())), choiceKey);
+                    candidate -> itinerary.stream().filter(entry -> entry.alternativeId() == null)
+                            .noneMatch(entry -> candidate.overlaps(entry.timing())), choiceKey);
         }
         return positionTiming(day, position, date, INITIAL_ENDPOINT_MINUTES, timeline, name);
     }

@@ -244,7 +244,8 @@ class ItineraryMigrationTest {
                         'transfer_note', 'transfer_changed_since_check', 'group_changed_since_check',
                         'item_kind', 'item_name', 'item_note', 'item_changed_since_check',
                         'transport_mode', 'transport_origin', 'transport_destination',
-                        'transport_destination_zone', 'transfer_destination_zone', 'stay_id'])::text
+                        'transport_destination_zone', 'transfer_destination_zone', 'stay_id',
+                        'alternative_id', 'alternative_originator'])::text
                     FROM itinerary_entry entry ORDER BY path_position
                     """, String.class)).containsExactlyElementsOf(entriesBeforeMigration);
             assertThat(jdbc.queryForList("SELECT group_changed_since_check FROM itinerary_entry", Boolean.class))
@@ -254,10 +255,14 @@ class ItineraryMigrationTest {
                     WHERE item_kind IS NOT NULL OR item_name IS NOT NULL OR item_note IS NOT NULL OR item_changed_since_check
                         OR transport_mode IS NOT NULL OR transport_origin IS NOT NULL OR transport_destination IS NOT NULL
                         OR transport_destination_zone IS NOT NULL OR transfer_destination_zone IS NOT NULL
-                        OR stay_id IS NOT NULL
+                        OR stay_id IS NOT NULL OR alternative_id IS NOT NULL OR alternative_originator
                     """, Integer.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM itinerary_stay", Integer.class)).isZero();
             assertThat(jdbc.queryForObject(checkContextQuery, String.class)).isEqualTo(initialCheckContext);
+            assertThat(jdbc.queryForObject("""
+                    SELECT itinerary_alternative_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check)
+                    FROM itinerary WHERE trip_id = 1
+                    """, String.class)).isEqualTo(initialCheckContext);
 
             jdbc.update("""
                     UPDATE itinerary_entry departure SET transfer_to_entry_id = arrival.id,

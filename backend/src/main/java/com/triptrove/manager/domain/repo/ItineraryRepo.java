@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.stream.Collectors;
@@ -44,7 +45,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     @Query(value = """
             UPDATE itinerary SET last_checked_at = :checkedAt, dates_changed_since_check = FALSE
             WHERE trip_id = :tripId
-              AND itinerary_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check) = :checkContext
+              AND itinerary_alternative_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check) = :checkContext
             """, nativeQuery = true)
     int recordCheck(Long tripId, Instant checkedAt, String checkContext);
 
@@ -62,7 +63,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
             SELECT new com.triptrove.manager.domain.repo.ItinerarySummaryRow(
                 trip.from, trip.to, itinerary.timeZone, day.date, entry.id, entry.attractionId,
                 COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
-                entry.position, entry.fixedStart, entry.timing, entry.outgoingTransfer)
+                entry.position, entry.fixedStart, entry.timing, entry.outgoingTransfer, entry.alternativeId)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             LEFT JOIN itinerary.days day
@@ -85,7 +86,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 var entries = entriesByDate.computeIfAbsent(row.itineraryDate(), ignored -> new ArrayList<>());
                 if (row.entryId() != null) {
                     entries.add(new ItinerarySchedulingEntrySummary(row.entryId(), row.attractionId(), row.attractionName(),
-                            row.position(), row.fixedStart(), row.timing(), row.outgoingTransfer()));
+                            row.position(), row.fixedStart(), row.timing(), row.outgoingTransfer(), row.alternativeId()));
                 }
             }
         }
@@ -112,7 +113,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                     WHEN entry.typedItem.kind = CHECK_OUT THEN CONCAT('Check-out: ', stay.booking.name)
                     ELSE COALESCE(attraction.name, entry.itemDisplayName)
                 END,
-                entry.fixedStart, entry.timing, entry.outgoingTransfer)
+                entry.fixedStart, entry.timing, entry.outgoingTransfer, entry.alternativeId)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             JOIN itinerary.days day
@@ -120,7 +121,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
             LEFT JOIN Attraction attraction ON attraction.id = entry.attractionId
             LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             WHERE itinerary.tripId = :tripId
-            ORDER BY day.date, entry.position
+            ORDER BY day.date, entry.alternativeId NULLS FIRST, entry.position
             """)
     List<ItineraryDateContentSummary> findDateContentSummariesByTripId(Long tripId);
 
@@ -131,6 +132,15 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                     WHERE member.tripId = :tripId AND member.attractionId IN :attractionIds)
             """)
     boolean hasScheduledAttractions(Long tripId, List<Long> attractionIds);
+
+    @Query("""
+            SELECT EXISTS (SELECT 1 FROM ItineraryEntry entry
+                WHERE entry.tripId = :tripId AND entry.alternativeId IS NOT NULL AND entry.attractionId IN :attractionIds)
+                OR EXISTS (SELECT 1 FROM ItineraryGroupedAttraction member
+                    JOIN ItineraryEntry host ON host.id = member.hostEntryId
+                    WHERE member.tripId = :tripId AND host.alternativeId IS NOT NULL AND member.attractionId IN :attractionIds)
+            """)
+    boolean hasAlternativeAttractions(Long tripId, List<Long> attractionIds);
 
     // Attach board cards, typed items and removals to the first day only; entries are regrouped by their own dates.
     @Query("""
@@ -149,10 +159,11 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 entry.watchedSourceBaseline, source.snapshot, member.hostEntryId, member.position,
                 member.contributionMinutes, member.includedInLastCheck, member.joinedSinceLastCheck, member.watchedSourceBaseline,
                 entry.typedItem, entry.itemChangedSinceCheck, itinerary.datesChangedSinceCheck,
-                (SELECT cast(function('itinerary_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
+                (SELECT cast(function('itinerary_alternative_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
                     saved.datesChangedSinceCheck) AS String)
                  FROM Itinerary saved WHERE saved.tripId = :tripId),
-                entry.stayId, stay.booking, checkIn.timing.date, checkOut.timing.date)
+                entry.stayId, stay.booking, checkIn.timing.date, checkOut.timing.date,
+                entry.alternativeId, entry.alternativeOriginator)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             LEFT JOIN ItineraryDay day ON day.itinerary = itinerary
@@ -244,9 +255,15 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
 
     private static List<EntrySummary> entriesInPathOrder(List<ItineraryAndBoardRow> rows,
             Map<Long, List<ItineraryAndBoardRow>> membersByHost) {
-        var ordered = rows.stream().sorted(Comparator.comparingInt(ItineraryAndBoardRow::entryPosition)).toList();
+        var ordered = rows.stream()
+                .sorted(Comparator.comparing(ItineraryAndBoardRow::alternativeId,
+                                Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparingInt(ItineraryAndBoardRow::entryPosition))
+                .toList();
         return IntStream.range(0, ordered.size())
-                .mapToObj(i -> ordered.get(i).toEntrySummary(i + 1 < ordered.size() ? ordered.get(i + 1).entryId() : null,
+                .mapToObj(i -> ordered.get(i).toEntrySummary(
+                        i + 1 < ordered.size() && Objects.equals(ordered.get(i).alternativeId(), ordered.get(i + 1).alternativeId())
+                                ? ordered.get(i + 1).entryId() : null,
                         membersByHost.getOrDefault(ordered.get(i).entryId(), List.of())))
                 .toList();
     }

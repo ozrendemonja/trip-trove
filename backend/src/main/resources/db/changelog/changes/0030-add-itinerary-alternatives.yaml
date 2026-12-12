@@ -1,0 +1,35 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0030-add-itinerary-alternatives
+      author: trip-trove
+      changes:
+        - sql:
+            sql: |
+              CREATE SEQUENCE itinerary_alternative_id_seq;
+              ALTER TABLE itinerary_entry
+                ADD COLUMN alternative_id BIGINT,
+                ADD COLUMN alternative_originator BOOLEAN NOT NULL DEFAULT FALSE,
+                ADD CONSTRAINT itinerary_entry_alternative_originator CHECK (
+                  NOT alternative_originator OR (alternative_id IS NOT NULL AND attraction_id IS NOT NULL)),
+                DROP CONSTRAINT itinerary_entry_path_position_key,
+                ADD CONSTRAINT itinerary_entry_path_position_key
+                  UNIQUE NULLS NOT DISTINCT (trip_id, date, alternative_id, path_position) DEFERRABLE INITIALLY DEFERRED;
+              CREATE UNIQUE INDEX itinerary_alternative_originator_unique
+                ON itinerary_entry (alternative_id) WHERE alternative_originator;
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE FUNCTION itinerary_alternative_check_context(trip_id BIGINT, itinerary_zone TEXT, checked_at TIMESTAMPTZ,
+                                                                  dates_changed BOOLEAN)
+              RETURNS TEXT LANGUAGE sql STABLE AS $$
+                SELECT CASE
+                    WHEN alternatives IS NULL THEN context
+                    ELSE encode(sha256(convert_to(context || ':alternatives:' || alternatives::text, 'UTF8')), 'hex')
+                  END
+                FROM itinerary_check_context(trip_id, itinerary_zone, checked_at, dates_changed) AS context
+                CROSS JOIN LATERAL (
+                    SELECT jsonb_agg(jsonb_build_array(entry.id, entry.alternative_id, entry.alternative_originator)
+                        ORDER BY entry.id) AS alternatives
+                    FROM itinerary_entry entry WHERE entry.trip_id = $1 AND entry.alternative_id IS NOT NULL
+                ) path_memberships
+              $$;

@@ -15,10 +15,17 @@ public record CreateItineraryStayRequest(
         @Positive @Schema(description = "Insert check-in before this entry, or omit to insert at the end.") Long beforeEntryId,
         @Pattern(regexp = ScheduleAttractionRequest.LOCAL_CLOCK_PATTERN) String checkInStart,
         @Pattern(regexp = ScheduleAttractionRequest.LOCAL_CLOCK_PATTERN) String checkOutStart,
-        @Size(max = 255) String timeZone) {
+        @Size(max = 255) String timeZone,
+        @Positive @Schema(description = "Existing alternative for check-in; omit for the main path.")
+        Long alternativeId) {
+    public CreateItineraryStayRequest(ItineraryStayFields stay, Long beforeEntryId, String checkInStart,
+                                       String checkOutStart, String timeZone) {
+        this(stay, beforeEntryId, checkInStart, checkOutStart, timeZone, null);
+    }
+
     public ItineraryStayToAdd toStayToAdd() {
-        return new ItineraryStayToAdd(stay.toBooking(), stay.arrivalDate(), stay.nights().intValueExact(), beforeEntryId,
+        return new ItineraryStayToAdd(stay.toBooking(), stay.arrivalDate(), stay.nights(), beforeEntryId,
                 checkInStart == null ? null : LocalTime.parse(checkInStart),
-                checkOutStart == null ? null : LocalTime.parse(checkOutStart), timeZone);
+                checkOutStart == null ? null : LocalTime.parse(checkOutStart), timeZone, alternativeId);
     }
 }

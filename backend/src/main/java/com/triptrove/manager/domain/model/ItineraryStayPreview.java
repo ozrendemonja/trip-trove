@@ -8,7 +8,8 @@ import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.RESO
 
 public record ItineraryStayPreview(String approval, Action action, String name, LocalDate arrivalDate, int nights,
                                   RemovedNotes removedNotes, List<ItineraryZonePreview.EntryChange> entries,
-                                  List<ItineraryTransferRemovalSummary> transfersToRemove) {
+                                  List<ItineraryTransferRemovalSummary> transfersToRemove,
+                                  List<ItineraryBoundaryRemovalPreview.Transfer> boundaryTransfersToRemove) {
     public enum Action { ADD, EDIT, REMOVE }
 
     public record RemovedNotes(String stay, String checkIn, String checkOut) {
@@ -16,13 +17,14 @@ public record ItineraryStayPreview(String approval, Action action, String name, 
 
     public static void requireApproval(ItineraryZoneReview review, Action action, String name, LocalDate arrivalDate, int nights,
             RemovedNotes removedNotes, List<ItineraryZonePreview.EntryChange> entries,
-            List<ItineraryTransferRemovalSummary> transfers, Object operation) {
+            List<ItineraryTransferRemovalSummary> transfers, List<ItineraryBoundaryRemovalPreview.Transfer> boundaryTransfers,
+            Object operation) {
         var approval = ItineraryZonePreview.fingerprint(action, name, arrivalDate, nights, removedNotes, entries, transfers,
-                operation);
+                boundaryTransfers, operation);
         if (!Objects.equals(approval, review.approval())) {
             throw new BaseApiException("The linked stay change needs review", RESOURCE_HAS_DEPENDENCIES,
                     ItineraryDependency.STAY_REVIEW_REQUIRED,
-                    new ItineraryStayPreview(approval, action, name, arrivalDate, nights, removedNotes, entries, transfers));
+                    new ItineraryStayPreview(approval, action, name, arrivalDate, nights, removedNotes, entries, transfers, boundaryTransfers));
         }
     }
 }

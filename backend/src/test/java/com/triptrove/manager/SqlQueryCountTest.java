@@ -1579,18 +1579,48 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         entityManager.createNativeQuery("""
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id > 1;
-                UPDATE itinerary_entry SET alternative_id = nextval('itinerary_alternative_id_seq'),
-                    alternative_originator = true, path_position = 1
-                WHERE attraction_id > 2;
+                UPDATE trip_attraction SET visit_time = '15m' WHERE attraction_id = :draftAttraction;
+                UPDATE itinerary_entry SET planned_minutes = 120 WHERE trip_id = 1 AND attraction_id = 1;
+                UPDATE itinerary_entry SET start_time = TIME '07:30' WHERE trip_id = 1 AND attraction_id = 2;
+                CREATE TEMP TABLE seeded_alternative ON COMMIT DROP AS
+                    SELECT id AS entry_id, nextval('itinerary_alternative_id_seq') AS alternative_id
+                    FROM itinerary_entry WHERE trip_id = 1 AND attraction_id > 2;
+                INSERT INTO itinerary_alternative (id, trip_id, incoming_mode, incoming_minutes, incoming_distance_km,
+                    incoming_note, outgoing_mode, outgoing_minutes, outgoing_distance_km, outgoing_note)
+                SELECT alternative_id, 1, 'WALKING', 1, 0.15, 'Incoming ' || entry_id, 'BUS', 2, 2.5, 'Outgoing ' || entry_id
+                FROM seeded_alternative;
+                UPDATE itinerary_entry entry SET alternative_id = seed.alternative_id,
+                    alternative_originator = true, path_position = 1,
+                    start_time = TIME '09:00' + (entry.attraction_id - 3) * INTERVAL '45 minutes'
+                FROM seeded_alternative seed WHERE entry.id = seed.entry_id;
                 UPDATE itinerary_entry SET transfer_to_entry_id = :savedOriginator, transfer_mode = 'WALKING',
                     transfer_minutes = 0, transfer_note = 'Across the square'
                 WHERE trip_id = 1 AND attraction_id = 1;
-                """).setParameter("savedOriginator", savedOriginator).executeUpdate();
+                """).setParameter("savedOriginator", savedOriginator)
+                .setParameter("draftAttraction", 2L * hosts + 1).executeUpdate();
+        var finalMember = entityManager.createNativeQuery("SELECT min(entry_id) FROM seeded_alternative").getSingleResult();
         resetSqlStatementCounts();
 
         mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.days[*].entries[*].alternativeId", hasSize(alternativeCount)));
+                .andExpect(jsonPath("$.alternatives[*].incomingTransfer", hasSize(alternativeCount)))
+                .andExpect(jsonPath("$.alternatives[*].outgoingTransfer", hasSize(alternativeCount)));
+        assertReadOnlySelectCount(1);
+        resetSqlStatementCounts();
+
+        var removal = new RemoveItineraryEntryRequest(List.of(), List.of(3L + hosts));
+        mockMvc.perform(delete("/trips/1/itinerary/entries/{id}", finalMember).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(removal)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.boundaryRemoval.transfers.length()").value(2));
+        assertReadOnlySelectCount(2);
+        resetSqlStatementCounts();
+
+        var move = new MoveItineraryEntryRequest(LocalDate.of(2026, 9, 2), null, null);
+        mockMvc.perform(put("/trips/1/itinerary/entries/{id}/position", finalMember).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(move)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.boundaryRemoval.transfers.length()").value(2));
         assertReadOnlySelectCount(1);
         resetSqlStatementCounts();
 
@@ -1610,7 +1640,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         assertReadOnlySelectCount(2);
         resetSqlStatementCounts();
 
-        var start = mapper.writeValueAsString(new UpdateItineraryEntryStartRequest("05:10"));
+        var start = mapper.writeValueAsString(new UpdateItineraryEntryStartRequest("06:30"));
         mockMvc.perform(put("/trips/1/itinerary/entries/{id}/start", savedOriginator).header("x-api-version", "1")
                         .contentType(MediaType.APPLICATION_JSON).content(start))
                 .andExpect(status().isConflict())
@@ -1624,7 +1654,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(status().isNoContent());
         entityManager.flush();
         assertSelectCount(3);
-        assertInsertCount(1);
+        assertInsertCount(2);
         assertUpdateCount(0);
         assertDeleteCount(0);
         resetSqlStatementCounts();
@@ -1635,7 +1665,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(status().isNoContent());
         entityManager.flush();
         assertSelectCount(2);
-        assertInsertCount(0);
+        assertInsertCount(1);
         assertUpdateCount(2);
         assertDeleteCount(0);
     }

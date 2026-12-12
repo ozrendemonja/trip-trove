@@ -36,6 +36,7 @@ import {
 import type {
   AttractionEntry,
   GetItineraryResponse,
+  ItineraryBoundaryRemovalResponse,
   ItineraryTransferRemovalResponse,
   MoveItineraryEntryRequest,
   RemoveItineraryEntryRequest
@@ -68,9 +69,13 @@ import {
   type GroupMemberChoice
 } from "./ItineraryGroupActions";
 import {
+  BoundaryTransferLine,
   TransferEditor,
   TransferLine,
-  TransfersToRemoveDialog
+  TransfersToRemoveDialog,
+  transferEditKind,
+  transferEndpoint,
+  type TransferTarget
 } from "./ItineraryTransfer";
 import {
   ItineraryEntryActions,
@@ -146,6 +151,7 @@ type TransferRemovalChoice = {
   entry: Entry;
   day: Day;
   transfers: ItineraryTransferRemovalResponse[];
+  boundaryRemoval?: ItineraryBoundaryRemovalResponse;
 } & (
   | { action: "move"; position: MoveItineraryEntryRequest }
   | { action: "remove"; removal?: RemoveItineraryEntryRequest }
@@ -653,8 +659,7 @@ export const ItineraryContent = ({
   const [transferRemoval, setTransferRemoval] =
     useState<TransferRemovalChoice>();
   const [transferEdit, setTransferEdit] = useState<{
-    from: Entry;
-    to: Entry;
+    target: TransferTarget;
     trigger: HTMLButtonElement;
   }>();
   const cancelMoveChoice = (): void => {
@@ -682,8 +687,11 @@ export const ItineraryContent = ({
       pending?.recovery === "unconfirmed"
     )
       return;
-    const { from, trigger } = transferEdit;
-    timingEditing.discardRejection(from.entryId, "transfer");
+    const { target, trigger } = transferEdit;
+    timingEditing.discardRejection(
+      transferEndpoint(target).entryId,
+      transferEditKind(target)
+    );
     setTransferEdit(undefined);
     requestAnimationFrame(() => {
       if (trigger.isConnected) trigger.focus();
@@ -817,13 +825,14 @@ export const ItineraryContent = ({
           });
           return;
         }
-        if (error.transfersToRemove) {
+        if (error.transfersToRemove || error.boundaryRemoval) {
           setTransferRemoval({
             action: "move",
             entry,
             day: source,
             position,
-            transfers: error.transfersToRemove
+            transfers: error.transfersToRemove ?? [],
+            boundaryRemoval: error.boundaryRemoval
           });
           return;
         }
@@ -861,13 +870,14 @@ export const ItineraryContent = ({
       })
       .then((error) => {
         if (!error) return;
-        if (error.transfersToRemove) {
+        if (error.transfersToRemove || error.boundaryRemoval) {
           setTransferRemoval({
             action: "remove",
             entry,
             day,
             removal,
-            transfers: error.transfersToRemove
+            transfers: error.transfersToRemove ?? [],
+            boundaryRemoval: error.boundaryRemoval
           });
           return;
         }
@@ -1126,8 +1136,7 @@ export const ItineraryContent = ({
       )}
       {transferEdit && (
         <TransferEditor
-          from={transferEdit.from}
-          to={transferEdit.to}
+          target={transferEdit.target}
           editing={timingEditing}
           onClose={closeTransferEdit}
           onSaved={setActionStatus}
@@ -1145,21 +1154,27 @@ export const ItineraryContent = ({
       {transferRemoval && (
         <TransfersToRemoveDialog
           transfers={transferRemoval.transfers}
+          boundaryTransfers={transferRemoval.boundaryRemoval?.transfers}
           blocked={writeBlocked}
           onCancel={cancelTransferRemoval}
           onConfirm={() => {
-            const { entry, day, transfers } = transferRemoval;
-            const transfersToRemove = transfers.map(({ transfer }) => transfer);
+            const { entry, day, transfers, boundaryRemoval } = transferRemoval;
+            const approvals = {
+              transfersToRemove: transfers.map(({ transfer }) => transfer),
+              ...(boundaryRemoval && {
+                boundaryApproval: boundaryRemoval.approval
+              })
+            };
             setTransferRemoval(undefined);
             if (transferRemoval.action === "move") {
               move(entry, {
                 ...transferRemoval.position,
-                transfersToRemove
+                ...approvals
               });
             } else {
               remove(entry, day, {
                 ...transferRemoval.removal,
-                transfersToRemove
+                ...approvals
               });
             }
           }}
@@ -1182,13 +1197,18 @@ export const ItineraryContent = ({
           (kind === "move" && moveChoice?.entry.entryId === entryId) ||
           (kind === transferRemoval?.action &&
             transferRemoval.entry.entryId === entryId) ||
-          (kind === "transfer" && transferEdit?.from.entryId === entryId) ||
+          (transferEdit &&
+            kind === transferEditKind(transferEdit.target) &&
+            transferEndpoint(transferEdit.target).entryId === entryId) ||
           (kind === "join" && grouping.choice?.host.entryId === entryId) ||
           (kind === memberChoice?.action &&
             memberChoice.item.host.entryId === entryId)
         )
           return null;
-        const composition = "action" in edit && edit.action !== "transfer";
+        const composition =
+          "action" in edit &&
+          edit.action !== "transfer" &&
+          edit.action !== "alternative-transfer";
         const visible = visibleDays.some((day) =>
           day.entries.some((entry) => entry.entryId === entryId)
         );
@@ -1300,6 +1320,7 @@ export const ItineraryContent = ({
             const label = formatItineraryDate(day.date);
             const hidden = !visibleDays.includes(day);
             const paths = pathsOnDay(day);
+            const alternatives = itinerary.saved?.alternatives ?? [];
             const main = paths[0];
             const active = hovered?.date === day.date ? hovered : undefined;
             const timelineEntries =
@@ -1321,13 +1342,18 @@ export const ItineraryContent = ({
             } = {
               "--alternative-lanes": `${(paths.length - 1) * 14}px`
             };
-            const addItemAfter =
-              (path: DayPath, after?: Entry): ItineraryItemMenuChoice =>
+            const addItemAt =
+              (
+                path: DayPath,
+                { after, before }: { after?: Entry; before?: Entry }
+              ): ItineraryItemMenuChoice =>
               (kind, trigger) => {
                 if (kind === "STAY") {
-                  const index = after
-                    ? path.entries.indexOf(after) + 1
-                    : path.entries.length;
+                  const index = before
+                    ? path.entries.indexOf(before)
+                    : after
+                      ? path.entries.indexOf(after) + 1
+                      : path.entries.length;
                   setStayChoice({
                     action: "add-stay",
                     date: day.date,
@@ -1343,14 +1369,15 @@ export const ItineraryContent = ({
                   trigger,
                   date: day.date,
                   dayLabel: label,
-                  afterEntryId: after?.entryId
+                  afterEntryId: after?.entryId,
+                  beforeEntryId: before?.entryId
                 });
               };
             const addItemMenu = (path: DayPath, after: Entry): ReactElement => (
               <ItineraryItemMenu
                 label={`Add item after ${after.name}`}
                 blocked={interactionBlocked}
-                onChoose={addItemAfter(path, after)}
+                onChoose={addItemAt(path, { after })}
               />
             );
             return (
@@ -1407,7 +1434,7 @@ export const ItineraryContent = ({
                   value={day.note}
                   blocked={interactionBlocked}
                   saved={dayNotes.savedDate === day.date}
-                  onChooseItem={addItemAfter(main, main.entries.at(-1))}
+                  onChooseItem={addItemAt(main, { after: main.entries.at(-1) })}
                   onEditNote={(restoreFocus) =>
                     dayNotes.open(day.date, label, day.note, restoreFocus)
                   }
@@ -1428,18 +1455,43 @@ export const ItineraryContent = ({
                 {day.entries.length > 0 && (
                   <div className={classes.timeline} style={timelineStyle}>
                     {paths.length > 1 && (
-                      <ItineraryAlternativeRails paths={paths} />
+                      <ItineraryAlternativeRails
+                        paths={paths}
+                        alternatives={alternatives}
+                      />
                     )}
                     {paths.map((path, lane) => {
                       const tail = path.entries.at(-1);
                       if (!tail) return null;
                       const tailOrder = rowOrder.get(tail) ?? 0;
-                      const start = Date.parse(path.entries[0].timing.start);
-                      const end = Date.parse(tail.timing.end);
+                      const first = path.entries[0];
+                      const alternative = alternatives.find(
+                        ({ alternativeId }) =>
+                          alternativeId === path.alternativeId
+                      );
+                      const start = Date.parse(
+                        alternative?.periodStart ?? first.timing.start
+                      );
+                      const end = Date.parse(
+                        alternative?.periodEnd ?? tail.timing.end
+                      );
+                      const incoming = alternative && {
+                        alternative,
+                        direction: "INCOMING" as const,
+                        endpoint: first
+                      };
+                      const outgoing = alternative && {
+                        alternative,
+                        direction: "OUTGOING" as const,
+                        endpoint: tail
+                      };
                       // The fork precedes all stops at its start clock. Its return
                       // follows every stop covered by the alternative, on either rail.
                       const boundaryOrders = lane > 0 && {
-                        start: entryOrder(startTimes.indexOf(start)) - 2,
+                        start:
+                          entryOrder(
+                            startTimes.findIndex((time) => time >= start)
+                          ) - 2,
                         end:
                           Math.max(
                             tailOrder,
@@ -1498,7 +1550,9 @@ export const ItineraryContent = ({
                                         : order - 1
                                   }}
                                   aria-hidden={
-                                    (!previous && activeSlot !== index) ||
+                                    (!previous &&
+                                      !incoming &&
+                                      activeSlot !== index) ||
                                     undefined
                                   }
                                   aria-label={
@@ -1515,12 +1569,34 @@ export const ItineraryContent = ({
                                       blocked={interactionBlocked}
                                       onEdit={(trigger) =>
                                         setTransferEdit({
-                                          from: previous,
-                                          to: entry,
+                                          target: { from: previous, to: entry },
                                           trigger
                                         })
                                       }
                                     />
+                                  )}
+                                  {!previous && incoming && (
+                                    <>
+                                      <BoundaryTransferLine
+                                        target={incoming}
+                                        blocked={interactionBlocked}
+                                        onEdit={(trigger) =>
+                                          setTransferEdit({
+                                            target: incoming,
+                                            trigger
+                                          })
+                                        }
+                                      />
+                                      <div className={classes.gapItemActions}>
+                                        <ItineraryItemMenu
+                                          label={`Add item before ${entry.name} on the alternative`}
+                                          blocked={interactionBlocked}
+                                          onChoose={addItemAt(path, {
+                                            before: entry
+                                          })}
+                                        />
+                                      </div>
+                                    </>
                                   )}
                                   {previous && (
                                     <div className={classes.gapItemActions}>
@@ -1632,6 +1708,15 @@ export const ItineraryContent = ({
                             }
                             className={slotClass(path.entries.length)}
                           >
+                            {outgoing && (
+                              <BoundaryTransferLine
+                                target={outgoing}
+                                blocked={interactionBlocked}
+                                onEdit={(trigger) =>
+                                  setTransferEdit({ target: outgoing, trigger })
+                                }
+                              />
+                            )}
                             <div className={classes.gapItemActions}>
                               {addItemMenu(path, tail)}
                             </div>

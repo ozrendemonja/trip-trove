@@ -43,7 +43,9 @@ const blockerLabels = {
   START_OFF_DATE: "Would start outside its mapped date",
   END_OUTSIDE_TRIP: "Would end outside the trip",
   OVERLAP: "Would overlap an entry on another date",
-  ZONE_POSITION: "Would lose its inherited time zone"
+  ZONE_POSITION: "Would lose its inherited time zone",
+  ALTERNATIVE_BOUNDARY: "Alternative boundary travel",
+  ALTERNATIVE_PERIOD_OVERLAP: "Would overlap another alternative period"
 } satisfies Record<TripRangeImpactResponse["blockers"][number]["kind"], string>;
 
 const dateOf = (clock: string): string => clock.slice(0, 10);

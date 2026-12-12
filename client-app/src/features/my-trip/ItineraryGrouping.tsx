@@ -25,6 +25,7 @@ import { useId, useRef, useState, type ReactElement } from "react";
 import type {
   AttractionEntry,
   GetItineraryResponse,
+  ItineraryBoundaryRemovalResponse,
   ItineraryTransferRemovalResponse,
   UnscheduledAttraction
 } from "../../clients/manager";
@@ -45,7 +46,11 @@ import {
 import { entryWarningLabels, ItineraryWarning } from "./ItineraryWarning";
 import { attractionImportance } from "./UnscheduledAttractions";
 import { elapsedMinutes, localClock } from "./itineraryClocks";
-import { isAttractionEntry, isIfPassingBy } from "./itineraryEntries";
+import {
+  boundaryRemovalFor,
+  isAttractionEntry,
+  isIfPassingBy
+} from "./itineraryEntries";
 import { hasVisitDurationFormat } from "./useItineraryScheduling";
 import type { ItineraryTimingEditing } from "./useItineraryTimingEdit";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
@@ -55,7 +60,12 @@ type Candidate =
   | { attraction: UnscheduledAttraction; sourcePosition?: undefined }
   | {
       attraction: AttractionEntry;
-      sourcePosition: { day: Day; dayNumber: number; index: number };
+      sourcePosition: {
+        day: Day;
+        dayNumber: number;
+        index: number;
+        boundaryRemoval?: ItineraryBoundaryRemovalResponse;
+      };
     };
 
 function candidatesFor(
@@ -76,7 +86,12 @@ function candidatesFor(
       ) {
         candidates.push({
           attraction,
-          sourcePosition: { day, dayNumber: dayIndex + 1, index }
+          sourcePosition: {
+            day,
+            dayNumber: dayIndex + 1,
+            index,
+            boundaryRemoval: boundaryRemovalFor(itinerary, attraction)
+          }
         });
       }
     });
@@ -104,6 +119,7 @@ interface JoinChoice {
   needsDuration: boolean;
   visitDuration?: string;
   sourceEntryTransfers: ItineraryTransferRemovalResponse[];
+  boundaryRemoval?: ItineraryBoundaryRemovalResponse;
   message?: string;
 }
 
@@ -178,7 +194,8 @@ export function useItineraryGrouping(
             visitDuration,
             transfersToRemoveWithSourceEntry: sourceEntryTransfers.length
               ? sourceEntryTransfers.map(({ transfer }) => transfer)
-              : undefined
+              : undefined,
+            boundaryApproval: next.boundaryRemoval?.approval
           }
         },
         (saved, _recovery, applied) => {
@@ -209,6 +226,7 @@ export function useItineraryGrouping(
               "VISIT_DURATION"
             ) === true,
           sourceEntryTransfers: error.transfersToRemove ?? sourceEntryTransfers,
+          boundaryRemoval: error.boundaryRemoval ?? next.boundaryRemoval,
           message: error.message
         });
       });
@@ -231,6 +249,7 @@ export function useItineraryGrouping(
         needsDuration:
           !sourcePosition &&
           !hasVisitDurationFormat(candidate.attraction.visitDuration),
+        boundaryRemoval: sourcePosition?.boundaryRemoval,
         sourceEntryTransfers: sourcePosition
           ? transfersForEntryRemoval(
               sourcePosition.day.entries,
@@ -529,6 +548,7 @@ export function JoinAttractionDialog({
     host,
     needsDuration,
     sourceEntryTransfers,
+    boundaryRemoval,
     visitDuration
   } = choice;
   const { attraction, sourcePosition } = candidate;
@@ -563,10 +583,14 @@ export function JoinAttractionDialog({
                 </p>
               </>
             )}
-            {sourceEntryTransfers.length > 0 && (
+            {(sourceEntryTransfers.length > 0 ||
+              !!boundaryRemoval?.transfers.length) && (
               <>
                 <p>These transfers will be removed:</p>
-                <TransfersToRemoveList transfers={sourceEntryTransfers} />
+                <TransfersToRemoveList
+                  transfers={sourceEntryTransfers}
+                  boundaryTransfers={boundaryRemoval?.transfers}
+                />
               </>
             )}
             {pending?.recovery && (

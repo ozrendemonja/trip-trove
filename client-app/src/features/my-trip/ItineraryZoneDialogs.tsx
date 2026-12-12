@@ -121,10 +121,14 @@ function StayReviewDialog({
                 </ul>
               </>
             )}
-            {preview.transfersToRemove.length > 0 && (
+            {(preview.transfersToRemove.length > 0 ||
+              !!preview.boundaryTransfersToRemove?.length) && (
               <>
                 <p>These transfers will be removed:</p>
-                <TransfersToRemoveList transfers={preview.transfersToRemove} />
+                <TransfersToRemoveList
+                  transfers={preview.transfersToRemove}
+                  boundaryTransfers={preview.boundaryTransfersToRemove}
+                />
               </>
             )}
             <PlanChanges entries={preview.entries} />

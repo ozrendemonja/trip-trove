@@ -6,7 +6,8 @@ import java.util.List;
 
 public record ItineraryDetails(Long tripId, String timeZone, Instant lastCheckedAt, List<Day> days,
                                List<UnscheduledAttractionSummary> unscheduledAttractions,
-                               List<ChangeNoticeSummary> changeNotices, String checkContext) {
+                               List<ChangeNoticeSummary> changeNotices, String checkContext,
+                               List<ItineraryAlternativeSummary> alternatives) {
     public CheckState checkState() {
         if (lastCheckedAt == null) {
             return CheckState.NOT_YET_CHECKED;

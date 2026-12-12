@@ -3,6 +3,7 @@ package com.triptrove.manager.domain.service;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
 import com.triptrove.manager.domain.model.AttractionToSchedule.RequiredInput;
 import com.triptrove.manager.domain.model.BaseApiException;
+import com.triptrove.manager.domain.model.ItineraryBoundaryRemovalPreview;
 import com.triptrove.manager.domain.model.ItineraryDependency;
 import com.triptrove.manager.domain.model.ItineraryEntry;
 import com.triptrove.manager.domain.model.ItineraryEntryRemoval;
@@ -112,7 +113,7 @@ public class ItineraryStayEditor {
 
         if (review.confirmsPreview() || !disconnected.isEmpty()) {
             ItineraryStayPreview.requireApproval(review, ADD, name, arrival, request.nights(), null,
-                    ItineraryZonePlanner.preview(route, proposed, timings, transfers), disconnected, List.of(tripId, request));
+                    ItineraryZonePlanner.preview(route, proposed, timings, transfers), disconnected, List.of(), List.of(tripId, request));
         }
 
         if (savedZone == null) {
@@ -218,6 +219,7 @@ public class ItineraryStayEditor {
         ItineraryZonePlanner.mapRoute(proposed, overrides, transfers, zone, review, timings);
         ItineraryStayPreview.requireApproval(review, EDIT, request.booking().name(), request.arrival(), request.nights(), null,
                 ItineraryZonePlanner.preview(route, proposed, timings, transfers), disconnected,
+                ItineraryBoundaryRemovalPreview.lostBetween(itinerary, proposed),
                 List.of(stay.getId(), stay.getBooking(), request, moving.keySet().stream()
                         .map(row -> List.of(row.entry().getId(), row.entry().getTypedItem(), row.entry().isFixedStart())).toList()));
 
@@ -255,6 +257,7 @@ public class ItineraryStayEditor {
                 checkOut.entry().getTypedItem().note());
         ItineraryStayPreview.requireApproval(review, REMOVE, name, arrival, Math.toIntExact(ChronoUnit.DAYS.between(arrival, departure)),
                 notes, ItineraryZonePlanner.preview(route, proposed, timings, transfers), disconnected,
+                ItineraryBoundaryRemovalPreview.lostBetween(itinerary, proposed),
                 List.of(stay.getId(), stay.getBooking()));
 
         clearTransfers(remaining, disconnected);

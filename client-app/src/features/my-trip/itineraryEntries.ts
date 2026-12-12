@@ -2,6 +2,7 @@ import type {
   AttractionEntry,
   GetItineraryResponse,
   GroupedAttraction,
+  ItineraryBoundaryRemovalResponse,
   ItineraryStayResponse,
   TypedItineraryEntryResponse,
   UnscheduledAttraction
@@ -11,6 +12,47 @@ export type ItineraryEntry =
   GetItineraryResponse["days"][number]["entries"][number];
 export type ItineraryAttraction =
   UnscheduledAttraction | AttractionEntry | GroupedAttraction;
+export type ItineraryAlternative = NonNullable<
+  GetItineraryResponse["alternatives"]
+>[number];
+export type BoundaryDirection =
+  ItineraryBoundaryRemovalResponse["transfers"][number]["direction"];
+
+export const boundaryTransfer = (
+  path: ItineraryAlternative,
+  direction: BoundaryDirection
+): ItineraryAlternative["incomingTransfer"] =>
+  direction === "INCOMING" ? path.incomingTransfer : path.outgoingTransfer;
+
+export function boundaryRemovalFor(
+  itinerary: Pick<GetItineraryResponse, "days" | "alternatives">,
+  entry: ItineraryEntry
+): ItineraryBoundaryRemovalResponse | undefined {
+  const { alternativeId } = entry;
+  if (alternativeId === undefined) return undefined;
+  if (
+    itinerary.days.some(({ entries }) =>
+      entries.some(
+        (other) =>
+          other.alternativeId === alternativeId &&
+          other.entryId !== entry.entryId
+      )
+    )
+  )
+    return undefined;
+  const path = itinerary.alternatives?.find(
+    (candidate) => candidate.alternativeId === alternativeId
+  );
+  if (!path?.boundaryRemovalApproval) return undefined;
+  const directions: BoundaryDirection[] = ["INCOMING", "OUTGOING"];
+  return {
+    approval: path.boundaryRemovalApproval,
+    transfers: directions.flatMap((direction) => {
+      const transfer = boundaryTransfer(path, direction);
+      return transfer ? [{ alternativeId, direction, transfer }] : [];
+    })
+  };
+}
 
 type Day = GetItineraryResponse["days"][number];
 export type DayPath = Day & { alternativeId?: number };

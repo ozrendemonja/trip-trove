@@ -228,8 +228,31 @@ path. A nonempty alternative stays independent after its originator leaves.
 Only If passing by attractions (including grouped members) and typed items
 can join an alternative. Changing an alternative member's importance is
 blocked until it returns to the main path. Internal transfers are owned by
-consecutive entries on the same path. Boundary transfers and multi-date
-alternatives are not part of this workflow.
+consecutive entries on the same path.
+
+The optional `alternatives` collection in the same one-SELECT itinerary
+response gives each path's `periodStart`, `periodEnd`, `split` and
+`reunionEntryId`. An absent split or reunion means that end is open. The
+period includes internal gaps and entered boundary travel; distinct periods
+cannot overlap. Changes to one path do not push entries on another.
+
+Use `PUT` or `DELETE /trips/{id}/itinerary/alternatives/{alternativeId}/transfers/{direction}`,
+where `direction` is `INCOMING` or `OUTGOING`, to set or remove a boundary
+transfer. A replacement records mode, whole elapsed minutes (including zero),
+optional distance in kilometres, and a note. The transfer stays with the
+alternative as its first, last or connecting entries change. A date change
+cannot strand its occupied travel.
+
+To add a typed item before an alternative's first entry, send `beforeEntryId`
+instead of `afterEntryId` with the planned length in minutes. The new item
+ends at that entry's start and does not move its clock.
+
+Moving or removing the final member discloses any lost boundary transfers.
+Submit the current `boundaryRemoval.approval` as `boundaryApproval`, along
+with any ordinary transfer removals. The itinerary also includes the
+approval for disclosures assembled from the saved path, such as board
+removals. A linked stay change discloses boundary losses in its existing
+stay preview. Multi-date entry placement on one alternative remains separate.
 
 ### Journey time zones
 

@@ -150,6 +150,7 @@ final class ItineraryZonePlanner {
             }
         }
         validateStayZones(proposed, timings);
+        ItineraryAlternativePlanner.requireValid(proposed, timings);
     }
 
     private static List<ItineraryTimingEditSummary> withTimings(List<ItineraryTimingEditSummary> rows,

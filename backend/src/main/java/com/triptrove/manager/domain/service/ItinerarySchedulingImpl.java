@@ -3,6 +3,7 @@ package com.triptrove.manager.domain.service;
 import com.triptrove.manager.domain.model.*;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
 import com.triptrove.manager.domain.model.AttractionToSchedule.RequiredInput;
+import com.triptrove.manager.domain.repo.ItineraryAlternativeRepo;
 import com.triptrove.manager.domain.repo.ItineraryEntryRepo;
 import com.triptrove.manager.domain.repo.ItineraryRepo;
 import com.triptrove.manager.domain.repo.TripAttractionRepo;
@@ -25,6 +26,7 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
     private final ItineraryRepo itineraries;
     private final ItineraryEntryRepo entries;
     private final TripAttractionRepo tripAttractions;
+    private final ItineraryAlternativeRepo alternatives;
 
     @Override
     @Transactional
@@ -69,17 +71,21 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
         if (canOriginate && itinerary.findOverlap(proposedInterval, alternativeId).isPresent()
                 && proposedInterval.fitsTripDates(itinerary.tripStart(), itinerary.tripEnd())
                 && !itinerary.overlapsZoneTransferOnAnotherDay(proposedInterval)) {
+            itinerary.requireAlternativeCanInclude(null, proposedInterval);
             ItineraryAlternativePreview.requireConfirmation(review, tripAttraction.name(), proposedInterval, List.of());
             if (attraction.visitDuration() != null) {
                 tripAttractions.correctSchedulingDuration(tripAttraction.tripAttractionId(), attraction.visitDuration());
             }
             var originator = new ItineraryEntry(tripId, attractionId, 1, proposedInterval);
-            originator.startAlternative(entries.nextAlternativeId());
+            originator.startAlternative(alternatives.save(new ItineraryAlternative(tripId)).getId());
             entries.save(originator);
             return;
         }
         ItineraryAlternativePreview.rejectUnavailableAlternative(review);
         validateProposedIntervalFitsItinerary(proposedInterval, itinerary, alternativeId);
+        if (alternativeId != null) {
+            itinerary.requireAlternativeCanInclude(alternativeId, proposedInterval);
+        }
 
         var lastPosition = day.lastPosition();
         var position = day.firstPositionAfter(proposedInterval).orElse(lastPosition + 1);

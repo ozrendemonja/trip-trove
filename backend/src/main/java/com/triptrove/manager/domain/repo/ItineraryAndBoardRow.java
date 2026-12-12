@@ -1,6 +1,7 @@
 package com.triptrove.manager.domain.repo;
 
 import com.triptrove.manager.domain.model.AttractionCategory;
+import com.triptrove.manager.domain.model.ItineraryBoundaryTransfer;
 import com.triptrove.manager.domain.model.ItineraryDetails.AttractionEntrySummary;
 import com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary;
 import com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary.GroupedSourceChangeSummary;
@@ -52,7 +53,8 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                                    WatchedSourceSnapshot memberWatchedSourceBaseline, ItineraryTypedItem typedItem,
                                    Boolean itemChangedSinceCheck, boolean datesChangedSinceCheck, String checkContext,
                                    Long stayId, ItineraryStayBooking booking, LocalDate arrivalDate, LocalDate checkOutDate,
-                                   Long alternativeId, Boolean alternativeOriginator) {
+                                   Long alternativeId, Boolean alternativeOriginator,
+                                   ItineraryBoundaryTransfer incomingBoundary, ItineraryBoundaryTransfer outgoingBoundary) {
     boolean hasBoardAttraction() {
         return attractionId != null;
     }

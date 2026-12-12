@@ -42,14 +42,15 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
         }
 
         public enum Kind {
-            DAY_NOTE, ENTRY, OVERNIGHT_ENTRY, CLOCK_GAP, FIXED_START, START_OFF_DATE, END_OUTSIDE_TRIP, OVERLAP, ZONE_POSITION
+            DAY_NOTE, ENTRY, OVERNIGHT_ENTRY, CLOCK_GAP, FIXED_START, START_OFF_DATE, END_OUTSIDE_TRIP, OVERLAP, ZONE_POSITION,
+            ALTERNATIVE_BOUNDARY, ALTERNATIVE_PERIOD_OVERLAP
         }
 
         private BaseApiException toException(LocalDate tripEnd) {
             return switch (kind) {
                 case DAY_NOTE -> new BaseApiException("Proposed trip dates omit the day note on " + date,
                         RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.TRIP_DATES_WITH_DAY_NOTE, date);
-                case ENTRY, OVERNIGHT_ENTRY -> new BaseApiException("Proposed trip dates omit an entry interval on " + date,
+                case ENTRY, OVERNIGHT_ENTRY, ALTERNATIVE_BOUNDARY -> new BaseApiException("Proposed trip dates omit occupied time on " + date,
                         RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.TRIP_DATES, date, content);
                 case CLOCK_GAP -> new BaseApiException("Mapped start " + clock + " falls in a gap on " + date,
                         ITINERARY_CLOCK_GAP, ItineraryTimingIssue.DATE_SHIFT, content, clock, timeZone, date);
@@ -63,6 +64,8 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
                         ITINERARY_ENTRY_OVERLAP, ItineraryTimingIssue.DATE_SHIFT, content, date);
                 case ZONE_POSITION -> new BaseApiException("Shifted entry would lose its inherited zone on " + date,
                         ITINERARY_ENTRY_OVERLAP, ItineraryTimingIssue.DATE_SHIFT_ZONE_POSITION, content, date);
+                case ALTERNATIVE_PERIOD_OVERLAP -> new BaseApiException("Shifted alternative periods overlap",
+                        ITINERARY_ENTRY_OVERLAP, ItineraryTimingIssue.ALTERNATIVE_PERIOD);
             };
         }
     }
@@ -85,6 +88,7 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
         var movedDays = intent == SHIFT ? mapShift(rows, change, offset, blockers) : List.<DayMapping>of();
         if (intent == KEEP_DATES) {
             findCalendarDateBlockers(rows, change, blockers);
+            findAlternativePeriodBlockers(rows, Map.of(), change, blockers);
         }
         var confirmation = intent != null && (intent == SHIFT || intentRequired)
                 && blockers.isEmpty() && !hasUnresolvedStarts(movedDays)
@@ -114,8 +118,40 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
         if (blockers.isEmpty() && !hasUnresolvedStarts(movedDays)) {
             findOverlapsBetweenMappedDays(rows, movedDays, blockers);
             findInheritedZoneBlockers(rows, movedDays, blockers);
+            var shifted = movedDays.stream().flatMap(day -> day.entries().stream())
+                    .collect(Collectors.toMap(DayMapping.EntryMapping::entryId, DayMapping.EntryMapping::after));
+            findAlternativePeriodBlockers(rows, shifted, change, blockers);
         }
         return movedDays;
+    }
+
+    private static void findAlternativePeriodBlockers(List<ItineraryDateContentSummary> rows,
+            Map<Long, ItineraryTiming> shifted, TripRangeChange change, Set<Blocker> blockers) {
+        var alternatives = rows.stream().filter(row -> row.alternativeId() != null)
+                .collect(Collectors.groupingBy(ItineraryDateContentSummary::alternativeId, LinkedHashMap::new, Collectors.toList()));
+        var periods = new ArrayList<ItineraryAlternativePeriod>();
+        var subjects = new HashMap<ItineraryAlternativePeriod, String>();
+        for (var route : alternatives.values()) {
+            var member = route.getFirst();
+            var period = ItineraryAlternativePeriod.covering(route.stream()
+                    .map(row -> shifted.getOrDefault(row.entryId(), row.timing())).toList(),
+                    member.incomingBoundary(), member.outgoingBoundary());
+            if ((member.incomingBoundary() != null || member.outgoingBoundary() != null)
+                    && !period.fitsTrip(change.from(), change.to())) {
+                var date = period.start().toLocalDate().isBefore(change.from())
+                        ? period.start().toLocalDate() : period.end().toLocalDate();
+                blockers.add(new Blocker(date, Blocker.Kind.ALTERNATIVE_BOUNDARY, member.entryName()));
+            }
+            periods.add(period);
+            subjects.put(period, member.entryName());
+        }
+        if (!shifted.isEmpty()) {
+            var conflict = ItineraryAlternativePeriod.firstConflict(periods);
+            if (conflict != null) {
+                blockers.add(new Blocker(conflict.start().toLocalDate(), Blocker.Kind.ALTERNATIVE_PERIOD_OVERLAP,
+                        subjects.get(conflict)));
+            }
+        }
     }
 
     private static DayMapping mapShiftedDay(LocalDate original, LocalDate target,
@@ -333,6 +369,9 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
                     row.timing(), row.outgoingTransfer());
             if (row.alternativeId() != null) {
                 appendTo(digest, row.alternativeId());
+                if (row.incomingBoundary() != null || row.outgoingBoundary() != null) {
+                    appendTo(digest, row.incomingBoundary(), row.outgoingBoundary());
+                }
             }
         }
         movedDays.forEach(day -> day.entries().forEach(entry -> appendTo(digest, entry.entryId(),

@@ -268,14 +268,13 @@ export const useClasses = makeStyles({
   timeline: {
     "--clock-width": "max(48px, 5.5ch)",
     ":has([data-clock-seconds])": { "--clock-width": "8.5ch" },
-    "--rail-width": "calc(28px + var(--alternative-lanes, 0px))",
+    "--rail-width": "max(28px, calc(14px + var(--alternative-lanes, 0px)))",
     "--rail-start": `calc(var(--clock-width) + ${tokens.spacingHorizontalS})`,
     "--body-start": `calc(var(--rail-start) + var(--rail-width) + ${tokens.spacingHorizontalS})`,
     position: "relative",
     display: "grid",
     margin: 0,
     padding: 0,
-    listStyleType: "none",
     rowGap: tokens.spacingVerticalXXS,
     "::before": {
       content: '""',
@@ -289,7 +288,12 @@ export const useClasses = makeStyles({
     }
   },
   pathList: {
-    display: "contents"
+    display: "contents",
+    listStyleType: "none"
+  },
+  alternativePath: {
+    "& > :first-child": { minHeight: "20px" },
+    "& > :last-child": { paddingBlockEnd: "18px" }
   },
   alternativeRails: {
     position: "absolute",

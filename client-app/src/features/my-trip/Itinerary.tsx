@@ -1309,8 +1309,12 @@ export const ItineraryContent = ({
                     (a, b) =>
                       Date.parse(a.timing.start) - Date.parse(b.timing.start)
                   );
+            const entryOrder = (index: number): number => index * 4 + 2;
             const rowOrder = new Map(
-              timelineEntries.map((entry, index) => [entry, index * 2 + 1])
+              timelineEntries.map((entry, index) => [entry, entryOrder(index)])
+            );
+            const startTimes = timelineEntries.map((entry) =>
+              Date.parse(entry.timing.start)
             );
             const timelineStyle: CSSProperties & {
               "--alternative-lanes": string;
@@ -1429,6 +1433,21 @@ export const ItineraryContent = ({
                     {paths.map((path, lane) => {
                       const tail = path.entries.at(-1);
                       if (!tail) return null;
+                      const tailOrder = rowOrder.get(tail) ?? 0;
+                      const start = Date.parse(path.entries[0].timing.start);
+                      const end = Date.parse(tail.timing.end);
+                      // The fork precedes all stops at its start clock. Its return
+                      // follows every stop covered by the alternative, on either rail.
+                      const boundaryOrders = lane > 0 && {
+                        start: entryOrder(startTimes.indexOf(start)) - 2,
+                        end:
+                          Math.max(
+                            tailOrder,
+                            entryOrder(
+                              startTimes.findLastIndex((time) => time < end)
+                            )
+                          ) + 1
+                      };
                       const activeSlot =
                         active?.alternativeId === path.alternativeId
                           ? active?.slot
@@ -1447,7 +1466,10 @@ export const ItineraryContent = ({
                       return (
                         <ol
                           key={path.alternativeId ?? "main"}
-                          className={classes.pathList}
+                          className={mergeClasses(
+                            classes.pathList,
+                            lane > 0 && classes.alternativePath
+                          )}
                           data-itinerary-path={path.alternativeId ?? "main"}
                           aria-label={
                             path.alternativeId === undefined
@@ -1469,7 +1491,12 @@ export const ItineraryContent = ({
                               <Fragment key={entry.entryId}>
                                 <li
                                   data-itinerary-slot={index}
-                                  style={{ order: order - 1 }}
+                                  style={{
+                                    order:
+                                      boundaryOrders && index === 0
+                                        ? boundaryOrders.start
+                                        : order - 1
+                                  }}
                                   aria-hidden={
                                     (!previous && activeSlot !== index) ||
                                     undefined
@@ -1591,7 +1618,11 @@ export const ItineraryContent = ({
                           })}
                           <li
                             data-itinerary-slot={path.entries.length}
-                            style={{ order: (rowOrder.get(tail) ?? 0) + 1 }}
+                            style={{
+                              order: boundaryOrders
+                                ? boundaryOrders.end
+                                : tailOrder + 1
+                            }}
                             aria-label={
                               activeSlot === path.entries.length
                                 ? path.alternativeId === undefined

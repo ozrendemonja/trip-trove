@@ -7,46 +7,59 @@ function railSegments(
   paths: readonly DayPath[]
 ): string[] {
   const { top, left } = parent.getBoundingClientRect();
-  const markers = new Map(
-    Array.from(
-      parent.querySelectorAll<HTMLElement>("[data-entry-marker]"),
-      (marker) => [
-        Number(marker.dataset.entryMarker),
-        marker.getBoundingClientRect()
-      ]
-    )
-  );
-  const marker = (entry?: ItineraryEntry): DOMRect | undefined =>
-    entry && markers.get(entry.entryId);
+  const marker = (entry: ItineraryEntry): HTMLElement | null =>
+    parent.querySelector<HTMLElement>(`[data-entry-marker="${entry.entryId}"]`);
+  const centerX = (element: HTMLElement): number => {
+    const box = element.getBoundingClientRect();
+    return box.left + box.width / 2 - left;
+  };
   const main = paths[0].entries;
+  const mainMarker = main.length ? marker(main[0]) : null;
+  const mainX = mainMarker && centerX(mainMarker);
   return paths.slice(1).flatMap(({ entries }) => {
     const first = entries[0];
     const last = entries.at(-1);
+    if (!last) return [];
     const firstMarker = marker(first);
-    const lastMarker = marker(last);
-    if (!firstMarker || !lastMarker || !last) return [];
+    const list = firstMarker?.closest("ol");
+    const startSlot = list?.firstElementChild;
+    const endSlot = list?.lastElementChild;
+    if (!firstMarker || !startSlot || !endSlot) return [];
+
     const start = Date.parse(first.timing.start);
     const finish = Date.parse(last.timing.end);
-    const split = marker(
-      main.find(
-        (entry) =>
-          Date.parse(entry.timing.start) < start &&
-          start < Date.parse(entry.timing.end)
-      ) ?? main.findLast((entry) => Date.parse(entry.timing.end) <= start)
+    const host = main.find(
+      (entry) =>
+        Date.parse(entry.timing.start) < start &&
+        start < Date.parse(entry.timing.end)
     );
-    const reunion = marker(
-      main.find((entry) => Date.parse(entry.timing.start) >= finish)
+    const splits =
+      !!host || main.some((entry) => Date.parse(entry.timing.end) <= start);
+    const rejoins = main.some(
+      (entry) => Date.parse(entry.timing.start) >= finish
     );
-    const x = firstMarker.left + firstMarker.width / 2 - left;
-    const startY = firstMarker.top - top;
-    const endY = lastMarker.bottom - top;
-    const startX = split ? split.left + split.width / 2 - left : x;
-    const endX = reunion ? reunion.left + reunion.width / 2 - left : x;
-    const splitY = split ? Math.min(split.bottom - top, startY - 5) : startY;
-    const reunionY = reunion ? Math.max(reunion.top - top, endY + 5) : endY + 8;
-    return [
-      `M ${startX} ${splitY} L ${x} ${startY} V ${endY} L ${endX} ${reunionY}`
-    ];
+    let splitY = startSlot.getBoundingClientRect().top - top + 2;
+    if (host) {
+      const card = marker(host)?.parentElement?.getBoundingClientRect();
+      if (card) {
+        const hostStart = Date.parse(host.timing.start);
+        const share =
+          (start - hostStart) / (Date.parse(host.timing.end) - hostStart);
+        // A departure partway through a visit leaves partway down its card.
+        splitY = card.top - top + 22 + share * Math.max(0, card.height - 32);
+      }
+    }
+    const reunionY = endSlot.getBoundingClientRect().bottom - top - 4;
+    const laneX = centerX(firstMarker);
+    const lead =
+      splits && mainX !== null
+        ? `M ${mainX} ${splitY} C ${mainX} ${splitY + 8}, ${laneX} ${splitY + 6}, ${laneX} ${splitY + 14}`
+        : `M ${laneX} ${splitY}`;
+    const tail =
+      rejoins && mainX !== null
+        ? `V ${reunionY - 14} C ${laneX} ${reunionY - 6}, ${mainX} ${reunionY - 8}, ${mainX} ${reunionY}`
+        : `V ${reunionY}`;
+    return [`${lead} ${tail}`];
   });
 }
 
@@ -67,7 +80,9 @@ export function ItineraryAlternativeRails({
     const observer = new ResizeObserver(refresh);
     observer.observe(parent);
     parent
-      .querySelectorAll<HTMLElement>("[data-itinerary-entry-index]")
+      .querySelectorAll<HTMLElement>(
+        "[data-itinerary-entry-index], [data-itinerary-slot]"
+      )
       .forEach((row) => observer.observe(row));
     refresh();
     return () => observer.disconnect();

@@ -2803,6 +2803,50 @@ export const PoolDropCollectsMissingDurationAndKeepsTheEditedClock: Story = {
   }
 };
 
+function alternativeLine(list: HTMLElement): SVGPathElement {
+  const line = list.parentElement?.querySelector<SVGPathElement>(
+    ":scope > svg > path"
+  );
+  expect(line).toBeInTheDocument();
+  return line!;
+}
+
+export const OpenAlternativeSpansTheConcurrentMainStops: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = timelineWithScheduledLunaCafe(compositionTimeline(), {
+        start: "09:00",
+        end: "11:15",
+        index: 2
+      });
+      const cafe = saved.days[0].entries[2];
+      cafe.alternativeId = 7;
+      cafe.alternativeOriginator = true;
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await setupUser().click(
+      await canvas.findByRole("button", { name: "Itinerary" })
+    );
+    const path = await canvas.findByRole("list", { name: "Alternative path" });
+    const rail = alternativeLine(path).getBoundingClientRect();
+    const cafeMark = within(path)
+      .getByTitle("Drag Luna Cafe")
+      .getBoundingClientRect();
+    const museum = canvas.getByRole("listitem", { name: "Museum" });
+    const garden = canvas.getByRole("listitem", { name: "Garden" });
+    await expect(rail.left).toBeCloseTo(cafeMark.left + cafeMark.width / 2);
+    await expect(rail.width).toBe(0);
+    await expect(rail.top).toBeLessThan(museum.getBoundingClientRect().top);
+    await expect(rail.bottom).toBeGreaterThan(
+      garden.getBoundingClientRect().bottom
+    );
+  }
+};
+
 export const ApprovesAnAlternativeFromAnOverlappingDraft: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,
@@ -2910,16 +2954,38 @@ export const ApprovesAnAlternativeFromAnOverlappingDraft: Story = {
     await expect(compositionWrites).toHaveBeenCalledTimes(1);
     await user.click(dialog.getByRole("button", { name: "Add alternative" }));
 
-    const alternative = within(
-      await canvas.findByRole("list", { name: "Alternative path" })
-    );
-    await expect(
-      alternative.getByRole("listitem", { name: "Luna Cafe" })
-    ).toBeVisible();
+    const alternativeList = await canvas.findByRole("list", {
+      name: "Alternative path"
+    });
+    const alternative = within(alternativeList);
+    const cafe = alternative.getByRole("listitem", { name: "Luna Cafe" });
+    await expect(cafe).toBeVisible();
+    await expect(cafe).toHaveStyle({ listStyleType: "none" });
     const main = within(canvas.getByRole("list", { name: "Main path" }));
+    await expect(main.getByRole("listitem", { name: "Museum" })).toHaveStyle({
+      listStyleType: "none"
+    });
     await expect(
       main.queryByRole("listitem", { name: "Luna Cafe" })
     ).not.toBeInTheDocument();
+
+    const line = alternativeLine(alternativeList);
+    const svgLeft = line.ownerSVGElement!.getBoundingClientRect().left;
+    const museumMark = main.getByTitle("Drag Museum").getBoundingClientRect();
+    const cafeMark = alternative
+      .getByTitle("Drag Luna Cafe")
+      .getBoundingClientRect();
+    const mainX = museumMark.left + museumMark.width / 2 - svgLeft;
+    const laneX = cafeMark.left + cafeMark.width / 2 - svgLeft;
+    const length = line.getTotalLength();
+    await expect(line.getBoundingClientRect().top).toBeGreaterThan(
+      museumMark.bottom
+    );
+    await expect(laneX - mainX).toBeCloseTo(14);
+    await expect(line.getPointAtLength(0).x).toBeCloseTo(mainX);
+    await expect(line.getPointAtLength(24).x).toBeCloseTo(laneX);
+    await expect(line.getPointAtLength(length - 24).x).toBeCloseTo(laneX);
+    await expect(line.getPointAtLength(length).x).toBeCloseTo(mainX);
     await expect(compositionWrites).toHaveBeenNthCalledWith(
       2,
       "create-alternative"
@@ -2945,6 +3011,10 @@ export const ApprovesAnAlternativeFromAnOverlappingDraft: Story = {
     await expect(
       garden.getByRole("button", { name: "Fixed start for Garden" })
     ).toHaveAttribute("aria-pressed", "true");
+    const openLine = alternativeLine(alternativeList);
+    await expect(
+      openLine.getPointAtLength(openLine.getTotalLength()).x
+    ).toBeCloseTo(laneX);
     await expect(compositionWrites).toHaveBeenNthCalledWith(3, {
       date: "2099-06-10",
       alternativeId: 7

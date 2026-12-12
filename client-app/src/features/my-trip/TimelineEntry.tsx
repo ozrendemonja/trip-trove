@@ -87,6 +87,7 @@ export const entryTargetId = (entryId: number): string =>
 export function TimelineEntry({
   entry,
   index,
+  order,
   editing,
   blocked,
   groupDropActive,
@@ -99,6 +100,7 @@ export function TimelineEntry({
 }: {
   entry: ItineraryEntry;
   index: number;
+  order: number;
   editing: ItineraryTimingEditing;
   blocked: boolean;
   groupDropActive: boolean;
@@ -305,6 +307,7 @@ export function TimelineEntry({
       className={classes.entry}
       aria-label={entryPositionLabel(entry)}
       data-itinerary-entry-index={index}
+      style={{ order }}
       id={entryTargetId(entry.entryId)}
       tabIndex={-1}
     >
@@ -391,6 +394,7 @@ export function TimelineEntry({
         </div>
         <span
           title={`Drag ${entry.name}`}
+          data-entry-marker={entry.entryId}
           className={mergeClasses(
             classes.timelineMarker,
             importance?.tone === "faint" && classes.faint
@@ -441,10 +445,8 @@ export function TimelineEntry({
                 checkIn &&
                   `${stay.nights} ${stay.nights === 1 ? "night" : "nights"}`,
                 checkIn
-                  ? stay.hotelCheckInFrom &&
-                    `Hotel check-in from ${stay.hotelCheckInFrom}`
-                  : stay.hotelCheckOutBy &&
-                    `Hotel check-out by ${stay.hotelCheckOutBy}`
+                  ? stay.checkInFrom && `Check-in from ${stay.checkInFrom}`
+                  : stay.checkOutBy && `Check-out by ${stay.checkOutBy}`
               ]
                 .filter(Boolean)
                 .join(" \u00b7 ")}

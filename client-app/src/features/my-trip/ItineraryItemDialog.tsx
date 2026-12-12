@@ -304,7 +304,10 @@ export function ItineraryItemDialog({
   const needsZone = addition !== undefined && !timeZone;
   const positionError =
     addition &&
-    (!day || (needsClock ? day.entries.length > 0 : !previous)
+    (!day ||
+    (needsClock
+      ? day.entries.some((entry) => entry.alternativeId === undefined)
+      : !previous)
       ? "The insertion position changed. Close this form and choose it again."
       : previous && !positionClock
         ? "The previous entry ends on another date. Choose another position or day."
@@ -314,7 +317,9 @@ export function ItineraryItemDialog({
   const name = values.name.trim();
   const origin = values.origin.trim();
   const destination = values.destination.trim();
-  const canChooseDestination = permitsDestinationZone(values.mode);
+  const canChooseDestination =
+    (currentItem?.alternativeId ?? previous?.alternativeId) === undefined &&
+    permitsDestinationZone(values.mode);
   const route =
     values.mode &&
     origin &&

@@ -1,5 +1,6 @@
 package com.triptrove.manager.infra;
 
+import com.triptrove.manager.application.dto.ItineraryAlternativePreviewResponse;
 import com.triptrove.manager.application.dto.ItineraryStayPreviewResponse;
 import com.triptrove.manager.application.dto.ItineraryTransferRemovalResponse;
 import com.triptrove.manager.application.dto.error.ErrorCodeResponse;
@@ -9,6 +10,7 @@ import com.triptrove.manager.domain.model.BaseApiException;
 import com.triptrove.manager.domain.model.ItineraryDependency;
 import com.triptrove.manager.domain.model.ItineraryItemFit;
 import com.triptrove.manager.domain.model.ItineraryMoveStartChoices;
+import com.triptrove.manager.domain.model.ItineraryAlternativePreview;
 import com.triptrove.manager.domain.model.ItineraryStayPreview;
 import com.triptrove.manager.domain.model.ItineraryTimingIssue;
 import com.triptrove.manager.domain.model.ItineraryTransferRemovalSummary;
@@ -155,6 +157,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         var zonePreview = !context.isEmpty() && context.getLast() instanceof ItineraryZonePreview preview ? preview : null;
         var stayPreview = !context.isEmpty() && context.getLast() instanceof ItineraryStayPreview preview
                 ? ItineraryStayPreviewResponse.from(preview) : null;
+        var alternativePreview = !context.isEmpty() && context.getLast() instanceof ItineraryAlternativePreview preview
+                ? ItineraryAlternativePreviewResponse.from(preview) : null;
         ItineraryZoneStartChoices zoneStartChoices = null;
         List<ItineraryTransferRemovalResponse> transfersToRemove = null;
         if (exception.getErrorCode() == BaseApiException.ErrorCode.ITINERARY_INPUT_REQUIRED
@@ -165,6 +169,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 && exception.getContext().getFirst() instanceof ItineraryMoveStartChoices choices) {
             moveStartChoices = choices;
             log.warn("Moving an itinerary entry requires a start choice: {}", choices);
+        } else if (alternativePreview != null) {
+            log.info("The new itinerary alternative requires confirmation");
         } else if (stayPreview != null) {
             log.info("The linked stay change requires confirmation: {}", stayPreview.action());
         } else if (zonePreview != null) {
@@ -195,7 +201,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         }
         return ResponseEntity.status(httpStatus(responseCode)).contentType(MediaType.APPLICATION_JSON)
                 .body(new ErrorResponse(responseCode, userMessage, schedulingInputs, moveStartChoices, transfersToRemove,
-                        maximumPlannedMinutes, zonePreview, zoneStartChoices, stayPreview));
+                        maximumPlannedMinutes, zonePreview, zoneStartChoices, stayPreview, alternativePreview));
     }
 
     @ExceptionHandler(Exception.class)

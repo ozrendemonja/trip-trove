@@ -83,6 +83,9 @@ export function BoardRemovalDialog({
                     {`${prepare ? "Saving this change" : "This change"} will subtract its saved ${entry.member.contributionMinutes} min from ${entry.saved.name}'s planned length.`}
                   </p>
                 )}
+                {entry?.saved.alternativeId !== undefined && (
+                  <p>This itinerary entry is on an alternative path.</p>
+                )}
                 {entry && !entry.member && start && end && (
                   <>
                     <p>

@@ -4,6 +4,7 @@ import java.util.List;
 
 public record TypedItineraryEntrySummary(long entryId, ItineraryTypedItem item, boolean fixedStart,
                                         ItineraryTiming timing, ItineraryTransferSummary outgoingTransfer,
-                                        List<ItineraryDetails.EntryWarning> warnings, ItineraryStayDetails stay)
+                                        List<ItineraryDetails.EntryWarning> warnings, ItineraryStayDetails stay,
+                                        Long alternativeId)
         implements ItineraryDetails.EntrySummary {
 }

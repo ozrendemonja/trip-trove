@@ -1509,10 +1509,10 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         var stayId = entityManager.createNativeQuery("SELECT stay_id FROM itinerary_entry WHERE id = :id")
                 .setParameter("id", checkOut).getSingleResult();
         var addition = new CreateItineraryStayRequest(
-                new ItineraryStayFields("Guesthouse", arrival, BigDecimal.ONE, "16:00", "11:00", "Booking note"),
+                new ItineraryStayFields("Guesthouse", arrival, 1, "16:00", "11:00", "Booking note"),
                 next, null, "09:00", null);
         var edit = new UpdateItineraryStayRequest(new ItineraryStayFields("Hotel 1", LocalDate.of(2026, 10, 23),
-                BigDecimal.ONE, "15:00", "10:00", "Changed booking"), null, null, "New keys", "Pay at desk");
+                1, "15:00", "10:00", "Changed booking"), null, null, "New keys", "Pay at desk");
         resetSqlStatementCounts();
 
         mockMvc.perform(post(path + "/stays").header("x-api-version", "1")
@@ -1545,7 +1545,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 INSERT INTO itinerary_day(trip_id, date)
                 SELECT 1, DATE '2026-10-01' + day_offset FROM generate_series(0, 24) AS days(day_offset);
                 UPDATE itinerary SET last_checked_at = '2026-08-31T09:00:00Z' WHERE trip_id = 1;
-                INSERT INTO itinerary_stay(trip_id, name, hotel_check_in_from, hotel_check_out_by, note)
+                INSERT INTO itinerary_stay(trip_id, name, check_in_from, check_out_by, note)
                 SELECT 1, 'Hotel ' || n, TIME '15:00', TIME '11:00', 'Booking ' || n
                 FROM generate_series(1, :count) AS stays(n);
                 WITH stays AS (
@@ -1568,6 +1568,76 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 WHERE item.trip_id = 1 AND item.item_kind = 'CHECK_OUT'
                     AND following.trip_id = 1 AND following.date = item.date AND following.path_position = 2;
                 """).setParameter("count", count).executeUpdate();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 16})
+    void alternativeReadsAndCreationHaveConstantSelectBudgets(int alternativeCount) throws Exception {
+        int hosts = alternativeCount + 2;
+        seedItineraryWithGroupedAttractions(hosts);
+        var savedOriginator = entryIdAtPosition(2);
+        entityManager.createNativeQuery("""
+                UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
+                WHERE attraction_id > 1;
+                UPDATE itinerary_entry SET alternative_id = nextval('itinerary_alternative_id_seq'),
+                    alternative_originator = true, path_position = 1
+                WHERE attraction_id > 2;
+                UPDATE itinerary_entry SET transfer_to_entry_id = :savedOriginator, transfer_mode = 'WALKING',
+                    transfer_minutes = 0, transfer_note = 'Across the square'
+                WHERE trip_id = 1 AND attraction_id = 1;
+                """).setParameter("savedOriginator", savedOriginator).executeUpdate();
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[*].entries[*].alternativeId", hasSize(alternativeCount)));
+        assertReadOnlySelectCount(1);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", "2026-09-02").param("toDate", "2026-10-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.movedDays.length()").value(1));
+        assertReadOnlySelectCount(1);
+        resetSqlStatementCounts();
+
+        var draft = mapper.writeValueAsString(
+                new ScheduleAttractionRequest(2L * hosts + 1, LocalDate.of(2026, 9, 2), "05:10", null, null));
+        mockMvc.perform(post("/trips/1/itinerary/attractions").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(draft))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.alternativePreview").exists());
+        assertReadOnlySelectCount(2);
+        resetSqlStatementCounts();
+
+        var start = mapper.writeValueAsString(new UpdateItineraryEntryStartRequest("05:10"));
+        mockMvc.perform(put("/trips/1/itinerary/entries/{id}/start", savedOriginator).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(start))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.alternativePreview.transfersToRemove.length()").value(1));
+        assertReadOnlySelectCount(1);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(post("/trips/1/itinerary/attractions").header("x-api-version", "1")
+                        .header("x-itinerary-zone-review", "create-alternative")
+                        .contentType(MediaType.APPLICATION_JSON).content(draft))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+        assertSelectCount(3);
+        assertInsertCount(1);
+        assertUpdateCount(0);
+        assertDeleteCount(0);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(put("/trips/1/itinerary/entries/{id}/start", savedOriginator).header("x-api-version", "1")
+                        .header("x-itinerary-zone-review", "create-alternative")
+                        .contentType(MediaType.APPLICATION_JSON).content(start))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+        assertSelectCount(2);
+        assertInsertCount(0);
+        assertUpdateCount(2);
+        assertDeleteCount(0);
     }
 
     @ParameterizedTest

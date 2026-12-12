@@ -40,6 +40,10 @@ public record ItineraryZoneReview(String approval, Map<Long, String> offsets) {
     }
 
     public boolean confirmsPreview() {
-        return approval != null && !approval.isEmpty();
+        return approval != null && !approval.isEmpty() && !requestsAlternative();
+    }
+
+    public boolean requestsAlternative() {
+        return "create-alternative".equals(approval);
     }
 }

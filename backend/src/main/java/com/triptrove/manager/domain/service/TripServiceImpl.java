@@ -232,6 +232,8 @@ public class TripServiceImpl implements TripService {
         var attraction = tripAttractionRepo.findByTripIdAndAttractionId(tripId, attractionId).orElseThrow(() -> new BaseApiException("Attraction not found in trip", BaseApiException.ErrorCode.RESOURCE_NOT_FOUND, attractionId, tripId));
         if (attractionGroup == TripAttractionGroup.EXCLUDED) {
             applyItineraryExclusion(tripId, attractionId, itineraryRemoval);
+        } else if (attractionGroup == TripAttractionGroup.PRIMARY && isIfPassingBy(attraction)) {
+            rejectAlternativeImportanceChanges(tripId, List.of(attractionId));
         }
         attraction.setAttractionGroup(attractionGroup);
         tripAttractionRepo.save(attraction);
@@ -250,6 +252,8 @@ public class TripServiceImpl implements TripService {
         var previousGroup = attraction.getAttractionGroup();
         if (targetGroup == TripAttractionGroup.EXCLUDED) {
             applyItineraryExclusion(tripId, attractionId, itineraryRemoval);
+        } else if (targetGroup == TripAttractionGroup.PRIMARY && isIfPassingBy(attraction)) {
+            rejectAlternativeImportanceChanges(tripId, List.of(attractionId));
         }
         TripBoard.moveAttraction(attraction, targetGroup, previousAttraction, nextAttraction);
         tripAttractionRepo.save(attraction);
@@ -270,6 +274,11 @@ public class TripServiceImpl implements TripService {
         var currentGroupsByAttractionId = currentBoardAttractions.stream().collect(Collectors.toMap(attraction -> attraction.getAttraction().getId(), TripAttraction::getAttractionGroup));
         refuseDroppingScheduledAttractions(tripId, boardItems.stream().filter(item -> item.group() == TripAttractionGroup.EXCLUDED)
                 .map(TripBoardItem::attractionId).toList());
+        var ifPassingBy = currentBoardAttractions.stream().filter(TripServiceImpl::isIfPassingBy)
+                .map(item -> item.getAttraction().getId()).collect(Collectors.toSet());
+        rejectAlternativeImportanceChanges(tripId, boardItems.stream()
+                .filter(item -> item.group() == TripAttractionGroup.PRIMARY && ifPassingBy.contains(item.attractionId()))
+                .map(TripBoardItem::attractionId).toList());
         var changedAttractions = TripBoard.arrange(currentBoardAttractions, boardItems);
         tripAttractionRepo.saveAll(changedAttractions);
         var hasAttractionGroupChanged = changedAttractions.stream().anyMatch(attraction -> currentGroupsByAttractionId.get(attraction.getAttraction().getId()) != attraction.getAttractionGroup());
@@ -283,9 +292,23 @@ public class TripServiceImpl implements TripService {
     public void updateAttractionMustVisit(Long tripId, Long attractionId, boolean mustVisit) {
         log.atInfo().log("Updating must visit for attraction '{}' under trip '{}'", attractionId, tripId);
         var attraction = tripAttractionRepo.findByTripIdAndAttractionId(tripId, attractionId).orElseThrow(() -> new BaseApiException("Attraction not found in trip", BaseApiException.ErrorCode.RESOURCE_NOT_FOUND, attractionId, tripId));
+        if (mustVisit && isIfPassingBy(attraction)) {
+            rejectAlternativeImportanceChanges(tripId, List.of(attractionId));
+        }
         attraction.setMustVisit(mustVisit);
         tripAttractionRepo.save(attraction);
         log.atInfo().log("Must visit updated for attraction '{}' under trip '{}'", attractionId, tripId);
+    }
+
+    private static boolean isIfPassingBy(TripAttraction attraction) {
+        return TripAttraction.isIfPassingBy(attraction.getAttractionGroup(), attraction.isMustVisit());
+    }
+
+    private void rejectAlternativeImportanceChanges(Long tripId, List<Long> attractionIds) {
+        if (!attractionIds.isEmpty() && itineraryRepo.hasAlternativeAttractions(tripId, attractionIds)) {
+            throw new BaseApiException("The change would invalidate an alternative member",
+                    BaseApiException.ErrorCode.RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ALTERNATIVE_IMPORTANCE);
+        }
     }
 
     @Override

@@ -51,7 +51,8 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                                    Boolean memberIncludedInLastCheck, Boolean memberJoinedSinceLastCheck,
                                    WatchedSourceSnapshot memberWatchedSourceBaseline, ItineraryTypedItem typedItem,
                                    Boolean itemChangedSinceCheck, boolean datesChangedSinceCheck, String checkContext,
-                                   Long stayId, ItineraryStayBooking booking, LocalDate arrivalDate, LocalDate checkOutDate) {
+                                   Long stayId, ItineraryStayBooking booking, LocalDate arrivalDate, LocalDate checkOutDate,
+                                   Long alternativeId, Boolean alternativeOriginator) {
     boolean hasBoardAttraction() {
         return attractionId != null;
     }
@@ -81,7 +82,7 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
         if (typedItem != null) {
             var stay = stayId == null ? null : ItineraryStayDetails.between(stayId, arrivalDate, checkOutDate, booking);
             return new TypedItineraryEntrySummary(entryId, typedItem, entryFixedStart, entryTiming, transfer,
-                    missingTransfer ? List.of(EntryWarning.MISSING_TRANSFER) : List.of(), stay);
+                    missingTransfer ? List.of(EntryWarning.MISSING_TRANSFER) : List.of(), stay, alternativeId);
         }
         var groupedAttractions = members.stream().map(ItineraryAndBoardRow::toGroupedAttractionSummary).toList();
         var hostMinutes = entryTiming.plannedMinutes()
@@ -89,7 +90,7 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
         return new AttractionEntrySummary(entryId, attractionId, attractionName, boardColumn, mustVisit,
                 category, entryPosition, entryFixedStart, entryTiming, workingHours, visitDuration, tripNote,
                 transfer, warnings(hostMinutes, missingTransfer), groupedAttractions,
-                cityId, mainAttractionId);
+                cityId, mainAttractionId, alternativeId, Boolean.TRUE.equals(alternativeOriginator));
     }
 
     private ItineraryGroupedAttractionSummary toGroupedAttractionSummary() {

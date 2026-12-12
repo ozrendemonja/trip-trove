@@ -17,7 +17,9 @@ import type {
 import { useClasses } from "./Itinerary.styles";
 import { clockOffset, localClock } from "./itineraryClocks";
 import {
+  entriesOnPath,
   isAttractionEntry,
+  type DayPath,
   type ItineraryAttraction,
   type ItineraryEntry
 } from "./itineraryEntries";
@@ -249,7 +251,7 @@ export function groupedDropTarget(
   };
 }
 
-export function dropSlot(event: DragEvent<HTMLElement>, day: Day): number {
+export function dropSlot(event: DragEvent<HTMLElement>, day: DayPath): number {
   const target = event.target;
   if (target instanceof Element) {
     const slot = target.closest<HTMLElement>("[data-itinerary-slot]");
@@ -264,7 +266,7 @@ export function dropSlot(event: DragEvent<HTMLElement>, day: Day): number {
   }
   // The column header and whitespace between rows also have a position.
   const entries = event.currentTarget.querySelectorAll<HTMLElement>(
-    "[data-itinerary-entry-index]"
+    "[data-itinerary-path='main'] [data-itinerary-entry-index]"
   );
   for (const entry of entries) {
     const { top, height } = entry.getBoundingClientRect();
@@ -276,16 +278,19 @@ export function dropSlot(event: DragEvent<HTMLElement>, day: Day): number {
 
 export function gapSuggestion(
   days: readonly Day[],
-  day: Day,
+  day: DayPath,
   slot: number
 ): Pick<ScheduleAttractionRequest, "startTime" | "startOffset"> {
   const previous =
     day.entries[slot - 1] ??
     days
       .findLast(
-        (candidate) => candidate.date < day.date && candidate.entries.length
+        (candidate) =>
+          candidate.date < day.date &&
+          entriesOnPath(candidate.entries, day.alternativeId).length
       )
-      ?.entries.at(-1);
+      ?.entries.filter((entry) => entry.alternativeId === day.alternativeId)
+      .at(-1);
   if (!previous?.timing.end.startsWith(`${day.date}T`)) return {};
   const { end, repeatedEnd } = previous.timing;
   const hasJourneyZones = days.some(({ entries }) =>

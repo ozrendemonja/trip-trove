@@ -23,6 +23,7 @@ import {
   saveWithZoneReview
 } from "./infra/PlanningApi";
 import {
+  entriesOnPath,
   isAttractionEntry,
   isStayEndpoint,
   locateAttraction,
@@ -145,8 +146,8 @@ function stayMatches(
     stay.arrivalDate === fields.arrivalDate &&
     stay.nights === fields.nights &&
     stay.note === fields.note &&
-    matchesClock(stay.hotelCheckInFrom, fields.hotelCheckInFrom) &&
-    matchesClock(stay.hotelCheckOutBy, fields.hotelCheckOutBy)
+    matchesClock(stay.checkInFrom, fields.checkInFrom) &&
+    matchesClock(stay.checkOutBy, fields.checkOutBy)
   );
 }
 
@@ -158,8 +159,9 @@ function stayEditIsReflected(
     const day = saved.days.find(
       ({ date }) => date === endpoint.timing.start.slice(0, 10)
     );
-    const index = day?.entries.indexOf(endpoint) ?? -1;
-    return index >= 0 ? day?.entries[index + 1]?.entryId : undefined;
+    const entries = entriesOnPath(day?.entries ?? [], endpoint.alternativeId);
+    const index = entries.indexOf(endpoint);
+    return index >= 0 ? entries[index + 1]?.entryId : undefined;
   };
   if (edit.action === "edit-stay") {
     const endpoints = stayEndpoints(saved.days, edit.stayId);
@@ -181,8 +183,14 @@ function stayEditIsReflected(
         successor(endpoints.checkOut) === checkOutPosition.beforeEntryId)
     );
   }
-  const { stay, beforeEntryId, checkInStart, checkOutStart, timeZone } =
-    edit.request;
+  const {
+    stay,
+    beforeEntryId,
+    checkInStart,
+    checkOutStart,
+    timeZone,
+    alternativeId
+  } = edit.request;
   const day = saved.days.find(({ date }) => date === stay.arrivalDate);
   return (
     day?.entries.some((entry) => {
@@ -196,6 +204,7 @@ function stayEditIsReflected(
       const endpoints = stayEndpoints(saved.days, entry.stay.stayId);
       return (
         !!endpoints &&
+        entry.alternativeId === alternativeId &&
         successor(entry) === beforeEntryId &&
         (!checkInStart ||
           sameClock(localClock(entry.timing.start), checkInStart)) &&
@@ -267,8 +276,13 @@ function editIsReflected(
     }
     if (edit.action === "add-item") {
       const { request, previousEntryIds } = edit;
-      const entries =
+      const dayEntries =
         saved.days.find((item) => item.date === request.date)?.entries ?? [];
+      const after = dayEntries.find(
+        ({ entryId }) => entryId === request.afterEntryId
+      );
+      if (request.afterEntryId !== undefined && !after) return false;
+      const entries = entriesOnPath(dayEntries, after?.alternativeId);
       const predecessor = entries.findIndex(
         ({ entryId }) => entryId === request.afterEntryId
       );
@@ -327,9 +341,11 @@ function editIsReflected(
       );
     }
     if (edit.action === "extract-group-member") {
-      const { date, beforeEntryId, startTime } = edit.request;
-      const entries =
-        saved.days.find((item) => item.date === date)?.entries ?? [];
+      const { date, beforeEntryId, startTime, alternativeId } = edit.request;
+      const entries = entriesOnPath(
+        saved.days.find((item) => item.date === date)?.entries ?? [],
+        alternativeId
+      );
       const index = entries.findIndex(
         (item) =>
           isAttractionEntry(item) && item.attractionId === edit.attractionId
@@ -367,9 +383,11 @@ function editIsReflected(
       );
     }
     if (!day || !entry || day.date !== edit.position.date) return false;
-    const index = day.entries.indexOf(entry);
+    const entries = entriesOnPath(day.entries, edit.position.alternativeId);
+    const index = entries.indexOf(entry);
     return (
-      day.entries[index + 1]?.entryId ===
+      index >= 0 &&
+      entries[index + 1]?.entryId ===
         (edit.position.beforeEntryId ?? undefined) &&
       (edit.position.startOffset === undefined ||
         edit.position.startOffset === clockOffset(entry.timing.start))

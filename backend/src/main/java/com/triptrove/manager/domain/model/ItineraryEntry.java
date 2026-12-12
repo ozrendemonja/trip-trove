@@ -40,6 +40,14 @@ public class ItineraryEntry {
     @Column(name = "path_position", nullable = false)
     private int position;
 
+    @Column(name = "alternative_id")
+    @Getter
+    private Long alternativeId;
+
+    @Column(name = "alternative_originator", nullable = false)
+    @Getter
+    private boolean alternativeOriginator;
+
     @Embedded
     @Getter
     private ItineraryTiming timing;
@@ -167,6 +175,23 @@ public class ItineraryEntry {
 
     public void setPathPosition(int position) {
         this.position = position;
+    }
+
+    public void startAlternative(long alternativeId) {
+        if (this.alternativeId != null || attractionId == null) {
+            throw new IllegalStateException("Only a main-path attraction can originate an alternative");
+        }
+        changePath(alternativeId);
+        position = 1;
+        alternativeOriginator = true;
+    }
+
+    public void changePath(Long alternativeId) {
+        if (!Objects.equals(this.alternativeId, alternativeId)) {
+            this.alternativeId = alternativeId;
+            alternativeOriginator = false;
+            movedSinceCheck |= id != null;
+        }
     }
 
     public void changeTiming(ItineraryTiming replacement) {

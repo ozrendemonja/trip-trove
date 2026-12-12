@@ -76,7 +76,7 @@ public record GetItineraryResponse(
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) LocalDate date,
             @Schema(description = "Untimed, plain-text day note, if recorded.") String note,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
-                    description = "Entries are returned in visit order, even when start times match.")
+                    description = "Main path first, then each alternative. Entries on each path are in visit order.")
             List<Entry> entries) {
         private static Day from(ItineraryDetails.Day day) {
             return new Day(day.id(), day.date(), day.note(), day.entries().stream().map(Entry::from).toList());
@@ -119,7 +119,10 @@ public record GetItineraryResponse(
             @Schema(description = "Grouped attractions in their saved order, sharing this entry's interval.")
             List<GroupedAttraction> groupedAttractions,
             Integer cityId,
-            Long mainAttractionId) implements Entry {
+            Long mainAttractionId,
+            @Schema(description = "Absent for main-path entries.") Long alternativeId,
+            @Schema(description = "Present only on the attraction that originated this alternative.") Boolean alternativeOriginator)
+            implements Entry {
         @JsonInclude(JsonInclude.Include.NON_NULL)
         public record GroupedAttraction(
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long attractionId,
@@ -149,7 +152,8 @@ public record GetItineraryResponse(
                     entry.tripNote(),
                     entry.outgoingTransfer() == null ? null : ItineraryTransferDTO.from(entry.outgoingTransfer()),
                     entry.warnings(), entry.groupedAttractions().stream().map(GroupedAttraction::from).toList(),
-                    entry.cityId(), entry.mainAttractionId());
+                    entry.cityId(), entry.mainAttractionId(), entry.alternativeId(),
+                    entry.alternativeOriginator() ? true : null);
         }
     }
 

@@ -196,7 +196,8 @@ public class ItineraryEntryController {
             @PathVariable Long attractionId, @RequestBody @Valid ExtractGroupedAttractionRequest request,
             @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
         var start = request.startTime() == null ? null : LocalTime.parse(request.startTime());
-        entryEditor.extractGroupedAttraction(tripId, hostEntryId, attractionId, request.date(), request.beforeEntryId(),
+        entryEditor.extractGroupedAttraction(tripId, hostEntryId, attractionId, request.date(), request.alternativeId(),
+                request.beforeEntryId(),
                 start, ItineraryTransferDTO.toSummaries(request.transfersToRemoveAtInsertionPoint()),
                 ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
@@ -280,13 +281,13 @@ public class ItineraryEntryController {
     }
 
     @PutMapping("/entries/{entryId:\\d+}/position")
-    @Operation(summary = "Move an itinerary entry before another entry on a day, or to the end")
+    @Operation(summary = "Move an itinerary entry to a position on the main path or an existing alternative")
     @EntryUpdateResponses
     @TransferConflictResponse
     public ResponseEntity<Void> moveItineraryEntry(@PathVariable Long tripId, @PathVariable Long entryId,
             @RequestBody @Valid MoveItineraryEntryRequest request,
             @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
-        entryEditor.moveEntry(tripId, entryId, request.date(), request.beforeEntryId(), request.startOffset(),
+        entryEditor.moveEntry(tripId, entryId, request.date(), request.alternativeId(), request.beforeEntryId(), request.startOffset(),
                 request.transferSummariesToRemove(), ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }

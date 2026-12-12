@@ -28,6 +28,10 @@ export type ZoneReviewAction =
   | { kind: "preview"; preview: NonNullable<ErrorResponse["zonePreview"]> }
   | { kind: "stay"; preview: NonNullable<ErrorResponse["stayPreview"]> }
   | {
+      kind: "alternative";
+      preview: NonNullable<ErrorResponse["alternativePreview"]>;
+    }
+  | {
       kind: "blocked";
       preview: NonNullable<ErrorResponse["zonePreview"]>;
       message: string;
@@ -67,6 +71,19 @@ export function requireZoneReview(
     );
   }
   if (response?.status !== 409) return;
+  if (error.alternativePreview) {
+    const preview = error.alternativePreview;
+    if (!preview.timing?.start || !preview.timing.end) {
+      throw new PlanningSaveError(
+        "The alternative preview is incomplete. Try again.",
+        false
+      );
+    }
+    throw new ZoneReviewRequired(
+      { kind: "alternative", preview },
+      error.errorMessage ?? "Review the proposed alternative path."
+    );
+  }
   if (error.stayPreview) {
     throw new ZoneReviewRequired(
       { kind: "stay", preview: error.stayPreview },
@@ -122,7 +139,11 @@ export async function saveWithZoneReview(
       if (!(error instanceof ZoneReviewRequired) || !requestReview) throw error;
       const decision = await requestReview(error.action);
       if (decision === undefined) return false;
-      if (error.action.kind === "preview" || error.action.kind === "stay") {
+      if (
+        error.action.kind === "preview" ||
+        error.action.kind === "stay" ||
+        error.action.kind === "alternative"
+      ) {
         approval = decision;
       } else if (error.action.kind === "choice") {
         offsets.set(error.action.choices.entryId ?? 0, decision);

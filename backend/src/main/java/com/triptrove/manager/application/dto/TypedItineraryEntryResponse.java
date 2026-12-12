@@ -19,7 +19,8 @@ public record TypedItineraryEntryResponse(
         @Schema(description = "Entered transfer to the immediately following entry, if any.") ItineraryTransferDTO outgoingTransfer,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryDetails.EntryWarning> warnings,
         @Schema(description = "Mode and route names for a transport item.") TransportRouteDTO transport,
-        @Schema(description = "Shared accommodation details on both stay endpoints.") ItineraryStayResponse stay)
+        @Schema(description = "Shared accommodation details on both stay endpoints.") ItineraryStayResponse stay,
+        @Schema(description = "Absent for main-path entries.") Long alternativeId)
         implements GetItineraryResponse.Entry {
     static TypedItineraryEntryResponse from(TypedItineraryEntrySummary entry) {
         var stay = entry.stay();
@@ -28,6 +29,7 @@ public record TypedItineraryEntryResponse(
                 ItineraryTimingResponse.from(entry.timing()), entry.item().note(),
                 entry.outgoingTransfer() == null ? null : ItineraryTransferDTO.from(entry.outgoingTransfer()), entry.warnings(),
                 entry.item().transport() == null ? null : TransportRouteDTO.from(entry.item().transport(),
-                        entry.timing().destinationZone()), stay == null ? null : ItineraryStayResponse.from(stay));
+                        entry.timing().destinationZone()), stay == null ? null : ItineraryStayResponse.from(stay),
+                entry.alternativeId());
     }
 }

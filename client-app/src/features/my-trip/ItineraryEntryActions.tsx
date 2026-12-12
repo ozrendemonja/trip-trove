@@ -28,7 +28,13 @@ import {
   TransfersToRemoveList
 } from "./ItineraryTransfer";
 import { localClock, utcOffsetLabel } from "./itineraryClocks";
-import { isAttractionEntry, isStayEndpoint } from "./itineraryEntries";
+import {
+  canJoinAlternative,
+  isAttractionEntry,
+  isStayEndpoint,
+  pathsOnDay,
+  type DayPath
+} from "./itineraryEntries";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
 type Day = GetItineraryResponse["days"][number];
@@ -46,7 +52,7 @@ export function ItineraryEntryActions({
   onRemove
 }: {
   entry: Entry;
-  day: Day;
+  day: DayPath;
   index: number;
   days: readonly Day[];
   blocked: boolean;
@@ -60,11 +66,26 @@ export function ItineraryEntryActions({
   const [dialog, setDialog] = useState<"move" | "remove">();
   const [destination, setDestination] = useState("");
   const [beforeEntryId, setBeforeEntryId] = useState<number>();
+  const [alternativeId, setAlternativeId] = useState<number>();
   const destinationDay = days.find(
     (candidate) => candidate.date === destination
   );
   const attraction = isAttractionEntry(entry);
   const stay = isStayEndpoint(entry);
+  const destinationPaths = destinationDay
+    ? pathsOnDay(destinationDay).filter(
+        (path) => path.alternativeId === undefined || canJoinAlternative(entry)
+      )
+    : [];
+  const destinationPath = destinationPaths.find(
+    (path) => path.alternativeId === alternativeId
+  );
+  const canMoveStayOnDay =
+    stay &&
+    days.some(
+      (candidate) =>
+        candidate.date === day.date && pathsOnDay(candidate).length > 1
+    );
   const groupedAttractions = attraction ? entry.groupedAttractions : undefined;
   const groupTransfers =
     groupedAttractions?.length && dialog === "remove"
@@ -72,6 +93,7 @@ export function ItineraryEntryActions({
       : [];
   const selectDefaultPosition = (date: string): void => {
     setDestination(date);
+    setAlternativeId(date === day.date ? day.alternativeId : undefined);
     setBeforeEntryId(
       date === day.date ? day.entries[index + 1]?.entryId : undefined
     );
@@ -102,6 +124,7 @@ export function ItineraryEntryActions({
               onClick={() =>
                 onMove({
                   date: day.date,
+                  alternativeId: day.alternativeId,
                   beforeEntryId: day.entries[index - 1]?.entryId
                 })
               }
@@ -113,24 +136,27 @@ export function ItineraryEntryActions({
               onClick={() =>
                 onMove({
                   date: day.date,
+                  alternativeId: day.alternativeId,
                   beforeEntryId: day.entries[index + 2]?.entryId
                 })
               }
             >
               Move down
             </MenuItem>
-            {!stay && (
+            {(!stay || canMoveStayOnDay) && (
               <MenuItem
                 disabled={blocked}
                 onClick={() => {
                   selectDefaultPosition(
-                    days.find((candidate) => candidate.date !== day.date)
-                      ?.date ?? day.date
+                    (!stay &&
+                      days.find((candidate) => candidate.date !== day.date)
+                        ?.date) ||
+                      day.date
                   );
                   setDialog("move");
                 }}
               >
-                Move to day...
+                {stay ? "Move to path..." : "Move to day..."}
               </MenuItem>
             )}
             <MenuItem
@@ -161,26 +187,50 @@ export function ItineraryEntryActions({
           <DialogBody>
             <DialogTitle>
               {dialog === "move"
-                ? `Move ${entry.name} to day`
+                ? `Move ${entry.name} to ${stay ? "path" : "day"}`
                 : `Remove ${entry.name}?`}
             </DialogTitle>
             <DialogContent className={classes.positionFields}>
               {dialog === "move" ? (
                 <>
-                  <Field label="Day">
-                    <Select
-                      value={destination}
-                      onChange={(_event, { value }) =>
-                        selectDefaultPosition(value)
-                      }
-                    >
-                      {days.map(({ date }) => (
-                        <option key={date} value={date}>
-                          {formatDate(date)}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
+                  {!stay && (
+                    <Field label="Day">
+                      <Select
+                        value={destination}
+                        onChange={(_event, { value }) =>
+                          selectDefaultPosition(value)
+                        }
+                      >
+                        {days.map(({ date }) => (
+                          <option key={date} value={date}>
+                            {formatDate(date)}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  )}
+                  {destinationPaths.length > 1 && (
+                    <Field label="Path">
+                      <Select
+                        value={alternativeId ?? ""}
+                        onChange={(_event, { value }) => {
+                          setAlternativeId(value ? Number(value) : undefined);
+                          setBeforeEntryId(undefined);
+                        }}
+                      >
+                        {destinationPaths.map((path) => (
+                          <option
+                            key={path.alternativeId ?? "main"}
+                            value={path.alternativeId ?? ""}
+                          >
+                            {path.alternativeId === undefined
+                              ? "Main path"
+                              : `Alternative with ${path.entries[0].name}`}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  )}
                   <Field label="Position">
                     <Select
                       value={beforeEntryId ?? ""}
@@ -188,8 +238,12 @@ export function ItineraryEntryActions({
                         setBeforeEntryId(value ? Number(value) : undefined)
                       }
                     >
-                      <option value="">End of day</option>
-                      {destinationDay?.entries
+                      <option value="">
+                        {alternativeId === undefined
+                          ? "End of day"
+                          : "End of alternative"}
+                      </option>
+                      {destinationPath?.entries
                         .filter((item) => item.entryId !== entry.entryId)
                         .map(({ entryId, name }) => (
                           <option key={entryId} value={entryId}>
@@ -226,10 +280,10 @@ export function ItineraryEntryActions({
               {dialog === "move" ? (
                 <Button
                   appearance="primary"
-                  disabled={blocked || !destinationDay}
+                  disabled={blocked || !destinationPath}
                   onClick={() => {
                     close();
-                    onMove({ date: destination, beforeEntryId });
+                    onMove({ date: destination, beforeEntryId, alternativeId });
                   }}
                 >
                   Move entry

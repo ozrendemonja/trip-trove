@@ -45,7 +45,7 @@ import {
 import { entryWarningLabels, ItineraryWarning } from "./ItineraryWarning";
 import { attractionImportance } from "./UnscheduledAttractions";
 import { elapsedMinutes, localClock } from "./itineraryClocks";
-import { isAttractionEntry } from "./itineraryEntries";
+import { isAttractionEntry, isIfPassingBy } from "./itineraryEntries";
 import { hasVisitDurationFormat } from "./useItineraryScheduling";
 import type { ItineraryTimingEditing } from "./useItineraryTimingEdit";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
@@ -89,8 +89,10 @@ function candidatesFor(
   };
   const query = search.trim().toLocaleLowerCase();
   return candidates
-    .filter(({ attraction }) =>
-      attraction.name.toLocaleLowerCase().includes(query)
+    .filter(
+      ({ attraction }) =>
+        (host.alternativeId === undefined || isIfPassingBy(attraction)) &&
+        attraction.name.toLocaleLowerCase().includes(query)
     )
     .sort((left, right) => priority(left) - priority(right));
 }

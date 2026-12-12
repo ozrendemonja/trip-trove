@@ -7,5 +7,6 @@ import java.time.LocalDate;
 
 public record ItinerarySummaryRow(LocalDate tripStart, LocalDate tripEnd, String timeZone, LocalDate itineraryDate,
                                   Long entryId, Long attractionId, String attractionName, Integer position,
-                                  Boolean fixedStart, ItineraryTiming timing, ItineraryTransfer outgoingTransfer) {
+                                  Boolean fixedStart, ItineraryTiming timing, ItineraryTransfer outgoingTransfer,
+                                  Long alternativeId) {
 }

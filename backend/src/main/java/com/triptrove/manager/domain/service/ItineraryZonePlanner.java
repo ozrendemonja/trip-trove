@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.*;
 
@@ -34,16 +35,14 @@ final class ItineraryZonePlanner {
 
     static ItineraryZoneTimeline timeline(String initial, List<ItineraryTimingEditSummary> itinerary,
                                            Map<ItineraryEntry, ItineraryTransfer> transfers) {
-        return ItineraryZoneTimeline.of(initial, itinerary.stream().flatMap(
+        return ItineraryZoneTimeline.of(initial, itinerary.stream().filter(row -> row.alternativeId() == null).flatMap(
                 row -> ItineraryZoneTimeline.transitionsOf(row.timing(),
                         transfers.getOrDefault(row.entry(), row.entry().getOutgoingTransfer()))));
     }
 
     static void validateInheritedZones(List<ItineraryTimingEditSummary> itinerary,
                                        Map<ItineraryEntry, ItineraryTiming> proposed, String initial) {
-        var timeline = ItineraryZoneTimeline.of(initial, itinerary.stream().flatMap(row ->
-                ItineraryZoneTimeline.transitionsOf(proposed.getOrDefault(row.entry(), row.timing()),
-                        row.entry().getOutgoingTransfer())));
+        var timeline = timeline(initial, withTimings(itinerary, proposed));
         if (timeline.transitions().isEmpty()) {
             return;
         }
@@ -79,6 +78,17 @@ final class ItineraryZonePlanner {
 
     static boolean choosesZone(ItineraryTransfer transfer) {
         return transfer != null && transfer.destinationZone() != null;
+    }
+
+    static void requireNoAlternativeZoneChoice(Long alternativeId, String destinationZone) {
+        if (alternativeId != null && destinationZone != null) {
+            throw alternativeZoneConflict();
+        }
+    }
+
+    static BaseApiException alternativeZoneConflict() {
+        return new BaseApiException("The alternative cannot replace or contain a zone-changing journey",
+                RESOURCE_HAS_DEPENDENCIES, ItineraryDependency.ALTERNATIVE_ZONE);
     }
 
     static Map<ItineraryEntry, ItineraryTransfer> withoutTransfers(List<ItineraryTimingEditSummary> itinerary,
@@ -120,8 +130,31 @@ final class ItineraryZonePlanner {
     static void mapRoute(List<ItineraryTimingEditSummary> proposed, Map<ItineraryEntry, ItineraryTiming> timingOverrides,
                          Map<ItineraryEntry, ItineraryTransfer> transfers, String initial, ItineraryZoneReview review,
                          Map<ItineraryEntry, ItineraryTiming> timings) {
-        mapTimings(proposed, timingOverrides, transfers, ItineraryTiming.requireNamedZone(initial), review, timings);
+        var main = proposed.stream().filter(row -> row.alternativeId() == null).toList();
+        mapTimings(main, timingOverrides, transfers, ItineraryTiming.requireNamedZone(initial), review, timings);
+        var alternatives = proposed.stream().filter(row -> row.alternativeId() != null)
+                .collect(Collectors.groupingBy(ItineraryTimingEditSummary::alternativeId, LinkedHashMap::new,
+                        Collectors.toList()));
+        if (!alternatives.isEmpty()) {
+            var inherited = timeline(initial, withTimings(main, timings), transfers);
+            for (var path : alternatives.values()) {
+                var first = path.getFirst();
+                var start = timingOverrides.getOrDefault(first.entry(), first.timing()).start().toInstant();
+                mapTimings(path, timingOverrides, transfers, inherited.at(start), review, timings);
+                for (var row : path) {
+                    if (!inherited.at(timings.get(row.entry()).start().toInstant()).getId()
+                            .equals(timings.get(row.entry()).zone())) {
+                        throw alternativeZoneConflict();
+                    }
+                }
+            }
+        }
         validateStayZones(proposed, timings);
+    }
+
+    private static List<ItineraryTimingEditSummary> withTimings(List<ItineraryTimingEditSummary> rows,
+                                                                Map<ItineraryEntry, ItineraryTiming> timings) {
+        return rows.stream().map(row -> row.withTiming(timings.getOrDefault(row.entry(), row.timing()))).toList();
     }
 
     static void validateStayZones(List<ItineraryTimingEditSummary> proposed, Map<ItineraryEntry, ItineraryTiming> timings) {

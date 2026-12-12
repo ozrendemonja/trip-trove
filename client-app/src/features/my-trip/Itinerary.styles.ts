@@ -268,7 +268,7 @@ export const useClasses = makeStyles({
   timeline: {
     "--clock-width": "max(48px, 5.5ch)",
     ":has([data-clock-seconds])": { "--clock-width": "8.5ch" },
-    "--rail-width": "28px",
+    "--rail-width": "calc(28px + var(--alternative-lanes, 0px))",
     "--rail-start": `calc(var(--clock-width) + ${tokens.spacingHorizontalS})`,
     "--body-start": `calc(var(--rail-start) + var(--rail-width) + ${tokens.spacingHorizontalS})`,
     position: "relative",
@@ -287,6 +287,19 @@ export const useClasses = makeStyles({
       width: "2px",
       backgroundColor: tokens.colorNeutralStroke2
     }
+  },
+  pathList: {
+    display: "contents"
+  },
+  alternativeRails: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    pointerEvents: "none",
+    fill: "none",
+    stroke: tokens.colorNeutralStroke2,
+    strokeWidth: 2
   },
   transferLine: {
     justifySelf: "start",
@@ -414,6 +427,7 @@ export const useClasses = makeStyles({
     placeItems: "center",
     width: "16px",
     height: "20px",
+    marginInlineStart: "var(--alternative-offset, 0px)",
     backgroundColor: tokens.colorNeutralBackground1,
     color: tokens.colorNeutralForeground2,
     "& svg": { width: "16px", height: "16px" }
@@ -557,7 +571,8 @@ export const useClasses = makeStyles({
   },
   timelineConnector: {
     position: "relative",
-    paddingInlineStart: "var(--rail-start)"
+    paddingInlineStart:
+      "calc(var(--rail-start) + var(--alternative-offset, 0px))"
   },
   gapItemActions: {
     display: "flex",

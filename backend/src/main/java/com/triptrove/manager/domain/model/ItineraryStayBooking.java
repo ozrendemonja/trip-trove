@@ -10,8 +10,8 @@ import java.time.LocalTime;
 @Embeddable
 public record ItineraryStayBooking(
         @Column(nullable = false) String name,
-        @Column(name = "hotel_check_in_from") @JdbcTypeCode(SqlTypes.LOCAL_TIME) LocalTime hotelCheckInFrom,
-        @Column(name = "hotel_check_out_by") @JdbcTypeCode(SqlTypes.LOCAL_TIME) LocalTime hotelCheckOutBy,
+        @Column(name = "check_in_from") @JdbcTypeCode(SqlTypes.LOCAL_TIME) LocalTime checkInFrom,
+        @Column(name = "check_out_by") @JdbcTypeCode(SqlTypes.LOCAL_TIME) LocalTime checkOutBy,
         @Column(length = 512) String note) {
     public ItineraryStayBooking {
         if (name == null || name.isBlank() || name.length() > 255) {

@@ -11,11 +11,11 @@ public record ItineraryStayResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long stayId,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) LocalDate arrivalDate,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int nights,
-        String hotelCheckInFrom, String hotelCheckOutBy, String note) {
+        String checkInFrom, String checkOutBy, String note) {
     static ItineraryStayResponse from(ItineraryStayDetails stay) {
         var booking = stay.booking();
         return new ItineraryStayResponse(stay.stayId(), stay.arrivalDate(), stay.nights(),
-                booking.hotelCheckInFrom() == null ? null : booking.hotelCheckInFrom().toString(),
-                booking.hotelCheckOutBy() == null ? null : booking.hotelCheckOutBy().toString(), booking.note());
+                booking.checkInFrom() == null ? null : booking.checkInFrom().toString(),
+                booking.checkOutBy() == null ? null : booking.checkOutBy().toString(), booking.note());
     }
 }

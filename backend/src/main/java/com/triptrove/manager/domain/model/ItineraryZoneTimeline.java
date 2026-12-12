@@ -43,18 +43,28 @@ public record ItineraryZoneTimeline(ZoneId initial, List<Transition> transitions
 
     public ItineraryTiming resolve(LocalDate date, LocalTime clock, int minutes, String offset, String name,
                                    Predicate<ItineraryTiming> fits) {
-        return resolve(date, clock, minutes, offset, name, fits, false);
+        return resolve(date, clock, minutes, offset, name, fits, null, false);
+    }
+
+    public ItineraryTiming resolve(LocalDate date, LocalTime clock, int minutes, String offset, String name,
+                                   Predicate<ItineraryTiming> fits, Long timeChoiceKey) {
+        return resolve(date, clock, minutes, offset, name, fits, timeChoiceKey, false);
     }
 
     public ItineraryTiming moveToDateKeepingStartTime(LocalDate newDate, ItineraryTiming savedTiming,
                                                       String startOffset, String entryName,
                                                       Predicate<ItineraryTiming> fitsItinerary) {
+        return moveToDateKeepingStartTime(newDate, savedTiming, startOffset, entryName, fitsItinerary, null);
+    }
+
+    public ItineraryTiming moveToDateKeepingStartTime(LocalDate newDate, ItineraryTiming savedTiming,
+            String startOffset, String entryName, Predicate<ItineraryTiming> fitsItinerary, Long timeChoiceKey) {
         return resolve(newDate, savedTiming.startTime(), savedTiming.plannedMinutes(), startOffset, entryName,
-                fitsItinerary, true).withDestinationZone(savedTiming.destinationZone());
+                fitsItinerary, timeChoiceKey, true).withDestinationZone(savedTiming.destinationZone());
     }
 
     private ItineraryTiming resolve(LocalDate date, LocalTime clock, int minutes, String offset, String name,
-                                     Predicate<ItineraryTiming> fits, boolean offerRepeatedStarts) {
+                                     Predicate<ItineraryTiming> fits, Long timeChoiceKey, boolean offerRepeatedStarts) {
         if (transitions.isEmpty()) {
             return ItineraryTiming.atLocalStart(date, clock, initial, minutes, offset);
         }
@@ -78,7 +88,7 @@ public record ItineraryZoneTimeline(ZoneId initial, List<Transition> transitions
         candidates.sort(Comparator.comparing(timing -> timing.start().toInstant()));
         var fitting = candidates.stream().filter(fits).toList();
         if (fitting.size() > 1) {
-            throw ItineraryZoneStartChoices.required(null, name, fitting);
+            throw ItineraryZoneStartChoices.required(timeChoiceKey, name, fitting);
         }
         if (!fitting.isEmpty()) {
             return fitting.getFirst();

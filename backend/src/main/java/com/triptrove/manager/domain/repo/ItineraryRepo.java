@@ -61,13 +61,14 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     @Query("""
             SELECT new com.triptrove.manager.domain.repo.ItinerarySummaryRow(
                 trip.from, trip.to, itinerary.timeZone, day.date, entry.id, entry.attractionId,
-                COALESCE(attraction.name, entry.itemDisplayName),
+                COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
                 entry.position, entry.fixedStart, entry.timing, entry.outgoingTransfer)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             LEFT JOIN itinerary.days day
             LEFT JOIN ItineraryEntry entry ON entry.tripId = itinerary.tripId AND entry.timing.date = day.date
             LEFT JOIN Attraction attraction ON attraction.id = entry.attractionId
+            LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             WHERE itinerary.tripId = :tripId
             """)
     List<ItinerarySummaryRow> findSummaryRowsByTripId(Long tripId);
@@ -106,12 +107,18 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryDateContentSummary(
                 trip.from, trip.to, itinerary.timeZone, day.id, day.date, day.note,
-                entry.id, COALESCE(attraction.name, entry.itemDisplayName), entry.fixedStart, entry.timing, entry.outgoingTransfer)
+                entry.id, CASE
+                    WHEN entry.typedItem.kind = CHECK_IN THEN CONCAT('Check-in: ', stay.booking.name)
+                    WHEN entry.typedItem.kind = CHECK_OUT THEN CONCAT('Check-out: ', stay.booking.name)
+                    ELSE COALESCE(attraction.name, entry.itemDisplayName)
+                END,
+                entry.fixedStart, entry.timing, entry.outgoingTransfer)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             JOIN itinerary.days day
             LEFT JOIN ItineraryEntry entry ON entry.tripId = itinerary.tripId AND entry.timing.date = day.date
             LEFT JOIN Attraction attraction ON attraction.id = entry.attractionId
+            LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             WHERE itinerary.tripId = :tripId
             ORDER BY day.date, entry.position
             """)
@@ -144,7 +151,8 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 entry.typedItem, entry.itemChangedSinceCheck, itinerary.datesChangedSinceCheck,
                 (SELECT cast(function('itinerary_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
                     saved.datesChangedSinceCheck) AS String)
-                 FROM Itinerary saved WHERE saved.tripId = :tripId))
+                 FROM Itinerary saved WHERE saved.tripId = :tripId),
+                entry.stayId, stay.booking, checkIn.timing.date, checkOut.timing.date)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             LEFT JOIN ItineraryDay day ON day.itinerary = itinerary
@@ -167,6 +175,9 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
             LEFT JOIN attraction.country country
             LEFT JOIN ItineraryEntry entry ON entry.tripId = trip.id
                 AND (entry.attractionId = attraction.id OR entry.id = subject.itemEntryId)
+            LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
+            LEFT JOIN ItineraryEntry checkIn ON checkIn.stayId = stay.id AND checkIn.typedItem.kind = CHECK_IN
+            LEFT JOIN ItineraryEntry checkOut ON checkOut.stayId = stay.id AND checkOut.typedItem.kind = CHECK_OUT
             LEFT JOIN ItineraryGroupedAttraction member ON member.tripId = trip.id AND member.attractionId = attraction.id
             LEFT JOIN TripAttractionWatchedSource source ON source.tripId = :tripId
                 AND source.tripAttractionId = tripAttraction.id AND (entry.id IS NOT NULL OR member.id IS NOT NULL)

@@ -26,6 +26,7 @@ export class BoardRemovalReviewError extends PlanningSaveError {}
 
 export type ZoneReviewAction =
   | { kind: "preview"; preview: NonNullable<ErrorResponse["zonePreview"]> }
+  | { kind: "stay"; preview: NonNullable<ErrorResponse["stayPreview"]> }
   | {
       kind: "blocked";
       preview: NonNullable<ErrorResponse["zonePreview"]>;
@@ -66,6 +67,12 @@ export function requireZoneReview(
     );
   }
   if (response?.status !== 409) return;
+  if (error.stayPreview) {
+    throw new ZoneReviewRequired(
+      { kind: "stay", preview: error.stayPreview },
+      error.errorMessage ?? "Review the proposed stay changes."
+    );
+  }
   if (error.zonePreview) {
     if (!error.zonePreview.approval || !error.zonePreview.entries) {
       throw new PlanningSaveError(
@@ -115,7 +122,7 @@ export async function saveWithZoneReview(
       if (!(error instanceof ZoneReviewRequired) || !requestReview) throw error;
       const decision = await requestReview(error.action);
       if (decision === undefined) return false;
-      if (error.action.kind === "preview") {
+      if (error.action.kind === "preview" || error.action.kind === "stay") {
         approval = decision;
       } else if (error.action.kind === "choice") {
         offsets.set(error.action.choices.entryId ?? 0, decision);

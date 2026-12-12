@@ -18,6 +18,7 @@ import type {
   GetItineraryResponse,
   GetSearchAttractionResponse,
   ItineraryRemovalRequest,
+  ItineraryStayPreviewResponse,
   ItineraryTransferDto,
   MoveItineraryEntryRequest,
   TypedItineraryEntryResponse,
@@ -1116,6 +1117,389 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
     });
     await user.click(edit.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(flight).toHaveFocus());
+  }
+};
+
+export const RecoversALinkedStayAfterLostReply: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = itineraryFixture<ItineraryEntry>(
+        "2099-06-10",
+        "2099-06-24"
+      );
+      const stay = {
+        stayId: 7,
+        arrivalDate: "2099-06-10",
+        nights: 1,
+        hotelCheckInFrom: "15:00",
+        hotelCheckOutBy: "11:00"
+      };
+      itemWrites.mockClear();
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(
+        `${itineraryUrl}/stays`,
+        (_schema, request) => {
+          itemWrites(JSON.parse(request.requestBody));
+          saved.timeZone = "Europe/Rome";
+          saved.days[0].entries = [
+            {
+              entryId: 55,
+              kind: "CHECK_IN",
+              name: "Hotel Danube",
+              fixedStart: false,
+              warnings: [],
+              timing: {
+                start: "2099-06-10T18:30+02:00",
+                end: "2099-06-10T18:45+02:00",
+                zone: "Europe/Rome"
+              },
+              stay
+            }
+          ];
+          saved.days[1].entries = [
+            {
+              entryId: 56,
+              kind: "CHECK_OUT",
+              name: "Hotel Danube",
+              fixedStart: false,
+              warnings: [],
+              timing: {
+                start: "2099-06-11T09:00+02:00",
+                end: "2099-06-11T09:15+02:00",
+                zone: "Europe/Rome"
+              },
+              stay
+            }
+          ];
+          return new MirageResponse(500);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await user.click(
+      await canvas.findByRole("button", { name: /Add item to .*Jun 10/ })
+    );
+    await user.click(await body.findByRole("menuitem", { name: "Stay..." }));
+    const dialog = within(
+      await body.findByRole("dialog", { name: "Add stay" })
+    );
+    const checkIn = dialog.getByLabelText(/^Check-in start/);
+    const checkOut = dialog.getByLabelText(/^Check-out start/);
+    const hotelCheckIn = dialog.getByLabelText(/^Hotel check-in from/);
+    const hotelCheckOut = dialog.getByLabelText(/^Hotel check-out by/);
+    await expect(hotelCheckIn).toHaveValue("");
+    await expect(hotelCheckOut).toHaveValue("");
+    fireEvent.change(hotelCheckIn, { target: { value: "15:00" } });
+    fireEvent.change(hotelCheckOut, { target: { value: "11:00" } });
+    await expect(checkIn).toHaveValue("");
+    await expect(checkOut).toHaveValue("");
+    await expect(
+      dialog.getByRole("button", { name: "Add stay" })
+    ).toBeDisabled();
+    await user.type(
+      dialog.getByRole("textbox", { name: "Stay name" }),
+      "Hotel Danube"
+    );
+    fireEvent.change(checkIn, { target: { value: "18:30" } });
+    fireEvent.change(checkOut, { target: { value: "09:00" } });
+    await user.type(
+      dialog.getByRole("combobox", { name: "Itinerary time zone" }),
+      "Europe/Rome"
+    );
+    await user.click(dialog.getByRole("button", { name: "Add stay" }));
+    await user.click(
+      await dialog.findByRole("button", { name: "Inspect saved itinerary" })
+    );
+    await expect(
+      await canvas.findByRole("listitem", { name: "Check-in: Hotel Danube" })
+    ).toBeVisible();
+    await expect(
+      body.queryByRole("dialog", { name: "Add stay" })
+    ).not.toBeInTheDocument();
+    await user.click(canvas.getByRole("button", { name: "Next day" }));
+    await expect(
+      await canvas.findByRole("listitem", { name: "Check-out: Hotel Danube" })
+    ).toBeVisible();
+    await expect(itemWrites).toHaveBeenCalledTimes(1);
+    await expect(itemWrites).toHaveBeenCalledWith({
+      stay: {
+        name: "Hotel Danube",
+        arrivalDate: "2099-06-10",
+        nights: 1,
+        hotelCheckInFrom: "15:00",
+        hotelCheckOutBy: "11:00"
+      },
+      checkInStart: "18:30",
+      checkOutStart: "09:00",
+      timeZone: "Europe/Rome"
+    });
+  }
+};
+
+export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = itineraryFixture<ItineraryEntry>(
+        "2099-06-10",
+        "2099-06-24"
+      );
+      saved.timeZone = "Europe/Rome";
+      const stay = {
+        stayId: 7,
+        arrivalDate: "2099-06-10",
+        nights: 1,
+        note: "Booking under Ana"
+      };
+      const transfer = {
+        fromEntryId: 56,
+        toEntryId: 65,
+        mode: "WALKING",
+        minutes: 5,
+        note: "Via the bridge"
+      } satisfies ItineraryTransferDto;
+      const checkIn: TypedItineraryEntryResponse = {
+        entryId: 55,
+        kind: "CHECK_IN",
+        name: "Hotel Danube",
+        fixedStart: false,
+        timing: {
+          start: "2099-06-10T18:30+02:00",
+          end: "2099-06-10T18:45+02:00",
+          zone: "Europe/Rome"
+        },
+        warnings: [],
+        stay
+      };
+      const checkOut: TypedItineraryEntryResponse = {
+        entryId: 56,
+        kind: "CHECK_OUT",
+        name: "Hotel Danube",
+        fixedStart: false,
+        timing: {
+          start: "2099-06-11T09:00+02:00",
+          end: "2099-06-11T09:15+02:00",
+          zone: "Europe/Rome"
+        },
+        warnings: [],
+        stay,
+        note: "Return the key",
+        outgoingTransfer: transfer
+      };
+      const station: TypedItineraryEntryResponse = {
+        entryId: 65,
+        kind: "OTHER",
+        name: "Walk to station",
+        fixedStart: false,
+        warnings: [],
+        timing: {
+          start: "2099-06-11T10:00+02:00",
+          end: "2099-06-11T10:30+02:00",
+          zone: "Europe/Rome"
+        }
+      };
+      saved.days[0].entries = [checkIn];
+      saved.days[1].entries = [checkOut, station];
+      saved.days[2].entries = [
+        {
+          ...station,
+          entryId: 66,
+          name: "Collect tickets",
+          timing: {
+            start: "2099-06-12T10:00+02:00",
+            end: "2099-06-12T10:30+02:00",
+            zone: "Europe/Rome"
+          }
+        }
+      ];
+      const review = (
+        stayPreview: ItineraryStayPreviewResponse
+      ): MirageResponse =>
+        new MirageResponse(
+          409,
+          {},
+          {
+            errorCode: "RESOURCE_HAS_DEPENDENCIES",
+            errorMessage: "Review and confirm the linked stay changes.",
+            stayPreview
+          }
+        );
+      itemWrites.mockClear();
+      compositionWrites.mockClear();
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.put(
+        `${itineraryUrl}/stays/7`,
+        (_schema, request) => {
+          itemWrites(JSON.parse(request.requestBody));
+          return review({
+            action: "EDIT",
+            approval: "stay-edit",
+            name: "Hotel Danube",
+            arrivalDate: "2099-06-11",
+            nights: 1,
+            transfersToRemove: [
+              { fromName: "Hotel Danube", toName: station.name, transfer }
+            ],
+            entries: [
+              {
+                entryId: 55,
+                name: "Check-in: Hotel Danube",
+                before: checkIn.timing,
+                after: {
+                  zone: "Europe/Rome",
+                  start: "2099-06-11T09:45+02:00",
+                  end: "2099-06-11T10:00+02:00"
+                }
+              },
+              {
+                entryId: 56,
+                name: "Check-out: Hotel Danube",
+                before: checkOut.timing,
+                after: {
+                  zone: "Europe/Rome",
+                  start: "2099-06-12T09:45+02:00",
+                  end: "2099-06-12T10:00+02:00"
+                }
+              }
+            ]
+          });
+        },
+        { timing: 0 }
+      );
+      server.del(
+        `${itineraryUrl}/entries/56`,
+        (_schema, request) => {
+          const approval = request.requestHeaders["x-itinerary-zone-review"];
+          compositionWrites(approval);
+          switch (approval) {
+            case "stay-remove":
+              saved.days[0].entries = [];
+              saved.days[1].entries = [station];
+              return new MirageResponse(204);
+            default:
+              return review({
+                action: "REMOVE",
+                approval: "stay-remove",
+                name: "Hotel Danube",
+                arrivalDate: stay.arrivalDate,
+                nights: 1,
+                removedNotes: { stay: stay.note, checkOut: checkOut.note },
+                transfersToRemove: [
+                  { fromName: "Hotel Danube", toName: station.name, transfer }
+                ],
+                entries: [
+                  {
+                    entryId: 55,
+                    name: "Check-in: Hotel Danube",
+                    before: checkIn.timing
+                  },
+                  {
+                    entryId: 56,
+                    name: "Check-out: Hotel Danube",
+                    before: checkOut.timing
+                  }
+                ]
+              });
+          }
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await user.click(await canvas.findByRole("button", { name: "Next day" }));
+    const departure = within(
+      await canvas.findByRole("listitem", { name: "Check-out: Hotel Danube" })
+    );
+    await user.click(departure.getByRole("button", { name: "Hotel Danube" }));
+    const editor = within(
+      await body.findByRole("dialog", { name: "Edit stay" })
+    );
+    await expect(
+      editor.getByRole("textbox", { name: "Stay note" })
+    ).toHaveValue("Booking under Ana");
+    fireEvent.change(editor.getByLabelText(/^Arrival date/), {
+      target: { value: "2099-06-11" }
+    });
+    const checkInPosition = editor.getByRole("combobox", {
+      name: "Check-in position"
+    });
+    await expect(checkInPosition).toHaveValue("");
+    await expect(
+      editor.getByRole("combobox", { name: "Check-out position" })
+    ).toHaveValue("66");
+    await user.selectOptions(
+      checkInPosition,
+      editor.getByRole("option", { name: "Before Walk to station" })
+    );
+    await user.click(editor.getByRole("button", { name: "Save stay" }));
+    const preview = within(
+      await body.findByRole("dialog", { name: "Review stay changes" })
+    );
+    await waitFor(() =>
+      expect(preview.getByText("Via the bridge")).toBeVisible()
+    );
+    await user.click(preview.getByRole("button", { name: "Cancel" }));
+    await expect(itemWrites).toHaveBeenCalledTimes(1);
+    await expect(itemWrites).toHaveBeenCalledWith({
+      stay: {
+        name: "Hotel Danube",
+        arrivalDate: "2099-06-11",
+        nights: 1,
+        note: "Booking under Ana"
+      },
+      checkInPosition: { beforeEntryId: 65 },
+      checkOutPosition: { beforeEntryId: 66 },
+      checkOutNote: "Return the key"
+    });
+    await waitFor(() =>
+      expect(editor.getByRole("button", { name: "Cancel" })).toBeEnabled()
+    );
+    await user.click(editor.getByRole("button", { name: "Cancel" }));
+
+    await user.click(
+      departure.getByRole("button", { name: "Actions for Hotel Danube" })
+    );
+    await expect(
+      body.queryByRole("menuitem", { name: "Move to day..." })
+    ).not.toBeInTheDocument();
+    await user.click(
+      await body.findByRole("menuitem", { name: "Remove whole stay..." })
+    );
+    const removal = within(
+      await body.findByRole("dialog", { name: "Remove stay at Hotel Danube?" })
+    );
+    await waitFor(() =>
+      expect(removal.getByText("Stay note: Booking under Ana")).toBeVisible()
+    );
+    await expect(
+      removal.getByText("Check-out entry note: Return the key")
+    ).toBeVisible();
+    await expect(removal.getByText("Via the bridge")).toBeVisible();
+    await expect(compositionWrites).toHaveBeenCalledTimes(1);
+    await user.click(removal.getByRole("button", { name: "Remove stay" }));
+    await waitFor(() =>
+      expect(
+        canvas.queryByRole("listitem", { name: "Check-out: Hotel Danube" })
+      ).not.toBeInTheDocument()
+    );
+    await user.click(canvas.getByRole("button", { name: "Previous day" }));
+    await expect(
+      canvas.queryByRole("listitem", { name: "Check-in: Hotel Danube" })
+    ).not.toBeInTheDocument();
+    await expect(compositionWrites).toHaveBeenCalledTimes(2);
+    await expect(compositionWrites).toHaveBeenLastCalledWith("stay-remove");
   }
 };
 

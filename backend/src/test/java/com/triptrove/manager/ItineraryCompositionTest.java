@@ -5,12 +5,14 @@ import com.triptrove.manager.application.dto.AddItineraryItemRequest;
 import com.triptrove.manager.application.dto.AttractionCategoryDTO;
 import com.triptrove.manager.application.dto.AttractionTypeDTO;
 import com.triptrove.manager.application.dto.CheckItineraryRequest;
+import com.triptrove.manager.application.dto.CreateItineraryStayRequest;
 import com.triptrove.manager.application.dto.DateSpanDTO;
 import com.triptrove.manager.application.dto.ExtractGroupedAttractionRequest;
 import com.triptrove.manager.application.dto.GetItineraryResponse;
 import com.triptrove.manager.application.dto.GetItineraryResponse.ChangeNotice.SourceChange;
 import com.triptrove.manager.application.dto.ItineraryItemFields;
 import com.triptrove.manager.application.dto.ItineraryRemovalRequest;
+import com.triptrove.manager.application.dto.ItineraryStayFields;
 import com.triptrove.manager.application.dto.ItineraryTransferDTO;
 import com.triptrove.manager.application.dto.JoinItineraryAttractionRequest;
 import com.triptrove.manager.application.dto.LocationDTO;
@@ -39,6 +41,7 @@ import com.triptrove.manager.application.dto.UpdateItineraryEntryEndRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryFixedStartRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryPlannedLengthRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryEntryStartRequest;
+import com.triptrove.manager.application.dto.UpdateItineraryStayRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryTimeZoneRequest;
 import com.triptrove.manager.application.dto.UpdateItineraryTransferRequest;
 import com.triptrove.manager.application.dto.UpdateTripAttractionMustVisitRequest;
@@ -94,6 +97,370 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
 
     @Autowired
     private JsonMapper mapper;
+
+    @Test
+    void aStayRequestsBothActualStartsAndIsSavedOnlyWithBothIntervalsAcrossDst() throws Exception {
+        var arrival = LocalDate.of(2027, 3, 27);
+        seedTrip(arrival, arrival.plusDays(3));
+        var twoNights = new ItineraryStayFields("Hotel Danube", arrival, BigDecimal.TWO, null, null, "Booking under Ana");
+        addStay(new CreateItineraryStayRequest(twoNights, null, null, null, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value("Enter the required timing details to add this stay."))
+                .andExpect(jsonPath("$.schedulingInputs.requiredInputs",
+                        contains("CHECK_IN_START", "CHECK_OUT_START", "TIME_ZONE")));
+
+        var oneNight = new ItineraryStayFields("Hotel Danube", arrival, BigDecimal.ONE, "15:00", "11:00", null);
+        addStay(new CreateItineraryStayRequest(oneNight, null, "18:30", "02:30", "Europe/Belgrade"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "That start clock does not occur in Europe/Belgrade on this date. Choose another time."));
+        saved().andExpect(jsonPath("$.days[*].entries[*]").isEmpty())
+                .andExpect(jsonPath("$.timeZone").doesNotExist());
+
+        addStay(new CreateItineraryStayRequest(twoNights, null, "18:30", "09:00", "Europe/Belgrade"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost" + ITINERARY))
+                .andExpect(content().string(""));
+
+        var response = saved().andExpect(jsonPath("$.days[*].entries[*].kind", contains("CHECK_IN", "CHECK_OUT")))
+                .andExpect(jsonPath("$.days[0].entries[0].name").value("Hotel Danube"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-27T18:30+01:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-27T18:45+01:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(false))
+                .andExpect(jsonPath("$.days[1].entries").isEmpty())
+                .andExpect(jsonPath("$.days[2].entries[0].timing.start").value("2027-03-29T09:00+02:00"))
+                .andExpect(jsonPath("$.days[2].entries[0].timing.end").value("2027-03-29T09:15+02:00"))
+                .andExpect(jsonPath("$.days[2].entries[0].fixedStart").value(false))
+                .andExpect(jsonPath("$.days[2].entries[0].stay.nights").value(2))
+                .andExpect(jsonPath("$.days[2].entries[0].stay.note").value("Booking under Ana"))
+                .andExpect(jsonPath("$.days[2].entries[0].stay.hotelCheckInFrom").doesNotExist())
+                .andExpect(jsonPath("$.days[2].entries[0].stay.hotelCheckOutBy").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat((Object) JsonPath.read(response, "$.days[0].entries[0].stay"))
+                .isEqualTo(JsonPath.read(response, "$.days[2].entries[0].stay"));
+    }
+
+    @Test
+    void movingAStayToEmptyDatesKeepsBothUnlockedClocksAndRequiresOneConfirmation() throws Exception {
+        var firstDate = LocalDate.of(2027, 3, 26);
+        seedTrip(firstDate, firstDate.plusDays(7));
+        var arrival = firstDate.plusDays(4);
+        var stay = new ItineraryStayFields("Hotel Danube", arrival, BigDecimal.TWO, "15:00", "11:00", "Booking under Ana");
+        addStay(new CreateItineraryStayRequest(stay, null, "18:30", "09:00", "Europe/Belgrade"))
+                .andExpect(status().isNoContent());
+        var before = saved().andReturn().getResponse().getContentAsString();
+        int stayId = JsonPath.read(before, "$.days[4].entries[0].stay.stayId");
+        int checkIn = JsonPath.read(before, "$.days[4].entries[0].entryId");
+        int checkOut = JsonPath.read(before, "$.days[6].entries[0].entryId");
+        var replacement = new ItineraryStayFields("Hotel Danube", firstDate.plusDays(1), BigDecimal.ONE,
+                "15:00", "11:00", "Booking under Ana");
+        var edit = new UpdateItineraryStayRequest(replacement, null, null, "Ask at reception", "Return the key");
+
+        var preview = editStay(stayId, edit, HttpHeaders.EMPTY).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value("Review and confirm the linked stay changes."))
+                .andExpect(jsonPath("$.stayPreview.entries[*].entryId", contains(checkIn, checkOut)))
+                .andExpect(jsonPath("$.stayPreview.entries[*].after.start",
+                        contains("2027-03-27T18:30+01:00", "2027-03-28T09:00+02:00")))
+                .andReturn().getResponse().getContentAsString();
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+        editStay(stayId, edit, zoneReviewHeader(JsonPath.read(preview, "$.stayPreview.approval")))
+                .andExpect(status().isNoContent());
+
+        saved().andExpect(jsonPath("$.days[*].entries[*].entryId", contains(checkIn, checkOut)))
+                .andExpect(jsonPath("$.days[1].entries[0].stay.stayId").value(stayId))
+                .andExpect(jsonPath("$.days[1].entries[0].stay.nights").value(1))
+                .andExpect(jsonPath("$.days[1].entries[0].timing.start").value("2027-03-27T18:30+01:00"))
+                .andExpect(jsonPath("$.days[1].entries[0].fixedStart").value(false))
+                .andExpect(jsonPath("$.days[1].entries[0].note").value("Ask at reception"))
+                .andExpect(jsonPath("$.days[2].entries[0].timing.start").value("2027-03-28T09:00+02:00"))
+                .andExpect(jsonPath("$.days[2].entries[0].fixedStart").value(false))
+                .andExpect(jsonPath("$.days[2].entries[0].note").value("Return the key"));
+    }
+
+    @Test
+    void occupiedNightsNameTheConflictAndARetryDoesNotDuplicateTheStay() throws Exception {
+        seedTrip(TODAY, TODAY.plusDays(4));
+        var hotel = new ItineraryStayFields("Hotel Danube", TODAY, BigDecimal.TWO, null, null, null);
+        var request = new CreateItineraryStayRequest(hotel, null, "18:30", "09:00", "Europe/Belgrade");
+        addStay(request).andExpect(status().isNoContent());
+        var savedStay = saved().andReturn().getResponse().getContentAsString();
+
+        addStay(request).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "The night of 2027-03-29 is already covered by \"Hotel Danube\". Edit or remove that stay first."));
+        var overlap = new ItineraryStayFields("Guesthouse", TOMORROW, BigDecimal.ONE, null, null, null);
+        addStay(new CreateItineraryStayRequest(overlap, null, null, null, null)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "The night of 2027-03-30 is already covered by \"Hotel Danube\". Edit or remove that stay first."));
+        saved().andExpect(content().json(savedStay, JsonCompareMode.STRICT));
+
+        var next = new ItineraryStayFields("Guesthouse", TODAY.plusDays(2), BigDecimal.ONE, "15:00", null, null);
+        addStay(new CreateItineraryStayRequest(next, null, null, "10:00", null)).andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[2].entries[*].kind", contains("CHECK_OUT", "CHECK_IN")))
+                .andExpect(jsonPath("$.days[2].entries[1].timing.start").value("2027-03-31T09:15+02:00"))
+                .andExpect(jsonPath("$.days[2].entries[1].stay.hotelCheckInFrom").value("15:00"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "2027-03-28|1|09:00|There is no itinerary day for 2027-03-28. Choose another day.",
+            "2027-03-29|2|09:00|Check-out for \"Hotel Danube\" must be on or before the last trip date, 2027-03-30.",
+            "2027-03-29|1|23:55|Hotel Danube would end after the trip, which ends on 2027-03-30.",
+            "2027-03-29|0|09:00|{stay.wholeNights = enter a positive whole number of nights}",
+            "2027-03-29|1.5|09:00|{stay.wholeNights = enter a positive whole number of nights}"
+    }, delimiter = '|')
+    void rejectsStayDatesOrNightCountsThatCannotFit(LocalDate arrival, BigDecimal nights, String checkOut, String message)
+            throws Exception {
+        seedTrip();
+        var stay = new ItineraryStayFields("Hotel Danube", arrival, nights, null, null, null);
+        addStay(new CreateItineraryStayRequest(stay, null, "18:30", checkOut, "Europe/Belgrade"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(message));
+        saved().andExpect(jsonPath("$.days[*].entries[*]").isEmpty());
+    }
+
+    @Test
+    void proposesBothMainPathPositionsAndLetsTheUserReviewDifferentPositions() throws Exception {
+        seedTrip(TODAY, TODAY.plusDays(5));
+        var original = new ItineraryStayFields("Hotel Danube", TODAY, BigDecimal.ONE, null, null, null);
+        addStay(new CreateItineraryStayRequest(original, null, "18:30", "09:00", "Europe/Belgrade"))
+                .andExpect(status().isNoContent());
+        var newArrival = TODAY.plusDays(3);
+        var newDeparture = newArrival.plusDays(1);
+        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        schedule(1, newArrival, "09:00");
+        var garden = schedule(2, newArrival, "11:00");
+        var park = schedule(3, newDeparture, "10:00");
+        var before = saved().andReturn().getResponse().getContentAsString();
+        int stayId = JsonPath.read(before, "$.days[0].entries[0].stay.stayId");
+        var newDates = new ItineraryStayFields("Hotel Danube", newArrival, BigDecimal.ONE, null, null, null);
+        var defaults = new UpdateItineraryStayRequest(newDates, null, null, null, null);
+        var firstProposal = editStay(stayId, defaults, HttpHeaders.EMPTY).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.stayPreview.entries[*].after.start",
+                        contains("2027-04-01T11:30+02:00", "2027-04-02T09:45+02:00")))
+                .andReturn().getResponse().getContentAsString();
+
+        var selected = new UpdateItineraryStayRequest(newDates, new UpdateItineraryStayRequest.Position(garden),
+                new UpdateItineraryStayRequest.Position(null), null, null);
+        var newProposal = editStay(stayId, selected, zoneReviewHeader(JsonPath.read(firstProposal, "$.stayPreview.approval")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.stayPreview.entries[*].after.start",
+                        contains("2027-04-01T09:30+02:00", "2027-04-02T10:30+02:00")))
+                .andReturn().getResponse().getContentAsString();
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+        editStay(stayId, selected, zoneReviewHeader(JsonPath.read(newProposal, "$.stayPreview.approval")))
+                .andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[3].entries[1].kind").value("CHECK_IN"))
+                .andExpect(jsonPath("$.days[3].entries[2].entryId").value(garden))
+                .andExpect(jsonPath("$.days[4].entries[0].entryId").value(park))
+                .andExpect(jsonPath("$.days[4].entries[1].kind").value("CHECK_OUT"));
+    }
+
+    @Test
+    void aFixedStayStartKeepsItsClockAndCanPushAnUnlockedEntryAtThatClock() throws Exception {
+        seedTrip(TODAY, TODAY.plusDays(5));
+        var original = new ItineraryStayFields("Hotel Danube", TODAY, BigDecimal.ONE, null, null, null);
+        addStay(new CreateItineraryStayRequest(original, null, "18:30", "09:00", "Europe/Belgrade"))
+                .andExpect(status().isNoContent());
+        var initial = saved().andReturn().getResponse().getContentAsString();
+        int stayId = JsonPath.read(initial, "$.days[0].entries[0].stay.stayId");
+        int checkIn = JsonPath.read(initial, "$.days[0].entries[0].entryId");
+        lock(checkIn);
+        putFact(ITINERARY + "/entries/" + checkIn + "/planned-length",
+                new UpdateItineraryEntryPlannedLengthRequest(BigDecimal.valueOf(20)));
+        var newArrival = TODAY.plusDays(3);
+        var market = schedule(1, newArrival, "18:30");
+        var moved = new ItineraryStayFields("Hotel Danube", newArrival, BigDecimal.ONE, null, null, null);
+        var edit = new UpdateItineraryStayRequest(moved, null, null, null, null);
+
+        var preview = editStay(stayId, edit, HttpHeaders.EMPTY).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.stayPreview.entries[?(@.entryId == " + market + ")].after.start",
+                        contains("2027-04-01T18:50+02:00")))
+                .andReturn().getResponse().getContentAsString();
+        editStay(stayId, edit, zoneReviewHeader(JsonPath.read(preview, "$.stayPreview.approval")))
+                .andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[3].entries[*].entryId", contains(checkIn, Math.toIntExact(market))))
+                .andExpect(jsonPath("$.days[3].entries[0].fixedStart").value(true))
+                .andExpect(jsonPath("$.days[3].entries[0].timing.start").value("2027-04-01T18:30+02:00"))
+                .andExpect(jsonPath("$.days[3].entries[0].timing.end").value("2027-04-01T18:50+02:00"))
+                .andExpect(jsonPath("$.days[3].entries[1].timing.start").value("2027-04-01T18:50+02:00"));
+    }
+
+    @Test
+    void aJourneyBetweenEndpointsBlocksCreatingOrMovingAStay() throws Exception {
+        seedTrip(TODAY, TODAY.plusDays(4));
+        addJourney(TODAY.plusDays(2), "12:00", "Europe/Belgrade", "Europe/Lisbon", 180);
+        var acrossJourney = new ItineraryStayFields("Hotel Danube", TOMORROW, BigDecimal.TWO, null, null, null);
+        addStay(new CreateItineraryStayRequest(acrossJourney, null, "18:30", "09:00", null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value("Check-in and check-out for \"Hotel Danube\" must be in the same time zone."));
+        saved().andExpect(jsonPath("$.days[*].entries[*].kind", contains("TRANSPORT")));
+
+        var beforeJourney = new ItineraryStayFields("Hotel Danube", TODAY, BigDecimal.ONE, null, null, null);
+        addStay(new CreateItineraryStayRequest(beforeJourney, null, "18:30", "09:00", null)).andExpect(status().isNoContent());
+        var before = saved().andReturn().getResponse().getContentAsString();
+        int stayId = JsonPath.read(before, "$.days[0].entries[0].stay.stayId");
+        editStay(stayId, new UpdateItineraryStayRequest(acrossJourney, null, null, null, null), HttpHeaders.EMPTY)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value("Check-in and check-out for \"Hotel Danube\" must be in the same time zone."));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void aStayEndpointCanReorderOnItsDayButCannotCrossAZoningJourney() throws Exception {
+        seedTrip(TODAY, TODAY.plusDays(2));
+        var journey = addJourney(TODAY.plusDays(2), "10:00", "Europe/Belgrade", "Europe/Lisbon", 180);
+        var stay = new ItineraryStayFields("Hotel Danube", TODAY, BigDecimal.TWO, null, null, null);
+        addStay(new CreateItineraryStayRequest(stay, null, "18:30", null, null))
+                .andExpect(status().isNoContent());
+        var initial = saved().andReturn().getResponse().getContentAsString();
+        int checkOut = JsonPath.read(initial, "$.days[2].entries[0].entryId");
+        long garden = schedule(2, TODAY.plusDays(2), "08:00");
+
+        move(checkOut, TODAY.plusDays(2), garden).andExpect(status().isNoContent());
+        var reordered = saved().andExpect(jsonPath("$.days[2].entries[*].entryId",
+                        contains(checkOut, (int) garden, (int) journey)))
+                .andExpect(jsonPath("$.days[2].entries[0].timing.start").value("2027-03-31T07:45+02:00"))
+                .andExpect(jsonPath("$.days[2].entries[0].stay.nights").value(2))
+                .andReturn().getResponse().getContentAsString();
+        move(checkOut, TODAY.plusDays(2), null).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value("Check-in and check-out for \"Hotel Danube\" must be in the same time zone."));
+        saved().andExpect(content().json(reordered, JsonCompareMode.STRICT));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ItineraryItemKind.class, names = {"CHECK_IN", "CHECK_OUT"})
+    void removingEitherEndpointConfirmsTheWholeStayItsNotesAndBothDaysTransfers(ItineraryItemKind endpoint) throws Exception {
+        seedTrip();
+        var stay = new ItineraryStayFields("Hotel Danube", TODAY, BigDecimal.ONE, null, null, "Booking under Ana");
+        addStay(new CreateItineraryStayRequest(stay, null, "18:30", "09:00", "Europe/Belgrade"))
+                .andExpect(status().isNoContent());
+        var initial = saved().andReturn().getResponse().getContentAsString();
+        int stayId = JsonPath.read(initial, "$.days[0].entries[0].stay.stayId");
+        int checkIn = JsonPath.read(initial, "$.days[0].entries[0].entryId");
+        int checkOut = JsonPath.read(initial, "$.days[1].entries[0].entryId");
+        List<Integer> selectedEntries = JsonPath.read(initial, "$.days[*].entries[?(@.kind == '" + endpoint + "')].entryId");
+        int selected = selectedEntries.getFirst();
+        editStay(stayId, new UpdateItineraryStayRequest(stay, null, null, "Ask at reception", "Return the key"),
+                HttpHeaders.EMPTY).andExpect(status().isNoContent());
+        var market = schedule(1, TODAY, "16:00");
+        var garden = schedule(2, TOMORROW, "11:00");
+        putTransfer(market, checkIn, new UpdateItineraryTransferRequest(TransferMode.WALKING, BigDecimal.TEN, "Via the bridge"))
+                .andExpect(status().isNoContent());
+        putTransfer(checkOut, garden, walking(0)).andExpect(status().isNoContent());
+        checkItinerary();
+        var before = saved().andReturn().getResponse().getContentAsString();
+
+        var preview = remove(selected).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value("Review and confirm the linked stay changes."))
+                .andExpect(jsonPath("$.stayPreview.removedNotes.stay").value("Booking under Ana"))
+                .andExpect(jsonPath("$.stayPreview.removedNotes.checkIn").value("Ask at reception"))
+                .andExpect(jsonPath("$.stayPreview.removedNotes.checkOut").value("Return the key"))
+                .andExpect(jsonPath("$.stayPreview.transfersToRemove[*].transfer.minutes", contains(10, 0)))
+                .andExpect(jsonPath("$.stayPreview.transfersToRemove[0].transfer.note").value("Via the bridge"))
+                .andReturn().getResponse().getContentAsString();
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+
+        mockMvc.perform(delete(ITINERARY + "/entries/{entryId}", selected).header("x-api-version", "1")
+                        .headers(zoneReviewHeader(JsonPath.read(preview, "$.stayPreview.approval"))))
+                .andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[*].entries[*].attractionId", contains(1, 2)))
+                .andExpect(jsonPath("$.days[*].entries[*].stay").isEmpty())
+                .andExpect(jsonPath("$.days[*].entries[*].outgoingTransfer").isEmpty())
+                .andExpect(jsonPath("$.changeNotices[?(@.subject == 'Stay: Hotel Danube')].reasons[0]", contains("ENTRY_REMOVED")));
+    }
+
+    @Test
+    void stayEditsInvalidateAReviewedItineraryAndTheLatestCheckContext() throws Exception {
+        seedTrip();
+        var stay = new ItineraryStayFields("Hotel Danube", TODAY, BigDecimal.ONE, null, null, null);
+        addStay(new CreateItineraryStayRequest(stay, null, "18:30", "09:00", "Europe/Belgrade"))
+                .andExpect(status().isNoContent());
+        var response = saved().andReturn().getResponse().getContentAsString();
+        int stayId = JsonPath.read(response, "$.days[0].entries[0].stay.stayId");
+        int checkIn = JsonPath.read(response, "$.days[0].entries[0].entryId");
+        checkItinerary();
+        lock(checkIn);
+        putFact(ITINERARY + "/entries/" + checkIn + "/planned-length",
+                new UpdateItineraryEntryPlannedLengthRequest(BigDecimal.ONE));
+        move(checkIn, TOMORROW, null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value("Use Edit stay to change the dates of its check-in or check-out."));
+        var booking = new ItineraryStayFields("Hotel Danube", TODAY, BigDecimal.ONE, "17:00", null, "Booking under Ana");
+        editStay(stayId, new UpdateItineraryStayRequest(booking, null, null, null, "Return the key"), HttpHeaders.EMPTY)
+                .andExpect(status().isNoContent());
+        var staleCheck = readCheckRequest();
+        var correctedPolicy = new ItineraryStayFields("Hotel Danube", TODAY, BigDecimal.ONE, "15:00", null, "Booking under Ana");
+        editStay(stayId, new UpdateItineraryStayRequest(correctedPolicy, null, null, null, "Return the key"), HttpHeaders.EMPTY)
+                .andExpect(status().isNoContent());
+
+        submitCheck(staleCheck).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ITINERARY_CHECK_STALE"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "The itinerary or its attraction sources changed. Refresh and review the itinerary before checking again."));
+        saved().andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T18:31+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(true))
+                .andExpect(jsonPath("$.days[0].entries[0].stay.hotelCheckInFrom").value("15:00"))
+                .andExpect(jsonPath("$.days[1].entries[0].note").value("Return the key"))
+                .andExpect(jsonPath("$.changeNotices[0].reasons",
+                        contains("PLANNED_LENGTH_CHANGED", "FIXED_START_CHANGED", "TYPED_ITEM_CHANGED")))
+                .andExpect(jsonPath("$.changeNotices[1].reasons", contains("TYPED_ITEM_CHANGED")));
+    }
+
+    @Test
+    void shorteningCannotCutAStayAndWholeTripShiftRetainsItsNightsAndEndpoints() throws Exception {
+        var start = LocalDate.of(2027, 3, 26);
+        var end = start.plusDays(3);
+        seedTrip(start, end);
+        var stay = new ItineraryStayFields("Hotel Danube", start.plusDays(1), BigDecimal.TWO, "15:00", "11:00", "Booking under Ana");
+        addStay(new CreateItineraryStayRequest(stay, null, "18:30", "09:00", "Europe/Belgrade"))
+                .andExpect(status().isNoContent());
+        checkItinerary();
+        var before = saved().andReturn().getResponse().getContentAsString();
+        int checkIn = JsonPath.read(before, "$.days[1].entries[0].entryId");
+        int checkOut = JsonPath.read(before, "$.days[3].entries[0].entryId");
+        mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", start.toString()).param("toDate", start.plusDays(1).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blockers[*].content", contains("Check-out: Hotel Danube")));
+        var shorter = new UpdateTripRangeRequest(start, start.plusDays(1));
+        mockMvc.perform(put("/trips/1/range").header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(shorter))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "The itinerary entry \"Check-out: Hotel Danube\" uses 2027-03-29. Keep that date or move or edit the entry first."));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+
+        var newStart = start.plusDays(1);
+        var newEnd = end.plusDays(1);
+        var preview = mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", newStart.toString()).param("toDate", newEnd.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blockers").isEmpty())
+                .andExpect(jsonPath("$.movedDays[*].entries[*].entryId", contains(checkIn, checkOut)))
+                .andReturn().getResponse().getContentAsString();
+        putFact("/trips/1/range", new UpdateTripRangeRequest(newStart, newEnd, null, null, null,
+                JsonPath.read(preview, "$.confirmation")));
+        saved().andExpect(jsonPath("$.days[*].entries[*].entryId", contains(checkIn, checkOut)))
+                .andExpect(jsonPath("$.days[1].entries[0].timing.start").value("2027-03-28T18:30+02:00"))
+                .andExpect(jsonPath("$.days[3].entries[0].timing.start").value("2027-03-30T09:00+02:00"))
+                .andExpect(jsonPath("$.days[3].entries[0].stay.nights").value(2))
+                .andExpect(jsonPath("$.days[3].entries[0].stay.note").value("Booking under Ana"))
+                .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"));
+    }
 
     @Test
     void addingAOneMinuteOtherItemReopensWithItsOwnNameClockLockAndNote() throws Exception {
@@ -2814,6 +3181,22 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     private ResultActions addItem(AddItineraryItemRequest request) throws Exception {
         return mockMvc.perform(post(ITINERARY + "/items").header("x-api-version", "1")
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)));
+    }
+
+    private ResultActions addStay(CreateItineraryStayRequest request) throws Exception {
+        return mockMvc.perform(post(ITINERARY + "/stays").header("x-api-version", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)));
+    }
+
+    private ResultActions editStay(long stayId, UpdateItineraryStayRequest request, HttpHeaders headers) throws Exception {
+        return mockMvc.perform(put(ITINERARY + "/stays/{stayId}", stayId).header("x-api-version", "1").headers(headers)
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)));
+    }
+
+    private static HttpHeaders zoneReviewHeader(String approval) {
+        var headers = new HttpHeaders();
+        headers.set("x-itinerary-zone-review", approval);
+        return headers;
     }
 
     private ResultActions join(long hostEntryId, JoinItineraryAttractionRequest request) throws Exception {

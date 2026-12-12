@@ -33,6 +33,7 @@ import type { TripAttractionFromServer } from "./infra/TripApi";
 import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
 
 import { SOLID_STORY_BACKGROUND_STYLES as styleOverrides } from "../../shared/storybook/StoryStyles";
+import { waitForModalToClose } from "../../shared/storybook/waitForModalToClose";
 
 const TRIP_ID = "1";
 const ITINERARY_TRIP = {
@@ -306,17 +307,6 @@ const waitForPrepareMode = (canvasElement: HTMLElement): Promise<void> =>
     },
     { timeout: 3000 }
   );
-
-// A modal left open long enough makes Tabster aria-hide the page, and Tabster
-// only reveals it again on a delayed update after the modal is gone.
-const waitForModalToClose = (
-  canvasElement: HTMLElement,
-  modal: HTMLElement
-): Promise<void> =>
-  waitFor(() => {
-    expect(modal).not.toBeInTheDocument();
-    expect(canvasElement.closest('[aria-hidden="true"]')).toBeNull();
-  });
 
 // The board column (its .attraction-board-column wrapper) whose <h2> title
 // matches, so a test can assert which column an attraction card lives in.
@@ -7508,11 +7498,10 @@ export const InspectsAnUnconfirmedZeroContributionBeforeADeliberateRetry: Story 
       await user.click(
         await body.findByRole("menuitem", { name: "Edit contribution..." })
       );
-      const dialog = within(
-        await body.findByRole("dialog", {
-          name: "Edit contribution for Luna Cafe"
-        })
-      );
+      const contributionDialog = await body.findByRole("dialog", {
+        name: "Edit contribution for Luna Cafe"
+      });
+      const dialog = within(contributionDialog);
       const minutes = dialog.getByRole("textbox", {
         name: /^Contribution \(minutes\)/
       });
@@ -7582,13 +7571,7 @@ export const InspectsAnUnconfirmedZeroContributionBeforeADeliberateRetry: Story 
       await user.click(
         await dialog.findByRole("button", { name: "Inspect saved itinerary" })
       );
-      await waitFor(() =>
-        expect(
-          body.queryByRole("dialog", {
-            name: "Edit contribution for Luna Cafe"
-          })
-        ).not.toBeInTheDocument()
-      );
+      await waitForModalToClose(canvasElement, contributionDialog);
       await expect(
         canvas.getByRole("textbox", { name: "End clock for Museum" })
       ).toHaveValue("10:00");

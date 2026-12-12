@@ -1,5 +1,6 @@
 import { Meta, StoryObj } from "@storybook/react";
 import { expect, fireEvent, waitFor, within } from "storybook/test";
+import { waitForModalToClose } from "../../../../shared/storybook/waitForModalToClose";
 import AttractionList from "./ListAttraction";
 import {
   attractionListStorySetup,
@@ -106,11 +107,18 @@ export const CanMarkAttractionPermanentlyClosed: Story = {
         name: "Mark Vilnius Old Town as permanently closed"
       })
     );
+    const confirmation = await overlay(canvasElement).findByRole(
+      "alertdialog",
+      {
+        name: "Mark as permanently closed?"
+      }
+    );
     await user.click(
-      await overlay(canvasElement).findByRole("button", {
+      within(confirmation).getByRole("button", {
         name: "Mark permanently closed"
       })
     );
+    await waitForModalToClose(canvasElement, confirmation);
 
     await waitFor(
       () =>

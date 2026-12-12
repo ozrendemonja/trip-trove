@@ -126,15 +126,17 @@ export const CanMarkAttractionPermanentlyClosed: Story = {
         /^Permanently closed since /
       )
     ).toBeInTheDocument();
-    const grid = await within(canvasElement).findByRole("grid", {
-      name: "Item details",
-      busy: false
+    await waitFor(() => {
+      const grid = within(canvasElement).getByRole("grid", {
+        name: "Item details",
+        busy: false
+      });
+      expect(
+        within(grid).getAllByRole("button", {
+          name: /^Change attraction details from /
+        })
+      ).toHaveLength(4);
     });
-    expect(
-      within(grid).getAllByRole("button", {
-        name: /^Change attraction details from /
-      })
-    ).toHaveLength(4);
   }
 };
 

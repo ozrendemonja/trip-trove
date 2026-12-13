@@ -8,6 +8,7 @@ import type {
   UnscheduledAttraction
 } from "../../clients/manager";
 import { clockInstant } from "./itineraryClocks";
+import { isFoodOrDrink } from "../continent/domain/Attraction.types";
 
 export type ItineraryEntry =
   GetItineraryResponse["days"][number]["entries"][number];
@@ -132,15 +133,43 @@ export function isIfPassingBy(attraction: ItineraryAttraction): boolean {
 }
 
 export function canJoinAlternative(entry: ItineraryEntry): boolean {
-  return isAttractionEntry(entry)
-    ? isIfPassingBy(entry) &&
-        (entry.groupedAttractions?.every(isIfPassingBy) ?? true)
-    : !entry.transport?.destinationZone;
+  return (
+    (entry.groupedAttractions?.every(isIfPassingBy) ?? true) &&
+    (isAttractionEntry(entry)
+      ? isIfPassingBy(entry)
+      : !entry.transport?.destinationZone)
+  );
 }
 
 export const isAttractionEntry = (
   entry: ItineraryEntry
 ): entry is AttractionEntry => "attractionId" in entry;
+
+type MealEntry = TypedItineraryEntryResponse & { kind: "MEAL" };
+export type GroupHost = AttractionEntry | MealEntry;
+export const isMealEntry = (entry: ItineraryEntry): entry is MealEntry =>
+  !isAttractionEntry(entry) && entry.kind === "MEAL";
+export const isGroupHost = (entry: ItineraryEntry): entry is GroupHost =>
+  isAttractionEntry(entry) || isMealEntry(entry);
+
+export const canGroupOn = (
+  host: GroupHost,
+  attraction: ItineraryAttraction
+): boolean =>
+  (!isMealEntry(host) || isFoodOrDrink(attraction.category)) &&
+  (host.alternativeId === undefined || isIfPassingBy(attraction));
+
+export const canMoveMemberTo = (
+  source: GroupHost,
+  target: GroupHost,
+  member: GroupedAttraction
+): boolean =>
+  isMealEntry(source) === isMealEntry(target) && canGroupOn(target, member);
+
+export const scheduledAttractionIds = (entry: ItineraryEntry): number[] => [
+  ...(isAttractionEntry(entry) ? [entry.attractionId] : []),
+  ...(entry.groupedAttractions ?? []).map(({ attractionId }) => attractionId)
+];
 
 export type StayEndpoint = TypedItineraryEntryResponse & {
   kind: "CHECK_IN" | "CHECK_OUT";
@@ -173,17 +202,23 @@ export function stayEndpoints(
 export function locateAttraction(
   itinerary: GetItineraryResponse | undefined,
   attractionId: number
-): { attraction: ItineraryAttraction; date?: string } | undefined {
+):
+  | { attraction: ItineraryAttraction; date?: string; mealMember?: boolean }
+  | undefined {
   if (!itinerary) return;
   for (const day of itinerary.days) {
     for (const entry of day.entries) {
-      if (!isAttractionEntry(entry)) continue;
-      if (entry.attractionId === attractionId)
+      if (isAttractionEntry(entry) && entry.attractionId === attractionId)
         return { attraction: entry, date: day.date };
       const member = entry.groupedAttractions?.find(
         (item) => item.attractionId === attractionId
       );
-      if (member) return { attraction: member, date: day.date };
+      if (member)
+        return {
+          attraction: member,
+          date: day.date,
+          mealMember: isMealEntry(entry)
+        };
     }
   }
   const attraction = itinerary.unscheduledAttractions.find(

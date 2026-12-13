@@ -121,6 +121,10 @@ public class ItineraryEntry {
         return entry;
     }
 
+    public boolean isMeal() {
+        return typedItem != null && typedItem.kind() == ItineraryItemKind.MEAL;
+    }
+
     public void linkToNewStay(long stayId) {
         if (id != null || this.stayId != null || typedItem == null || !typedItem.kind().isStayEndpoint()) {
             throw new IllegalStateException("Only a new stay endpoint can be linked to a stay");

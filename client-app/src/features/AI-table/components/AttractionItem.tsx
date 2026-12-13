@@ -6,6 +6,7 @@ import type { AttractionItemProps } from "./AttractionItem.types";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
 import { AttractionReview } from "./AttractionReview";
 import VisitHistoryBadge from "./VisitHistoryBadge";
+import { isFoodOrDrink } from "../../continent/domain/Attraction.types";
 import PermanentlyClosedStatus, {
   PermanentlyClosedSince
 } from "../../../shared/attraction-status/PermanentlyClosedStatus";
@@ -179,6 +180,15 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
       {attraction.name}
     </a>
   );
+  const showVisitTiming =
+    !isFoodOrDrink(attraction.category) &&
+    (attraction.workingHours ||
+      attraction.VisitTime ||
+      (!readOnly &&
+        (editingHours ||
+          editingVisit ||
+          onUpdateWorkingHours ||
+          onUpdateVisitTime)));
 
   return (
     <div className={containerClasses}>
@@ -301,13 +311,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
           )}
         </div>
       )}
-      {(attraction.workingHours ||
-        attraction.VisitTime ||
-        (!readOnly &&
-          (editingHours ||
-            editingVisit ||
-            onUpdateWorkingHours ||
-            onUpdateVisitTime))) && (
+      {showVisitTiming && (
         <div className="attraction-hours">
           {!editingHours && !editingVisit && (
             <>

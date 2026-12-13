@@ -900,6 +900,100 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(ints = {1, 25})
+    void readingMealsWithDishesAndDrinksUsesOneSelectAndTwoMoreForThePlanBoard(int mealCount) throws Exception {
+        seedItineraryWithMealGroups(mealCount);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[1].entries.length()").value(mealCount))
+                .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions.length()").value(2));
+        assertReadOnlySelectCount(1);
+
+        mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2 * mealCount + 1));
+        assertReadOnlySelectCount(3);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 25})
+    void joiningAnUnscheduledDishToAMealUsesTwoSelectsAndOnlyInsertsTheMember(int mealCount) throws Exception {
+        seedItineraryWithMealGroups(mealCount);
+        var dish = 2L * mealCount + 1;
+        entityManager.createNativeQuery("UPDATE attraction SET category = 'FOOD' WHERE id = :dish")
+                .setParameter("dish", dish).executeUpdate();
+        var meal = entryIdAtPosition(1);
+        var join = new JoinItineraryAttractionRequest(dish, null, null, null);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(post(GROUP_MEMBERS, meal).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(join)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+
+        assertSelectCount(2);
+        assertInsertCount(1);
+        assertUpdateCount(0);
+        assertDeleteCount(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 25})
+    void movingAMemberBetweenMealsUsesTwoSelectsAndUpdatesBothMealsAndTheMember(int mealCount) throws Exception {
+        seedItineraryWithMealGroups(mealCount);
+        var source = entryIdAtPosition(1);
+        var destination = entryIdAtPosition(mealCount);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(post(GROUP_MEMBERS + "/{member}/move-to-entry/{destination}", source, 1L, destination)
+                        .header("x-api-version", "1"))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+
+        assertSelectCount(2);
+        assertInsertCount(0);
+        assertUpdateCount(3);
+        assertDeleteCount(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 25})
+    void refusingToReclassifyAMealMemberUsesTwoSelectsAndNoWrites(int mealCount) throws Exception {
+        seedItineraryWithMealGroups(mealCount);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(put("/attractions/1/category").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new UpdateAttractionCategoryRequest(AttractionCategoryDTO.EATERY))))
+                .andExpect(status().isConflict());
+        assertReadOnlySelectCount(2);
+    }
+
+    @ParameterizedTest(name = "{0} meals, ungrouped {1}")
+    @CsvSource({"1, FOOD", "25, FOOD", "1, DRINK", "25, DRINK"})
+    void reclassifyingFoodOrDrinkOutsideAnyMealUsesTwoSelectsAndOneUpdate(int mealCount, AttractionCategoryDTO category)
+            throws Exception {
+        seedItineraryWithMealGroups(mealCount);
+        var ungrouped = 2L * mealCount + 1;
+        entityManager.createNativeQuery("UPDATE attraction SET category = :category WHERE id = :id")
+                .setParameter("category", category.name()).setParameter("id", ungrouped).executeUpdate();
+        var change = new UpdateAttractionCategoryRequest(AttractionCategoryDTO.EATERY);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(put("/attractions/{id}/category", ungrouped).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(change)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+
+        assertSelectCount(2);
+        assertInsertCount(0);
+        assertUpdateCount(1);
+        assertDeleteCount(0);
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {3, 30})
     void firstTypedItemUsesThreeSelectsAndRejectsMissingInputsWithoutWriting(int boardSize) throws Exception {
         seedSchedulingBoard(boardSize);
@@ -2600,6 +2694,24 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
     private void seedItineraryWithGroupedAttractions(int hostCount) {
         seedItineraryWithGroupedAttractions(hostCount, 0);
+    }
+
+    private void seedItineraryWithMealGroups(int mealCount) {
+        seedSchedulingBoard(2 * mealCount + 1);
+        entityManager.createNativeQuery("""
+                UPDATE itinerary SET time_zone = 'Europe/Belgrade' WHERE trip_id = 1;
+                UPDATE attraction SET category = 'FOOD' WHERE id BETWEEN 1 AND :count;
+                UPDATE attraction SET category = 'DRINK' WHERE id BETWEEN :count + 1 AND 2 * :count;
+                INSERT INTO itinerary_entry(trip_id, date, path_position, zone_id, start_time, planned_minutes,
+                    fixed_start, item_kind, item_name, item_note)
+                SELECT 1, DATE '2026-09-02', position, 'Europe/Belgrade', TIME '07:00' + position * INTERVAL '30 minutes',
+                    30, false, 'MEAL', 'Restaurant ' || position, 'Reservation ' || position
+                FROM generate_series(1, :count) AS meals(position);
+                INSERT INTO itinerary_grouped_attraction(trip_id, attraction_id, host_entry_id, member_position, contribution_minutes)
+                SELECT 1, meal.path_position + member.id_offset, meal.id, member.position, 0
+                FROM itinerary_entry meal CROSS JOIN (VALUES (1, 0), (2, :count)) AS member(position, id_offset)
+                WHERE meal.trip_id = 1;
+                """).setParameter("count", mealCount).executeUpdate();
     }
 
     private void seedItineraryWithGroupedAttractions(int hostCount, int extraMemberCount) {

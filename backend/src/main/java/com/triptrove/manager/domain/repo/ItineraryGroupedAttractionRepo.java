@@ -30,7 +30,7 @@ public interface ItineraryGroupedAttractionRepo extends JpaRepository<ItineraryG
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryGroupedAttractionEditSummary(
-                member, attraction.name, item.visitTime)
+                member, attraction.name, item.visitTime, attraction.category)
             FROM ItineraryGroupedAttraction member
             JOIN Attraction attraction ON attraction.id = member.attractionId
             JOIN TripAttraction item ON item.trip.id = member.tripId AND item.attraction.id = member.attractionId

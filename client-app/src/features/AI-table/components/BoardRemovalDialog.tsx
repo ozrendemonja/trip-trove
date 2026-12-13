@@ -16,6 +16,7 @@ import { formatItineraryDate } from "../../my-trip/itineraryDateLabel";
 import { GroupDissolutionDetails } from "../../my-trip/ItineraryGroupActions";
 import { TransfersToRemoveList } from "../../my-trip/ItineraryTransfer";
 import { clockOffset, localClock } from "../../my-trip/itineraryClocks";
+import { isMealEntry } from "../../my-trip/itineraryEntries";
 import type { BoardRemovalPreview } from "./useBoardRemovalPreview";
 
 const clockLabel = (time: string, repeated: boolean | undefined): string =>
@@ -80,7 +81,9 @@ export function BoardRemovalDialog({
                 {entry?.member && start && (
                   <p>
                     {`${entry.member.name} is grouped on ${entry.saved.name} on Day ${entry.dayNumber} (${formatItineraryDate(start.slice(0, 10))}). `}
-                    {`${prepare ? "Saving this change" : "This change"} will subtract its saved ${entry.member.contributionMinutes} min from ${entry.saved.name}'s planned length.`}
+                    {isMealEntry(entry.saved)
+                      ? "The meal's timing will not change."
+                      : `${prepare ? "Saving this change" : "This change"} will subtract its saved ${entry.member.contributionMinutes} min from ${entry.saved.name}'s planned length.`}
                   </p>
                 )}
                 {entry?.saved.alternativeId !== undefined && (

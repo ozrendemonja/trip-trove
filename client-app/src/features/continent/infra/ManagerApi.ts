@@ -1158,7 +1158,12 @@ export const changeAttractionCategory = async (
   });
 
   if (error) {
-    throw new Error("Error while updating attraction category", error);
+    throw new Error(
+      error.errorMessage ?? "The attraction category wasn't saved.",
+      {
+        cause: error
+      }
+    );
   }
 };
 

@@ -137,11 +137,9 @@ function previewDayContentsRemoval(
         entryId: entry.entryId,
         name: entry.name,
         note: isAttractionEntry(entry) ? undefined : entry.note,
-        groupedAttractionIds: isAttractionEntry(entry)
-          ? (entry.groupedAttractions ?? []).map(
-              ({ attractionId }) => attractionId
-            )
-          : []
+        groupedAttractionIds: (entry.groupedAttractions ?? []).map(
+          ({ attractionId }) => attractionId
+        )
       })),
       keptStayEndpointIds: keptStays.map(({ entryId }) => entryId),
       transfersToRemove: transfers.map(({ transfer }) => transfer),
@@ -152,12 +150,10 @@ function previewDayContentsRemoval(
         })
       )
     },
-    unscheduledAttractions: removed
-      .filter(isAttractionEntry)
-      .flatMap(({ name, groupedAttractions }) => [
-        name,
-        ...(groupedAttractions ?? []).map(({ name }) => name)
-      ]),
+    unscheduledAttractions: removed.flatMap((entry) => [
+      ...(isAttractionEntry(entry) ? [entry.name] : []),
+      ...(entry.groupedAttractions ?? []).map(({ name }) => name)
+    ]),
     deletedItems: removed
       .filter((entry) => !isAttractionEntry(entry))
       .map(({ name }) => name),

@@ -68,8 +68,8 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
                 entry, COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
                 item.visitTime, trip.from, trip.to, itinerary.timeZone,
                 COALESCE(members.lastPosition, 0), COALESCE(members.totalContribution, 0L),
-                CASE WHEN entry.attractionId IS NULL THEN true
-                    WHEN item.attractionGroup = SECONDARY AND NOT item.mustVisit AND NOT EXISTS (
+                CASE WHEN (entry.attractionId IS NULL OR (item.attractionGroup = SECONDARY AND NOT item.mustVisit))
+                    AND NOT EXISTS (
                         SELECT 1 FROM ItineraryGroupedAttraction grouped
                         JOIN TripAttraction groupedItem ON groupedItem.trip.id = grouped.tripId
                             AND groupedItem.attraction.id = grouped.attractionId

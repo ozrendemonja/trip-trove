@@ -48,8 +48,14 @@ import { attractionImportance } from "./UnscheduledAttractions";
 import { elapsedMinutes, localClock } from "./itineraryClocks";
 import {
   boundaryRemovalFor,
+  canGroupOn,
+  canMoveMemberTo,
+  entriesOnPath,
+  entriesOnRoute,
   isAttractionEntry,
-  isIfPassingBy
+  isGroupHost,
+  isMealEntry,
+  type GroupHost
 } from "./itineraryEntries";
 import { hasVisitDurationFormat } from "./useItineraryScheduling";
 import type { ItineraryTimingEditing } from "./useItineraryTimingEdit";
@@ -61,23 +67,22 @@ type Candidate =
   | {
       attraction: AttractionEntry;
       sourcePosition: {
-        day: Day;
+        days: Day[];
         dayNumber: number;
-        index: number;
         boundaryRemoval?: ItineraryBoundaryRemovalResponse;
       };
     };
 
 function candidatesFor(
   itinerary: GetItineraryResponse,
-  host: AttractionEntry,
+  host: GroupHost,
   search: string
 ): Candidate[] {
   const candidates: Candidate[] = itinerary.unscheduledAttractions.map(
     (attraction) => ({ attraction })
   );
   itinerary.days.forEach((day, dayIndex) => {
-    day.entries.forEach((attraction, index) => {
+    day.entries.forEach((attraction) => {
       if (
         isAttractionEntry(attraction) &&
         attraction.entryId !== host.entryId &&
@@ -87,9 +92,8 @@ function candidatesFor(
         candidates.push({
           attraction,
           sourcePosition: {
-            day,
+            days: itinerary.days,
             dayNumber: dayIndex + 1,
-            index,
             boundaryRemoval: boundaryRemovalFor(itinerary, attraction)
           }
         });
@@ -97,6 +101,7 @@ function candidatesFor(
     });
   });
   const priority = ({ attraction }: Candidate): number => {
+    if (isMealEntry(host)) return 0;
     if (attraction.mainAttractionId === host.attractionId) return 0;
     return host.cityId !== undefined && host.cityId === attraction.cityId
       ? 1
@@ -106,16 +111,48 @@ function candidatesFor(
   return candidates
     .filter(
       ({ attraction }) =>
-        (host.alternativeId === undefined || isIfPassingBy(attraction)) &&
+        canGroupOn(host, attraction) &&
         attraction.name.toLocaleLowerCase().includes(query)
     )
     .sort((left, right) => priority(left) - priority(right));
 }
 
+export function foodDroppedOnMeal(
+  item: DraggedItineraryItem,
+  meal: GroupHost
+): UnscheduledAttraction | AttractionEntry | undefined {
+  if (!isMealEntry(meal)) return;
+  const attraction =
+    item.kind === "pool"
+      ? item.attraction
+      : item.kind === "entry" &&
+          isAttractionEntry(item.entry) &&
+          !item.entry.groupedAttractions?.length &&
+          item.entry.attractionGroup !== "EXCLUDED"
+        ? item.entry
+        : undefined;
+  return attraction && canGroupOn(meal, attraction) ? attraction : undefined;
+}
+
+export function mealDropCandidate(
+  itinerary: GetItineraryResponse,
+  item: DraggedItineraryItem,
+  meal: GroupHost
+): Candidate | undefined {
+  const attraction = foodDroppedOnMeal(item, meal);
+  if (!attraction) return;
+  return item.kind === "pool"
+    ? { attraction: item.attraction }
+    : candidatesFor(itinerary, meal, "").find(
+        ({ attraction: candidate }) =>
+          candidate.attractionId === attraction.attractionId
+      );
+}
+
 interface JoinChoice {
-  host: AttractionEntry;
+  host: GroupHost;
   candidate: Candidate;
-  trigger: HTMLButtonElement;
+  trigger?: HTMLButtonElement;
   needsDuration: boolean;
   visitDuration?: string;
   sourceEntryTransfers: ItineraryTransferRemovalResponse[];
@@ -128,9 +165,9 @@ interface ItineraryGrouping {
   pending?: ItineraryTimingEditing["pending"];
   message?: string;
   choose: (
-    host: AttractionEntry,
+    host: GroupHost,
     candidate: Candidate,
-    trigger: HTMLButtonElement
+    trigger?: HTMLButtonElement
   ) => void;
   changeDuration: (value: string) => void;
   submit: () => void;
@@ -160,7 +197,7 @@ export function useItineraryGrouping(
   const finish = (previous: JoinChoice): void => {
     setChoice(undefined);
     requestAnimationFrame(() => {
-      if (previous.trigger.isConnected) previous.trigger.focus();
+      if (previous.trigger?.isConnected) previous.trigger.focus();
       else
         document
           .getElementById(
@@ -237,24 +274,34 @@ export function useItineraryGrouping(
     pending,
     message: choice?.message ?? rejection?.message,
     choose: (
-      host: AttractionEntry,
+      host: GroupHost,
       candidate: Candidate,
-      trigger: HTMLButtonElement
+      trigger?: HTMLButtonElement
     ): void => {
       const { sourcePosition } = candidate;
+      const sourceDay = sourcePosition?.days[sourcePosition.dayNumber - 1];
+      const route =
+        sourcePosition && sourceDay
+          ? entriesOnRoute(sourcePosition.days, {
+              ...sourceDay,
+              alternativeId: candidate.attraction.alternativeId,
+              entries: entriesOnPath(
+                sourceDay.entries,
+                candidate.attraction.alternativeId
+              )
+            })
+          : [];
       const next: JoinChoice = {
         host,
         candidate,
         trigger,
         needsDuration:
+          !isMealEntry(host) &&
           !sourcePosition &&
           !hasVisitDurationFormat(candidate.attraction.visitDuration),
         boundaryRemoval: sourcePosition?.boundaryRemoval,
         sourceEntryTransfers: sourcePosition
-          ? transfersForEntryRemoval(
-              sourcePosition.day.entries,
-              sourcePosition.index
-            )
+          ? transfersForEntryRemoval(route, route.indexOf(candidate.attraction))
           : []
       };
       if (sourcePosition || next.needsDuration) setChoice(next);
@@ -274,15 +321,11 @@ export function useItineraryGrouping(
 }
 
 interface EntryGroupingProps {
-  entry: AttractionEntry;
+  entry: GroupHost;
   itinerary: GetItineraryResponse;
   blocked: boolean;
   onChoose: ItineraryGrouping["choose"];
-  onReorder: (
-    entry: AttractionEntry,
-    attractionId: number,
-    position: number
-  ) => void;
+  onReorder: (entry: GroupHost, attractionId: number, position: number) => void;
   onChangeMember: (choice: GroupMemberChoice) => void;
   onOpenFacts: OpenAttractionFacts;
   onGrab: (item: DraggedItineraryItem) => void;
@@ -350,8 +393,9 @@ function GroupMemberRow({
           <div>
             {nameButton}
             <Caption1 block className={classes.timelineMeta}>
-              {readableFactValue(member.category)} ·{" "}
-              {member.contributionMinutes} min
+              {readableFactValue(member.category)}
+              {!isMealEntry(host) &&
+                ` \u00b7 ${member.contributionMinutes} min`}
             </Caption1>
           </div>
         </div>
@@ -375,13 +419,15 @@ function GroupMemberRow({
         </MenuTrigger>
         <MenuPopover>
           <MenuList>
-            <MenuItem
-              disabled={blocked}
-              aria-haspopup="dialog"
-              onClick={() => choose("edit-group-member-contribution")}
-            >
-              Edit contribution...
-            </MenuItem>
+            {!isMealEntry(host) && (
+              <MenuItem
+                disabled={blocked}
+                aria-haspopup="dialog"
+                onClick={() => choose("edit-group-member-contribution")}
+              >
+                Edit contribution...
+              </MenuItem>
+            )}
             <MenuItem
               disabled={blocked || index === 0}
               onClick={() => onReorder(host, member.attractionId, index - 1)}
@@ -394,12 +440,14 @@ function GroupMemberRow({
             >
               Move down
             </MenuItem>
-            <MenuItem
-              disabled={blocked}
-              onClick={() => choose("extract-group-member")}
-            >
-              Extract to day...
-            </MenuItem>
+            {!isMealEntry(host) && (
+              <MenuItem
+                disabled={blocked}
+                onClick={() => choose("extract-group-member")}
+              >
+                Extract to day...
+              </MenuItem>
+            )}
             <MenuItem
               disabled={blocked || !canRegroup}
               onClick={() => choose("move-group-member")}
@@ -436,9 +484,12 @@ export function EntryGrouping({
   const [search, setSearch] = useState("");
   const candidates = open ? candidatesFor(itinerary, entry, search) : [];
   const members = entry.groupedAttractions ?? [];
-  const canRegroup = itinerary.days.some(({ entries }) =>
-    entries.some(({ entryId }) => entryId !== entry.entryId)
+  const otherHosts = itinerary.days.flatMap(({ entries }) =>
+    entries
+      .filter(isGroupHost)
+      .filter((other) => other.entryId !== entry.entryId)
   );
+  const meal = isMealEntry(entry);
 
   return (
     <div
@@ -460,7 +511,9 @@ export function EntryGrouping({
                 item={{ kind: "member", host: entry, member }}
                 index={index}
                 last={index === members.length - 1}
-                canRegroup={canRegroup}
+                canRegroup={otherHosts.some((other) =>
+                  canMoveMemberTo(entry, other, member)
+                )}
                 blocked={blocked}
                 onReorder={onReorder}
                 onChangeMember={onChangeMember}
@@ -475,13 +528,17 @@ export function EntryGrouping({
       <Button
         appearance="subtle"
         size="small"
-        aria-label={`On the entry for ${entry.name}`}
+        aria-label={
+          meal
+            ? `Add food or drink to ${entry.name}`
+            : `On the entry for ${entry.name}`
+        }
         aria-expanded={open}
         aria-controls={open ? searchId : undefined}
         disabledFocusable={blocked}
         onClick={() => setOpen(!open)}
       >
-        On the entry
+        {meal ? "Add food or drink" : "On the entry"}
       </Button>
       {open && (
         <div id={searchId} className={classes.groupingPicker}>
@@ -573,14 +630,18 @@ export function JoinAttractionDialog({
                   {candidate.attraction.fixedStart ? " and lock" : ""}
                   {` (Day ${sourcePosition.dayNumber}, ${localClock(candidate.attraction.timing.start)}).`}
                 </p>
-                <p>
-                  Its saved{" "}
-                  {elapsedMinutes(
-                    candidate.attraction.timing.start,
-                    candidate.attraction.timing.end
-                  )}{" "}
-                  min will be added to the planned length for {host.name}.
-                </p>
+                {isMealEntry(host) ? (
+                  <p>The meal keeps its start and planned length.</p>
+                ) : (
+                  <p>
+                    Its saved{" "}
+                    {elapsedMinutes(
+                      candidate.attraction.timing.start,
+                      candidate.attraction.timing.end
+                    )}{" "}
+                    min will be added to the planned length for {host.name}.
+                  </p>
+                )}
               </>
             )}
             {(sourceEntryTransfers.length > 0 ||

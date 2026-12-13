@@ -13,5 +13,9 @@ public enum AttractionCategory {
     WILDLIFE_TOUR, EXTREME_SPORT_TOUR, OTHER_TOUR,
     WATER_AND_AMUSEMENT_PARK, FILM_AND_TV_TOUR, CLASS_AND_WORKSHOP, OTHER_FUN_AND_GAME,
     SPA_AND_WELLNESS,
-    EATERY, BEVERAGE_SPOT
+    EATERY, BEVERAGE_SPOT;
+
+    public boolean isFoodOrDrink() {
+        return this == FOOD || this == DRINK;
+    }
 }

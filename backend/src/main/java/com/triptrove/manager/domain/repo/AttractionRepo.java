@@ -16,6 +16,13 @@ import java.util.Optional;
 public interface AttractionRepo extends JpaRepository<Attraction, Long>, JpaSpecificationExecutor<Attraction>, AttractionDetailsRepo {
     List<Attraction> findByName(String name);
 
+    @Query("""
+            SELECT EXISTS (SELECT 1 FROM ItineraryGroupedAttraction member
+                JOIN ItineraryEntry host ON host.id = member.hostEntryId
+                WHERE member.attractionId = :attractionId AND host.typedItem.kind = MEAL)
+            """)
+    boolean isGroupedInMeal(long attractionId);
+
     @EntityGraph("Attraction.withDetails")
     List<Attraction> findAllByIdIn(List<Long> ids);
 

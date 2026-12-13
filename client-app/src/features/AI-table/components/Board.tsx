@@ -1302,6 +1302,47 @@ const Board: React.FC<BoardProps> = ({
       discard: discardPreparedChanges,
       inspect: inspectSavedPlanning,
       refresh: refreshBoard,
+      reorderWithinColumn: async (attractionId, anchorId, side) => {
+        const saved = savedCitiesRef.current;
+        const placements = indexBoard(saved);
+        const source = placements.get(attractionId);
+        const anchor = placements.get(anchorId);
+        if (
+          !source ||
+          !anchor ||
+          !sameColumn(source, anchor) ||
+          isPlanningBlocked()
+        )
+          return false;
+        const others = source.column.tasks.filter(
+          ({ id }) => id !== attractionId
+        );
+        const slot = others.indexOf(anchor.task) + (side === "after" ? 1 : 0);
+        if (
+          attractionId === anchorId ||
+          source.column.tasks.indexOf(source.task) === slot
+        )
+          return true;
+        const change: MoveChange = {
+          type: "move",
+          attractionId,
+          targetGroup: COLUMN_TO_GROUP[source.column.title],
+          previousAttractionId: others[slot - 1]?.id ?? null,
+          nextAttractionId: others[slot]?.id ?? null
+        };
+        return savePlanning({
+          subjectIds: [attractionId],
+          subjectName: source.task.name,
+          description: `Reorder in ${source.column.title}`,
+          changes: [change],
+          onCommitted: () =>
+            replaceSavedCities(
+              applyPrepareChanges(saved, saved, savedAttractionIdsRef.current, [
+                change
+              ])
+            )
+        });
+      },
       reflectSavedVisitDuration: (attractionId, duration) => {
         const apply = (current: TouristDestination[]): TouristDestination[] =>
           current.map((city) => ({
@@ -1324,7 +1365,10 @@ const Board: React.FC<BoardProps> = ({
       commitPreparedChanges,
       discardPreparedChanges,
       inspectSavedPlanning,
-      refreshBoard
+      refreshBoard,
+      isPlanningBlocked,
+      savePlanning,
+      replaceSavedCities
     ]
   );
 

@@ -28,7 +28,9 @@ import { isLocalClock, readPlannedMinutes } from "./itineraryClocks";
 import {
   destinationPathsOnDay,
   entriesOnRoute,
-  isAttractionEntry,
+  canMoveMemberTo,
+  isGroupHost,
+  isMealEntry,
   isIfPassingBy
 } from "./itineraryEntries";
 import {
@@ -164,11 +166,10 @@ export function GroupMemberDialog({
   const destinations = moving
     ? days.flatMap((item) =>
         item.entries
-          .filter(isAttractionEntry)
+          .filter(isGroupHost)
           .filter(
             (entry) =>
-              entry.entryId !== entryId &&
-              (entry.alternativeId === undefined || isIfPassingBy(member))
+              entry.entryId !== entryId && canMoveMemberTo(host, entry, member)
           )
           .map((entry) => ({ entry, date: item.date }))
       )
@@ -264,6 +265,11 @@ export function GroupMemberDialog({
                 The host keeps its own allocation, start and lock. Correct the
                 source separately in the attraction&apos;s facts.
               </p>
+            ) : isMealEntry(host) ? (
+              <p>
+                {host.name} keeps its start and planned length. The trip note
+                stays with {name}.
+              </p>
             ) : (
               <p>
                 {host.name}&apos;s planned length will be reduced by{" "}
@@ -277,7 +283,7 @@ export function GroupMemberDialog({
                 unlocked.
               </p>
             )}
-            {moving && destination && (
+            {moving && destination && !isMealEntry(destination.entry) && (
               <p>
                 {destination.entry.name}&apos;s planned length will increase by{" "}
                 {contributionMinutes} min.

@@ -181,7 +181,7 @@ public class ItineraryEntryController {
     }
 
     @PostMapping("/entries/{hostEntryId:\\d+}/grouped-attractions")
-    @Operation(summary = "Join a trip attraction to an itinerary entry")
+    @Operation(summary = "Join a trip attraction to an attraction entry, or a dish or drink to a meal")
     @EntryUpdateResponses
     @TransferConflictResponse
     public ResponseEntity<Void> joinItineraryAttraction(@PathVariable Long tripId,
@@ -197,7 +197,7 @@ public class ItineraryEntryController {
     }
 
     @PutMapping("/entries/{hostEntryId:\\d+}/grouped-attractions/{attractionId:\\d+}/duration-contribution")
-    @Operation(summary = "Replace a grouped attraction's saved duration contribution in whole minutes")
+    @Operation(summary = "Replace a member's saved duration contribution on an attraction entry")
     @TimingUpdateResponses
     @ApiResponse(responseCode = "409", description = "The attraction is no longer grouped on the requested entry",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
@@ -221,7 +221,7 @@ public class ItineraryEntryController {
     }
 
     @PostMapping("/entries/{hostEntryId:\\d+}/grouped-attractions/{attractionId:\\d+}/move-to-entry/{destinationEntryId:\\d+}")
-    @Operation(summary = "Move a grouped attraction and its saved contribution to a different itinerary entry")
+    @Operation(summary = "Move a grouped attraction between attraction entries or between meals")
     @EntryUpdateResponses
     @ApiResponse(responseCode = "409", description = "The attraction is no longer grouped on the requested entry",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
@@ -232,7 +232,7 @@ public class ItineraryEntryController {
     }
 
     @PostMapping("/entries/{hostEntryId:\\d+}/grouped-attractions/{attractionId:\\d+}/extract")
-    @Operation(summary = "Extract a grouped attraction as a standalone entry with its saved contribution as planned length")
+    @Operation(summary = "Extract a member of an attraction entry using its saved contribution as planned length")
     @EntryUpdateResponses
     @ApiResponse(responseCode = "409", description = "The group, destination or transfers to remove changed",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))

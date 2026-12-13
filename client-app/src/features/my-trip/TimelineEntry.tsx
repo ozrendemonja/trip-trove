@@ -49,6 +49,7 @@ import {
 import {
   entryPositionLabel,
   isAttractionEntry,
+  isGroupHost,
   isStayEndpoint,
   type ItineraryEntry
 } from "./itineraryEntries";
@@ -318,7 +319,7 @@ export function TimelineEntry({
           groupDropActive && classes.activeDropTarget
         )}
         data-itinerary-group-host={
-          isAttractionEntry(entry) ? entry.entryId : undefined
+          isGroupHost(entry) ? entry.entryId : undefined
         }
         {...interaction}
       >

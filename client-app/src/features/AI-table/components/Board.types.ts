@@ -31,6 +31,11 @@ export interface PrepareBoardHandle {
   discard: () => void;
   inspect: () => Promise<void>;
   refresh: () => Promise<void>;
+  reorderWithinColumn: (
+    attractionId: number,
+    anchorId: number,
+    side: "before" | "after"
+  ) => Promise<boolean>;
   reflectSavedVisitDuration: (attractionId: number, duration: string) => void;
 }
 

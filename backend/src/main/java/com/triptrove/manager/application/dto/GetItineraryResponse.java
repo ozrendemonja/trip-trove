@@ -171,7 +171,7 @@ public record GetItineraryResponse(
                 String visitDuration,
                 String tripNote,
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryDetails.EntryWarning> warnings) {
-            private static GroupedAttraction from(ItineraryGroupedAttractionSummary attraction) {
+            static GroupedAttraction from(ItineraryGroupedAttractionSummary attraction) {
                 return new GroupedAttraction(attraction.attractionId(), attraction.name(),
                         TripAttractionGroupDTO.valueOf(attraction.attractionGroup().name()), attraction.mustVisit(),
                         AttractionCategoryResponse.from(attraction.category()), attraction.contributionMinutes(),

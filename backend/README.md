@@ -210,7 +210,9 @@ was chosen, to derive elapsed minutes. A change to the destination zone
 alone sends the existing `plannedMinutes`, not the old arrival clock.
 A journey stays on its departure date and blocks overlaps through its
 arrival, even when it arrives on an earlier local date. Entering a
-departure does not lock it.
+departure does not itself lock it. The trip editor explicitly requests a
+fixed start for new trains, flights and boats; editing a route keeps its
+saved lock.
 
 ### Stays
 
@@ -343,7 +345,8 @@ its manual check.
 
 Typed items use the ordinary entry
 clock, lock, position, transfer and removal operations. They have no
-attraction ID or source data and cannot host or join a group. Item
+attraction ID or source data and cannot join a group. A meal can host
+Food and Drink attractions; other typed items cannot host a group. Item
 writes are atomic and return `204` with the itinerary `Location`. The
 one-SELECT GET returns typed items with `kind` and their own `note`, in
 the same day and path order as attraction entries. Adding, editing and
@@ -407,7 +410,14 @@ does not retime saved entries.
 ### Grouped attractions on one entry
 
 `POST /trips/{tripId}/itinerary/entries/{hostEntryId}/grouped-attractions` joins a
-trip attraction (`attractionId`) to the host entry (`hostEntryId`). An eligible
+trip attraction (`attractionId`) to the host entry (`hostEntryId`).
+For a `MEAL`, only `FOOD` and `DRINK` may join. Omit `visitDuration`: members
+share the meal's interval, contribute zero minutes, and do not produce
+duration warnings. The ordinary source-entry review still applies if the
+dish or drink was already scheduled. Members can be reordered, moved between
+meals or returned to Unscheduled. Remove a member before assigning it a
+separate timed entry or changing its catalogue category to a non-food/drink
+category. For an attraction host, an eligible
 unscheduled attraction contributes its trip visit duration's upper bound, including an
 explicit zero for a brief stop. Supply `visitDuration` only when correcting an
 unusable source duration; the correction and join save together.

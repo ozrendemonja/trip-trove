@@ -435,12 +435,34 @@ class ItineraryTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].note").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.days[2].id").value(targetDay))
                 .andExpect(jsonPath("$.days[2].note").value("Bring the tickets."))
+                .andExpect(jsonPath("$.days[2].move.fromDate").value("2027-06-16"))
                 .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
                 .andExpect(jsonPath("$.changeNotices[0].reasons", contains("DAY_CONTENTS_MOVED")))
                 .andReturn().getResponse().getContentAsString();
         submitCheck(itinerary, JsonPath.read(checked, "$.checkContext")).andExpect(status().isConflict());
         submitCheck(itinerary, JsonPath.read(changed, "$.checkContext")).andExpect(status().isNoContent());
-        readItinerary(itinerary).andExpect(jsonPath("$.checkState").value("MANUALLY_CHECKED"));
+        readItinerary(itinerary).andExpect(jsonPath("$.checkState").value("MANUALLY_CHECKED"))
+                .andExpect(jsonPath("$.days[2].move").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void consecutiveMovesKeepTheOriginAndReturningClearsTheMovedDayNotice() throws Exception {
+        var itinerary = createTrip("June day moves", "2027-06-11", "2027-06-13") + "/itinerary";
+        saveNote(itinerary + "/days/2027-06-11/note", new UpdateItineraryDayNoteRequest("Bring the tickets."))
+                .andExpect(status().isNoContent());
+        var before = readItinerary(itinerary).andReturn().getResponse().getContentAsString();
+        submitCheck(itinerary, JsonPath.read(before, "$.checkContext")).andExpect(status().isNoContent());
+
+        moveDay(itinerary, "2027-06-11", "2027-06-12").andExpect(status().isNoContent());
+        moveDay(itinerary, "2027-06-12", "2027-06-13").andExpect(status().isNoContent());
+        readItinerary(itinerary)
+                .andExpect(jsonPath("$.days[*].move.fromDate", contains("2027-06-11")))
+                .andExpect(jsonPath("$.days[2].move.departedDates", contains("2027-06-11", "2027-06-12")));
+
+        moveDay(itinerary, "2027-06-13", "2027-06-11").andExpect(status().isNoContent());
+        readItinerary(itinerary)
+                .andExpect(jsonPath("$.days[*].move").isEmpty())
+                .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"));
     }
 
     @Test
@@ -459,6 +481,7 @@ class ItineraryTest extends AbstractIntegrationTest {
         moveDay(itinerary, "2027-06-11", "2027-06-13").andExpect(status().isNoContent());
 
         readItinerary(itinerary)
+                .andExpect(jsonPath("$.days[*].move").isEmpty())
                 .andExpect(jsonPath("$.days[0].note").value("Sunday note"))
                 .andExpect(jsonPath("$.days[0].entries[0].entryId").value(secondEntry))
                 .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-06-11T16:30+02:00"))
@@ -467,11 +490,21 @@ class ItineraryTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[2].entries[0].entryId").value(firstEntry))
                 .andExpect(jsonPath("$.days[2].entries[0].timing.start").value("2027-06-13T09:15+02:00"))
                 .andExpect(jsonPath("$.days[2].entries[0].timing.end").value("2027-06-13T10:00+02:00"));
+
+        var swapped = readItinerary(itinerary).andReturn().getResponse().getContentAsString();
+        submitCheck(itinerary, JsonPath.read(swapped, "$.checkContext")).andExpect(status().isNoContent());
+        entityManager.clear();
+        moveDay(itinerary, "2027-06-11", "2027-06-13").andExpect(status().isNoContent());
+        readItinerary(itinerary)
+                .andExpect(jsonPath("$.days[*].move.fromDate", contains("2027-06-13", "2027-06-11")));
     }
 
     @Test
     void movedUnlockedStartsWaitForThePreviousDaysNightTrainAndUseGaps() throws Exception {
         var itinerary = nightTrainWithMorningPlans(false);
+        var before = readItinerary(itinerary).andReturn().getResponse().getContentAsString();
+        submitCheck(itinerary, JsonPath.read(before, "$.checkContext")).andExpect(status().isNoContent());
+        entityManager.clear();
 
         moveDay(itinerary, "2027-06-11", "2027-06-13").andExpect(status().isNoContent());
 
@@ -479,7 +512,11 @@ class ItineraryTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[1].entries").isEmpty())
                 .andExpect(jsonPath("$.days[2].entries[0].timing.end").value("2027-06-13T06:30+02:00"))
                 .andExpect(jsonPath("$.days[3].entries[*].timing.start",
-                        contains("2027-06-13T06:30+02:00", "2027-06-13T07:00+02:00", "2027-06-13T08:00+02:00")));
+                        contains("2027-06-13T06:30+02:00", "2027-06-13T07:00+02:00", "2027-06-13T08:00+02:00")))
+                .andExpect(jsonPath("$.days[3].move.clockChanges[*].name", contains("Collect keys", "Meet the host")))
+                .andExpect(jsonPath("$.days[3].move.clockChanges[0].previousStart").value("2027-06-11T06:00+02:00"))
+                .andExpect(jsonPath("$.days[3].move.clockChanges[0].start").value("2027-06-13T06:30+02:00"))
+                .andExpect(jsonPath("$.days[3].move.clockChanges[*].afterEntry", contains("Milan \u2192 Rome", "Collect keys")));
     }
 
     @Test
@@ -644,8 +681,11 @@ class ItineraryTest extends AbstractIntegrationTest {
                 .andExpect(status().isNoContent());
         saveNote(itinerary + "/days/2028-06-10/note", new UpdateItineraryDayNoteRequest("Bring the booking reference."))
                 .andExpect(status().isNoContent());
+        saveNote(itinerary + "/days/2028-06-11/note", new UpdateItineraryDayNoteRequest("Collect the tickets."))
+                .andExpect(status().isNoContent());
         var before = readItinerary(itinerary).andReturn().getResponse().getContentAsString();
         submitCheck(itinerary, JsonPath.read(before, "$.checkContext")).andExpect(status().isNoContent());
+        entityManager.clear();
         var saved = readItinerary(itinerary).andReturn().getResponse().getContentAsString();
         int dayId = JsonPath.read(saved, "$.days[0].id");
         List<Integer> ids = JsonPath.read(saved, "$.days[0].entries[*].entryId");
@@ -662,6 +702,7 @@ class ItineraryTest extends AbstractIntegrationTest {
         readItinerary(itinerary)
                 .andExpect(jsonPath("$.days[*].date", contains("2028-06-12", "2028-06-13", "2028-06-14",
                         "2028-06-15", "2028-06-16")))
+                .andExpect(jsonPath("$.days[*].move.fromDate", contains("2028-06-10", "2028-06-11")))
                 .andExpect(jsonPath("$.days[0].id").value(dayId))
                 .andExpect(jsonPath("$.days[0].note").value("Bring the booking reference."))
                 .andExpect(jsonPath("$.days[0].entries[*].entryId").value(ids))
@@ -834,6 +875,9 @@ class ItineraryTest extends AbstractIntegrationTest {
         var trip = createTrip("Fall back", "2027-10-30", "2027-10-30");
         var itinerary = trip + "/itinerary";
         addOtherItem(itinerary, "Concert", "2027-10-30", "02:30", 60).andExpect(status().isNoContent());
+        var before = readItinerary(itinerary).andReturn().getResponse().getContentAsString();
+        submitCheck(itinerary, JsonPath.read(before, "$.checkContext")).andExpect(status().isNoContent());
+        entityManager.clear();
         var saved = readItinerary(itinerary).andReturn().getResponse().getContentAsString();
         int entryId = JsonPath.read(saved, "$.days[0].entries[0].entryId");
         var range = new UpdateTripRangeRequest(LocalDate.parse("2027-10-31"), LocalDate.parse("2027-10-31"));
@@ -856,7 +900,14 @@ class ItineraryTest extends AbstractIntegrationTest {
         readItinerary(itinerary)
                 .andExpect(jsonPath("$.days[0].entries[0].entryId").value(entryId))
                 .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-10-31T02:30+01:00"))
+                .andExpect(jsonPath("$.days[0].move.clockChanges[0].start").value("2027-10-31T02:30+01:00"))
+                .andExpect(jsonPath("$.days[0].move.clockChanges[0].secondStartOccurrence").value(true))
                 .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(false));
+
+        putEntryStart(itinerary, entryId, "03:50").andExpect(status().isNoContent());
+        readItinerary(itinerary)
+                .andExpect(jsonPath("$.days[0].move.fromDate").value("2027-10-30"))
+                .andExpect(jsonPath("$.days[0].move.clockChanges").isEmpty());
     }
 
     @Test

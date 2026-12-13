@@ -1163,7 +1163,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
     @ParameterizedTest(name = "{0} grouped hosts on a day with a stay endpoint")
     @ValueSource(ints = {3, 30})
-    void dayMoveReviewAndConfirmationUseTwoSelects(int count) throws Exception {
+    void checkedDayMoveUsesTwoSelectsAndReadingMovedDaysUsesOne(int count) throws Exception {
         seedItineraryWithGroupedAttractions(count);
         var source = LocalDate.parse("2026-09-02");
         var target = LocalDate.parse("2026-09-03");
@@ -1183,6 +1183,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         mockMvc.perform(post(itinerary + "/stays").header("x-api-version", "1")
                         .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(stay)))
                 .andExpect(status().isNoContent());
+        mockMvc.perform(itineraryCheckRequest()).andExpect(status().isNoContent());
         var action = itinerary + "/days/{date}/move";
 
         resetSqlStatementCounts();
@@ -1209,7 +1210,8 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
         resetSqlStatementCounts();
         mockMvc.perform(get(itinerary).header("x-api-version", "1")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.days[2].entries.length()").value(count + 1));
+                .andExpect(jsonPath("$.days[2].entries.length()").value(count + 1))
+                .andExpect(jsonPath("$.days[*].move").isNotEmpty());
         assertReadOnlySelectCount(1);
     }
 
@@ -2250,7 +2252,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(ints = {0, 2, 30})
-    void recordingACheckWithGroupsUsesThreeUpdatesOneDeleteAndNoSelects(int entryCount) throws Exception {
+    void recordingACheckWithGroupsUsesFourUpdatesOneDeleteAndNoSelects(int entryCount) throws Exception {
         seedItineraryWithGroupedAttractions(entryCount);
         var confirmation = itineraryCheckRequest();
         entityManager.createNativeQuery("""
@@ -2262,7 +2264,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
         assertSelectCount(0);
         assertInsertCount(0);
-        assertUpdateCount(3);
+        assertUpdateCount(4);
         assertDeleteCount(1);
     }
 

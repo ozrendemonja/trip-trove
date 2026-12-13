@@ -6,5 +6,6 @@ public record ItineraryDateContentSummary(LocalDate tripFrom, LocalDate tripTo, 
                                           LocalDate date, String dayNote,
                                           Long entryId, String entryName, Boolean fixedStart, ItineraryTiming timing,
                                           ItineraryTransfer outgoingTransfer, Long alternativeId,
-                                          ItineraryBoundaryTransfer incomingBoundary, ItineraryBoundaryTransfer outgoingBoundary) {
+                                          ItineraryBoundaryTransfer incomingBoundary, ItineraryBoundaryTransfer outgoingBoundary,
+                                          Long stayId, ItineraryItemKind itemKind, String stayName) {
 }

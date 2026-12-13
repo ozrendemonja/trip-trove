@@ -29,7 +29,8 @@ import static java.time.temporal.ChronoUnit.DAYS;
 
 public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate currentToDate,
                                      TripRangeIntent intent, boolean intentRequired, long dayOffset,
-                                     List<DayMapping> movedDays, List<Blocker> blockers, String confirmation) {
+                                     List<DayMapping> movedDays, List<Blocker> blockers, String confirmation,
+                                     Map<LocalDate, List<ItineraryMovedDayDetails.StayChange>> shiftedStays) {
     public record DayMapping(LocalDate fromDate, LocalDate toDate, String note, List<EntryMapping> entries) {
         public record EntryMapping(long entryId, String name, ItineraryTiming before, ItineraryTiming after,
                                    List<String> startOffsets) {
@@ -96,7 +97,35 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
                 ? confirmationFor(rows, change, intent, movedDays)
                 : null;
         return new TripRangeImpactDetails(current.tripFrom(), current.tripTo(), intent, intentRequired, offset, movedDays,
-                blockers.stream().sorted(Comparator.comparing(Blocker::date)).toList(), confirmation);
+                blockers.stream().sorted(Comparator.comparing(Blocker::date)).toList(), confirmation,
+                intent == SHIFT && confirmation != null ? shiftedStays(rows, offset) : Map.of());
+    }
+
+    private static Map<LocalDate, List<ItineraryMovedDayDetails.StayChange>> shiftedStays(
+            List<ItineraryDateContentSummary> rows, long offset) {
+        var byStay = rows.stream().filter(row -> row.stayId() != null)
+                .collect(Collectors.groupingBy(ItineraryDateContentSummary::stayId, LinkedHashMap::new, Collectors.toList()));
+        var byDate = new HashMap<LocalDate, List<ItineraryMovedDayDetails.StayChange>>();
+        for (var endpoints : byStay.values()) {
+            var checkIn = endpoints.stream().filter(row -> row.itemKind() == ItineraryItemKind.CHECK_IN).findFirst().orElseThrow();
+            var checkOut = endpoints.stream().filter(row -> row.itemKind() == ItineraryItemKind.CHECK_OUT).findFirst().orElseThrow();
+            var arrival = checkIn.date();
+            var departure = checkOut.date();
+            var change = ItineraryMovedDayDetails.StayChange.between(checkIn.stayId(), checkIn.stayName(),
+                    arrival, departure, arrival.plusDays(offset), departure.plusDays(offset));
+            byDate.computeIfAbsent(arrival, ignored -> new ArrayList<>()).add(change);
+            byDate.computeIfAbsent(departure, ignored -> new ArrayList<>()).add(change);
+        }
+        return byDate;
+    }
+
+    Map<LocalDate, ItineraryMovedDayDetails> movedDayNotices() {
+        return movedDays.stream().collect(Collectors.toMap(DayMapping::fromDate, day -> {
+            var clocks = day.entries().stream().map(entry -> ItineraryMovedDayDetails.ClockChange.between(
+                    entry.entryId(), entry.name(), entry.before(), entry.after(), null)).toList();
+            return new ItineraryMovedDayDetails(day.fromDate(), List.of(day.fromDate()), clocks,
+                    shiftedStays.getOrDefault(day.fromDate(), List.of()));
+        }));
     }
 
     private static List<DayMapping> mapShift(List<ItineraryDateContentSummary> rows, TripRangeChange change,

@@ -82,7 +82,7 @@ export const permitsDestinationZone = (mode?: Mode): boolean =>
   mode !== "METRO" &&
   mode !== "TRAM";
 
-const transferLabel = ({
+export const transferLabel = ({
   mode,
   minutes,
   destinationZone,

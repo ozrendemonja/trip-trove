@@ -45,7 +45,10 @@ import {
   checkSummary,
   remainingWarningsLabel
 } from "./itineraryCheckState";
-import { formatItineraryDate } from "./itineraryDateLabel";
+import {
+  formatItineraryDate,
+  formatShortItineraryDate
+} from "./itineraryDateLabel";
 import { useClasses as useItineraryStyles } from "./Itinerary.styles";
 import {
   dayWarningRows,
@@ -287,6 +290,11 @@ export function ItineraryCheckControls({
   const [confirmation, setConfirmation] = useState<GetItineraryResponse>();
   usePlanningDraft(!!confirmation, () => setConfirmation(undefined));
   const notices = saved?.changeNotices ?? [];
+  const movedDays =
+    saved?.days.flatMap(({ date, move }) =>
+      move ? [{ date, fromDate: move.fromDate }] : []
+    ) ?? [];
+  const hasChanges = notices.length > 0 || movedDays.length > 0;
   const warnings = warningRows(saved);
   const acceptingWarnings = warningRows(confirmation);
   const empty = confirmation?.days.every((day) => day.entries.length === 0);
@@ -303,8 +311,7 @@ export function ItineraryCheckControls({
 
   const openDetails = (target?: DetailTab): void => {
     setTab(
-      target ??
-        (notices.length === 0 && warnings.length > 0 ? "warnings" : "changes")
+      target ?? (!hasChanges && warnings.length > 0 ? "warnings" : "changes")
     );
     setDetailsOpen(true);
   };
@@ -316,6 +323,13 @@ export function ItineraryCheckControls({
   };
 
   const hasTarget = (notice: ChangeNotice): boolean => {
+    if (
+      movedDays.length > 0 &&
+      notice.entryId === undefined &&
+      notice.reasons.includes("DAY_CONTENTS_MOVED")
+    ) {
+      return false;
+    }
     const day = saved?.days.find((candidate) => candidate.date === notice.date);
     return (
       day !== undefined &&
@@ -473,7 +487,7 @@ export function ItineraryCheckControls({
                     </Caption1>
                   )}
               </div>
-              {(notices.length > 0 || warnings.length > 0) && (
+              {(hasChanges || warnings.length > 0) && (
                 <>
                   <TabList
                     selectedValue={tab}
@@ -506,7 +520,41 @@ export function ItineraryCheckControls({
                     aria-labelledby={changesId}
                     hidden={tab !== "changes"}
                   >
-                    {notices.length === 0 && <p>No changes to check.</p>}
+                    {!hasChanges && <p>No changes to check.</p>}
+                    {movedDays.length > 0 && (
+                      <>
+                        <Text as="h3" weight="semibold">
+                          Moved days
+                        </Text>
+                        <ul className={classes.notices} aria-label="Moved days">
+                          {movedDays.map(({ date, fromDate }) => {
+                            const label = formatItineraryDate(date);
+                            return (
+                              <li key={date} className={classes.notice}>
+                                <Text weight="semibold">{label}</Text>
+                                <Caption1>
+                                  Moved from{" "}
+                                  {formatShortItineraryDate(fromDate)}
+                                </Caption1>
+                                <DialogTrigger
+                                  action="close"
+                                  disableButtonEnhancement
+                                >
+                                  <Button
+                                    size="small"
+                                    aria-label={`Go to day: ${label}`}
+                                    disabledFocusable={jumpBlocked}
+                                    onClick={() => onJump({ date })}
+                                  >
+                                    Go to day
+                                  </Button>
+                                </DialogTrigger>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </>
+                    )}
                     <ul className={classes.notices}>
                       {notices.map((notice, index) => {
                         const sourceBaseline = notice.sourceBaseline;

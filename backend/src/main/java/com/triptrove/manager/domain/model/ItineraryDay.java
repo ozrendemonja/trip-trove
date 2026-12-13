@@ -3,6 +3,8 @@ package com.triptrove.manager.domain.model;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 
@@ -28,6 +30,10 @@ public class ItineraryDay {
     @Getter(AccessLevel.PUBLIC)
     private String note;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "move_notice")
+    private ItineraryMovedDayDetails moveNotice;
+
     protected ItineraryDay() {
     }
 
@@ -51,5 +57,20 @@ public class ItineraryDay {
         var previous = note;
         note = target.note;
         target.note = previous;
+    }
+
+    public void recordContentsMoveTo(ItineraryDay target, ItineraryMovedDayDetails sourceMove,
+                                     ItineraryMovedDayDetails targetMove) {
+        var incoming = sourceMove.continuing(moveNotice, target.date);
+        moveNotice = targetMove == null ? null : targetMove.continuing(target.moveNotice, date);
+        target.moveNotice = incoming;
+    }
+
+    public void clearMoveNotice() {
+        moveNotice = null;
+    }
+
+    void recordShift(long offset, ItineraryMovedDayDetails shift) {
+        moveNotice = shift == null ? null : shift.continuing(moveNotice, date.plusDays(offset));
     }
 }

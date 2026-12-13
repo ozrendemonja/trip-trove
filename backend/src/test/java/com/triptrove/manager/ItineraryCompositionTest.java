@@ -848,6 +848,28 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void removingMovedPlansEndsTheirMovedDayNotice() throws Exception {
+        seedTrip(TODAY, TOMORROW);
+        addItem(new AddItineraryItemRequest(TODAY, null, "18:00", "Europe/Rome", ItineraryItemKind.MEAL,
+                new ItineraryItemFields("Dinner", BigDecimal.valueOf(30), false, null), null))
+                .andExpect(status().isNoContent());
+        checkItinerary();
+        entityManager.clear();
+        moveDay(TODAY, new MoveItineraryDayRequest(TOMORROW)).andExpect(status().isNoContent());
+        var moved = saved().andExpect(jsonPath("$.days[1].move.fromDate").value(TODAY.toString()))
+                .andReturn().getResponse().getContentAsString();
+        Number dinner = JsonPath.read(moved, "$.days[1].entries[0].entryId");
+        var approval = new RemoveItineraryDayContentsRequest(null, Set.of(new EntryToRemove(dinner.longValue(), "Dinner",
+                null, Set.of())), Set.of(), List.of(), Set.of());
+
+        removeDayContents(TOMORROW, approval).andExpect(status().isNoContent());
+
+        saved().andExpect(jsonPath("$.days[1].entries").isEmpty())
+                .andExpect(jsonPath("$.days[1].move").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"));
+    }
+
+    @Test
     void removingDayContentsAcceptsTheFullSavedAttractionName() throws Exception {
         seedTrip();
         var name = "A".repeat(2048);
@@ -1036,6 +1058,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         var booking = new ItineraryStayFields("Guesthouse", TOMORROW, 1, "15:00", "10:00", "Booking 321");
         addStay(new CreateItineraryStayRequest(booking, null, "18:30", "09:00", "Europe/Rome"))
                 .andExpect(status().isNoContent());
+        checkItinerary();
+        entityManager.clear();
         var before = saved().andReturn().getResponse().getContentAsString();
         Number endpoint = JsonPath.read(before, "$.days[1].entries[0].entryId");
 
@@ -1062,6 +1086,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[0].timing.start").value(TODAY + "T18:30+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].stay.arrivalDate").value(TODAY.toString()))
                 .andExpect(jsonPath("$.days[0].entries[0].stay.nights").value(2))
+                .andExpect(jsonPath("$.days[0].move.stayChanges[0].name").value("Guesthouse"))
+                .andExpect(jsonPath("$.days[0].move.stayChanges[0].previousArrival").value(TOMORROW.toString()))
+                .andExpect(jsonPath("$.days[0].move.stayChanges[0].arrival").value(TODAY.toString()))
+                .andExpect(jsonPath("$.days[0].move.stayChanges[0].previousNights").value(1))
+                .andExpect(jsonPath("$.days[0].move.stayChanges[0].nights").value(2))
                 .andExpect(jsonPath("$.days[2].entries[0].timing.start").value(checkOut + "T09:00+02:00"))
                 .andExpect(jsonPath("$.days[2].entries[0].stay.checkInFrom").value("15:00"))
                 .andExpect(jsonPath("$.days[2].entries[0].stay.checkOutBy").value("10:00"))
@@ -2027,6 +2056,29 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[1].entries[0].entryId").value(market))
                 .andExpect(jsonPath("$.days[1].entries[0].timing.start").value("2027-03-28T02:30+01:00"))
                 .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"));
+    }
+
+    @Test
+    void shiftingACheckedStayShowsItsNewArrivalOnBothMovedDays() throws Exception {
+        var departure = TODAY.plusDays(2);
+        seedTrip(TODAY, departure);
+        var booking = new ItineraryStayFields("Guesthouse", TODAY, 2, "15:00", "10:00", null);
+        addStay(new CreateItineraryStayRequest(booking, null, "18:30", "09:00", "Europe/Rome"))
+                .andExpect(status().isNoContent());
+        checkItinerary();
+        entityManager.clear();
+        var newDeparture = departure.plusDays(1);
+        var preview = mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", TOMORROW.toString()).param("toDate", newDeparture.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        putFact("/trips/1/range", new UpdateTripRangeRequest(TOMORROW, newDeparture, null, null, null,
+                JsonPath.read(preview, "$.confirmation")));
+
+        saved().andExpect(jsonPath("$.days[*].move.stayChanges[*].name", contains("Guesthouse", "Guesthouse")))
+                .andExpect(jsonPath("$.days[*].move.stayChanges[*].previousArrival", contains(TODAY.toString(), TODAY.toString())))
+                .andExpect(jsonPath("$.days[*].move.stayChanges[*].arrival", contains(TOMORROW.toString(), TOMORROW.toString())))
+                .andExpect(jsonPath("$.days[*].move.stayChanges[*].nights", contains(2, 2)));
     }
 
     @Test

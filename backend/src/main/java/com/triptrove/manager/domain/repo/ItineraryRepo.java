@@ -56,6 +56,13 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
 
     @Modifying
     @Query("""
+            UPDATE ItineraryDay day SET day.moveNotice = NULL
+            WHERE day.itinerary.tripId = :tripId AND day.moveNotice IS NOT NULL
+            """)
+    void clearMovedDayNotices(Long tripId);
+
+    @Modifying
+    @Query("""
             UPDATE Itinerary itinerary SET itinerary.dayMovesSinceCheck = itinerary.dayMovesSinceCheck + 1
             WHERE itinerary.tripId = :tripId
             """)
@@ -71,8 +78,12 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     @Query("SELECT day FROM ItineraryDay day WHERE day.itinerary.tripId = :tripId AND day.date = :date")
     Optional<ItineraryDay> findDayByTripIdAndDate(Long tripId, LocalDate date);
 
-    @Query("SELECT day FROM ItineraryDay day WHERE day.itinerary.tripId = :tripId AND day.date IN :dates")
-    List<ItineraryDay> findDaysByTripIdAndDateIn(Long tripId, List<LocalDate> dates);
+    @Query("""
+            SELECT new com.triptrove.manager.domain.model.ItineraryDayEditSummary(day, itinerary.lastCheckedAt IS NOT NULL)
+            FROM ItineraryDay day JOIN day.itinerary itinerary
+            WHERE itinerary.tripId = :tripId AND day.date IN :dates
+            """)
+    List<ItineraryDayEditSummary> findDayEditSummariesByTripIdAndDateIn(Long tripId, List<LocalDate> dates);
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryDayEditSummary(day, itinerary.lastCheckedAt IS NOT NULL)
@@ -139,7 +150,8 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                     ELSE COALESCE(attraction.name, entry.itemDisplayName)
                 END,
                 entry.fixedStart, entry.timing, entry.outgoingTransfer, entry.alternativeId,
-                alternative.incomingTransfer, alternative.outgoingTransfer)
+                alternative.incomingTransfer, alternative.outgoingTransfer,
+                entry.stayId, entry.typedItem.kind, stay.booking.name)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             JOIN itinerary.days day
@@ -172,7 +184,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     // Attach board cards, typed items and removals to the first day only; entries are regrouped by their own dates.
     @Query("""
             SELECT new com.triptrove.manager.domain.repo.ItineraryAndBoardRow(
-                itinerary.tripId, itinerary.timeZone, itinerary.lastCheckedAt, day.id, day.date, day.note,
+                itinerary.tripId, itinerary.timeZone, itinerary.lastCheckedAt, day.id, day.date, day.note, day.moveNotice,
                 attraction.id, attraction.name, city.name, region.name, country.name, city.id, main.id,
                 tripAttraction.attractionGroup,
                 tripAttraction.mustVisit, attraction.category,
@@ -316,8 +328,9 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
         var nextByAlternative = new HashMap<Long, Long>();
         var days = new ArrayList<ItineraryDetails.Day>(daysById.size());
         for (var day : daysById.sequencedValues().reversed()) {
-            days.add(new ItineraryDetails.Day(day.itineraryDayId(), day.itineraryDate(), day.dayNote(),
-                    entriesInPathOrder(entriesByDate.getOrDefault(day.itineraryDate(), List.of()), membersByHost, nextByAlternative)));
+            var entries = entriesInPathOrder(entriesByDate.getOrDefault(day.itineraryDate(), List.of()), membersByHost, nextByAlternative);
+            var move = day.dayMove() == null ? null : day.dayMove().forSavedEntries(entries);
+            days.add(new ItineraryDetails.Day(day.itineraryDayId(), day.itineraryDate(), day.dayNote(), entries, move));
         }
         return List.copyOf(days.reversed());
     }

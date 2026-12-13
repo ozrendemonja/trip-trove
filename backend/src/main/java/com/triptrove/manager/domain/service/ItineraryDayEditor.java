@@ -54,11 +54,13 @@ public class ItineraryDayEditor {
         if (from.equals(to)) {
             throw invalidMove();
         }
-        var days = itineraries.findDaysByTripIdAndDateIn(tripId, List.of(from, to));
-        var source = days.stream().filter(day -> day.getDate().equals(from)).findFirst()
+        var days = itineraries.findDayEditSummariesByTripIdAndDateIn(tripId, List.of(from, to));
+        var savedSource = days.stream().filter(day -> day.day().getDate().equals(from)).findFirst()
                 .orElseThrow(() -> new BaseApiException("Missing source day", ITINERARY_DAY_NOT_IN_TRIP, from));
-        var target = days.stream().filter(day -> day.getDate().equals(to)).findFirst()
+        var savedTarget = days.stream().filter(day -> day.day().getDate().equals(to)).findFirst()
                 .orElseThrow(() -> new BaseApiException("Missing target day", ITINERARY_DAY_NOT_IN_TRIP, to));
+        var source = savedSource.day();
+        var target = savedTarget.day();
         var route = entries.findTimingEditSummariesByTripId(tripId);
         if (source.getNote() == null && route.stream().noneMatch(row -> row.timing().date().equals(from))) {
             throw invalidMove();
@@ -87,6 +89,9 @@ public class ItineraryDayEditor {
             if (reviewOnly || !reviewed.confirmation().equals(confirmation)) {
                 throw reviewRequired(reviewed);
             }
+        }
+        if (savedSource.checked()) {
+            source.recordContentsMoveTo(target, plan.noticeFrom(from), swap ? plan.noticeFrom(to) : null);
         }
         plan.apply();
         source.swapNoteWith(target);
@@ -193,6 +198,7 @@ public class ItineraryDayEditor {
         }
         entries.deleteAll(removed.stream().map(ItineraryTimingEditSummary::entry).toList());
         day.changeNote("");
+        day.clearMoveNotice();
     }
 
     private static BaseApiException removalChanged() {

@@ -13,12 +13,7 @@ public record ItineraryBoundaryTransfer(@Enumerated(EnumType.STRING) TransferMod
         if (mode == null || minutes == null || minutes < 0) {
             throw new IllegalArgumentException("Boundary transfer requires a mode and non-negative minutes");
         }
-        if (distanceKm != null) {
-            distanceKm = distanceKm.stripTrailingZeros();
-            if (distanceKm.signum() < 0 || distanceKm.scale() > 3 || distanceKm.precision() - distanceKm.scale() > 9) {
-                throw new IllegalArgumentException("Boundary transfer distance is outside the supported range");
-            }
-        }
+        distanceKm = ItineraryTransfer.normalizeDistance(distanceKm);
         if (note != null && note.length() > 512) {
             throw new IllegalArgumentException("Boundary transfer note exceeds 512 characters");
         }

@@ -1903,12 +1903,17 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     @CsvSource({"3, 0", "3, 1", "30, 0", "30, 1"})
     void itineraryReadAndEntryRemovalWithTransfersToRemoveUseOneSelectEach(int entryCount, int transferMinutes) throws Exception {
         seedItineraryWithTransfers(entryCount, transferMinutes);
+        entityManager.createNativeQuery("""
+                UPDATE itinerary_entry SET transfer_distance_km = 0.125
+                WHERE trip_id = 1 AND transfer_to_entry_id IS NOT NULL
+                """).executeUpdate();
         resetSqlStatementCounts();
 
         var response = mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.days[1].entries.length()").value(entryCount))
                 .andExpect(jsonPath("$.days[1].entries[0].outgoingTransfer").exists())
+                .andExpect(jsonPath("$.days[1].statistics.walkingDistanceKm").exists())
                 .andReturn().getResponse().getContentAsString();
 
         assertReadOnlySelectCount(1);

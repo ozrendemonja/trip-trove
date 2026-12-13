@@ -212,9 +212,6 @@ export const useClasses = makeStyles({
     margin: 0,
     textAlign: "center"
   },
-  dayDivider: {
-    flexGrow: 0
-  },
   dayLabel: {
     display: "flex",
     flexDirection: "column",

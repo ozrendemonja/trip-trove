@@ -81,6 +81,18 @@ in one SELECT without loading trip, day or attraction entities. When the
 board is already open, the itinerary keeps its visible place order while
 refreshing the attractions and their order within each place.
 
+Each day includes statistics derived in the same read. Complete elapsed entry
+time belongs to the entry's local start day. A continuation is not counted
+again, but still takes up time when calculating free gaps. Sightseeing uses the
+union of attraction intervals; the host determines the category of a group's
+shared time, while members still count separately in the attraction or meal
+details. Walking, rides and free time use the main path. The time split compares
+these totals; it is not a 24-hour budget.
+
+Transfer distance is optional, non-negative and recorded in kilometres to
+metre precision. Unmeasured walking transfers contribute a display-only
+estimate at 4.5 km/h; an explicitly entered zero is retained as zero.
+
 Each attraction entry and unscheduled card carries its trip-owned working
 hours, visit duration and trip note when recorded. The attraction facts
 dialog reads current catalogue data from `GET /attractions/{id}` on demand

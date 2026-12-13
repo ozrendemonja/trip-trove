@@ -176,11 +176,11 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
           }
           if (dateReview.step === "inspect") {
             props.onDateSaveStateChange?.();
-            props.onSavedDatesInspected?.(dateReview.trip);
             if (dateReview.applied) {
-              props.onUpdateClick();
+              props.onUpdateClick(dateReview.trip);
               return true;
             }
+            props.onSavedDatesInspected?.(dateReview.trip);
             setSavedTrip(dateReview.trip);
             setName(dateReview.trip.name);
             setDateReview({ step: "edit" });
@@ -230,7 +230,12 @@ const EditTripDetails: React.FunctionComponent<EditTripDetailsProps> = (
               return false;
             }
           }
-          props.onUpdateClick();
+          props.onUpdateClick({
+            ...savedTrip,
+            name: name.trim(),
+            startDate,
+            endDate
+          });
           return true;
         } finally {
           setSaving(false);

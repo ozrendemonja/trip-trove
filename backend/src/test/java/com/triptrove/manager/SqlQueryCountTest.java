@@ -1158,6 +1158,58 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         return mapper.readValue(result.getResponse().getContentAsByteArray(), ErrorResponse.class).zonePreview().approval();
     }
 
+    @ParameterizedTest(name = "{0} grouped hosts on a day with a stay endpoint")
+    @ValueSource(ints = {3, 30})
+    void dayMoveReviewAndConfirmationUseTwoSelects(int count) throws Exception {
+        seedItineraryWithGroupedAttractions(count);
+        var source = LocalDate.parse("2026-09-02");
+        var target = LocalDate.parse("2026-09-03");
+        entityManager.createNativeQuery("""
+                UPDATE itinerary_day SET note = 'Day note for ' || date WHERE trip_id = 1 AND date IN (:source, :target);
+                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id,
+                    transfer_mode = 'WALKING', transfer_minutes = 0, transfer_note = 'Use the footpath',
+                    transfer_distance_km = 0.5
+                FROM itinerary_entry following
+                WHERE entry.trip_id = 1 AND following.trip_id = entry.trip_id AND following.date = entry.date
+                    AND following.path_position = entry.path_position + 1;
+                """).setParameter("source", source).setParameter("target", target).executeUpdate();
+        var itinerary = "/trips/1/itinerary";
+        var stay = new CreateItineraryStayRequest(
+                new ItineraryStayFields("Guesthouse", source, 4, "15:00", "11:00", "Booking 321"),
+                null, null, "09:00", null);
+        mockMvc.perform(post(itinerary + "/stays").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(stay)))
+                .andExpect(status().isNoContent());
+        var action = itinerary + "/days/{date}/move";
+
+        resetSqlStatementCounts();
+        var review = mockMvc.perform(post(action, source).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new MoveItineraryDayRequest(target))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.dayMovePreview.stays.length()").value(1))
+                .andReturn();
+        assertReadOnlySelectCount(2);
+
+        var confirmation = mapper.readValue(review.getResponse().getContentAsByteArray(), ErrorResponse.class)
+                .dayMovePreview().confirmation();
+        resetSqlStatementCounts();
+        mockMvc.perform(post(action, source).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new MoveItineraryDayRequest(target, null, confirmation, false))))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+        assertSelectCount(2);
+        assertInsertCount(0);
+        assertUpdateCount(count + 4);
+        assertDeleteCount(0);
+
+        resetSqlStatementCounts();
+        mockMvc.perform(get(itinerary).header("x-api-version", "1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[2].entries.length()").value(count + 1));
+        assertReadOnlySelectCount(1);
+    }
+
     private void confirmZoneChange(MockHttpServletRequestBuilder request, String approval) throws Exception {
         resetSqlStatementCounts();
         mockMvc.perform(request.header("x-api-version", "1").header("x-itinerary-zone-review", approval)

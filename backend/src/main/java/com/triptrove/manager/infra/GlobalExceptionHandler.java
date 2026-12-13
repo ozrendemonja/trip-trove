@@ -8,6 +8,7 @@ import com.triptrove.manager.application.dto.error.ErrorCodeResponse;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
 import com.triptrove.manager.domain.model.BaseApiException;
+import com.triptrove.manager.domain.model.ItineraryDayMoveDetails;
 import com.triptrove.manager.domain.model.ItineraryDependency;
 import com.triptrove.manager.domain.model.ItineraryItemFit;
 import com.triptrove.manager.domain.model.ItineraryMoveStartChoices;
@@ -163,6 +164,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 ? ItineraryAlternativePreviewResponse.from(preview) : null;
         var boundaryRemoval = !context.isEmpty() && context.getLast() instanceof ItineraryBoundaryRemovalPreview preview
                 ? ItineraryBoundaryRemovalResponse.from(preview) : null;
+        var dayMovePreview = !context.isEmpty() && context.getLast() instanceof ItineraryDayMoveDetails preview ? preview : null;
         ItineraryZoneStartChoices zoneStartChoices = null;
         List<ItineraryTransferRemovalResponse> transfersToRemove = null;
         if (exception.getErrorCode() == BaseApiException.ErrorCode.ITINERARY_INPUT_REQUIRED
@@ -177,6 +179,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             log.info("The new itinerary alternative requires confirmation");
         } else if (stayPreview != null) {
             log.info("The linked stay change requires confirmation: {}", stayPreview.action());
+        } else if (dayMovePreview != null) {
+            log.info("Itinerary day move requires review: {}", userMessage);
         } else if (zonePreview != null) {
             if (zonePreview.approval() == null) {
                 log.warn("Itinerary zone edit blocked: {}", exception.getCause());
@@ -205,7 +209,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         }
         return ResponseEntity.status(httpStatus(responseCode)).contentType(MediaType.APPLICATION_JSON)
                 .body(new ErrorResponse(responseCode, userMessage, schedulingInputs, moveStartChoices, transfersToRemove,
-                        maximumPlannedMinutes, zonePreview, zoneStartChoices, stayPreview, alternativePreview, boundaryRemoval));
+                        maximumPlannedMinutes, zonePreview, zoneStartChoices, stayPreview, alternativePreview, boundaryRemoval,
+                        dayMovePreview));
     }
 
     @ExceptionHandler(Exception.class)

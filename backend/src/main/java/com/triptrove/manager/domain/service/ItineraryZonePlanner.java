@@ -281,7 +281,7 @@ final class ItineraryZonePlanner {
         return List.copyOf(changes);
     }
 
-    private static String previewName(ItineraryTimingEditSummary row) {
+    static String previewName(ItineraryTimingEditSummary row) {
         var typedItem = row.entry().getTypedItem();
         if (typedItem != null && typedItem.kind().isStayEndpoint()) {
             return (typedItem.kind() == ItineraryItemKind.CHECK_IN ? "Check-in: " : "Check-out: ") + row.name();

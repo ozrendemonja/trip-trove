@@ -70,7 +70,8 @@ const reasonLabels: Record<ChangeNotice["reasons"][number], string> = {
   GROUP_CHANGED: "Grouped attractions changed",
   TYPED_ITEM_ADDED: "Added to the itinerary",
   TYPED_ITEM_CHANGED: "Item details changed",
-  TRIP_DATES_CHANGED: "Date range changed"
+  TRIP_DATES_CHANGED: "Date range changed",
+  DAY_CONTENTS_MOVED: "Day plans moved or swapped"
 };
 const sourceFieldLabels: Record<SourceChange["field"], string> = {
   WORKING_HOURS: "Working hours",

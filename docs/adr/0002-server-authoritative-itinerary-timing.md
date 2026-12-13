@@ -108,10 +108,18 @@ affected timings from their saved local starts and elapsed lengths and returns
 a read-only proposal. Confirmation saves it in one transaction only while
 its effects still match; a blocker or cancellation saves nothing.
 Moving or swapping an itinerary day's contents maps their timings from saved
-local starts in the same way; when a move needs a decision, such as a
-repeated clock or a stay's changed nights, confirming its read-only proposal
-saves it in one transaction only while its effects still match.
+local starts in the new journey order without changing the trip dates.
+`POST /trips/{id}/itinerary/days/{date}/move` applies an unambiguous move or swap
+and returns `204` with a `Location` for GET. A move that needs a decision
+returns a conflict with the day move proposal. Use `reviewOnly` to resolve the
+preview with selected repeated-clock offsets without writing; confirm with
+those offsets and the current confirmation token. The token covers the saved
+timings, notes, path relationships and resulting effects. A blocked or stale
+proposal writes nothing. An unchanged overnight entry can push unlocked
+starts arriving on its next day, but an overnight entry being moved cannot
+push another day's plans.
 
 If a save is unconfirmed, load and inspect the itinerary before deliberately
 submitting again, as in
-[the single-editor decision](./0001-trip-planning-actions.md).
+[the single-editor decision](./0001-trip-planning-actions.md). Do not
+automatically repeat the day move: repeating a swap would reverse it.

@@ -4,6 +4,7 @@ import {
   extractGroupedAttraction,
   joinItineraryAttraction,
   moveGroupedAttraction,
+  moveItineraryDay,
   moveItineraryEntry,
   removeGroupedAttraction,
   removeItineraryEntry,
@@ -29,6 +30,7 @@ import {
   type ExtractGroupedAttractionRequest,
   type ItineraryItemFields,
   type JoinItineraryAttractionRequest,
+  type MoveItineraryDayRequest,
   type MoveItineraryEntryRequest,
   type RemoveItineraryEntryRequest,
   type ReorderGroupedAttractionsRequest,
@@ -56,6 +58,34 @@ const reviewedHeaders = (review?: string): Record<string, string> => ({
   ...itineraryHeaders,
   ...(review ? { "x-itinerary-zone-review": review } : {})
 });
+
+export async function saveDayMove(
+  tripId: number,
+  date: string,
+  request: MoveItineraryDayRequest
+): Promise<
+  | { preview: NonNullable<ErrorResponse["dayMovePreview"]>; message: string }
+  | undefined
+> {
+  const { response, error } = await moveItineraryDay({
+    path: { tripId, date },
+    body: request,
+    headers: itineraryHeaders,
+    signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
+  });
+  if (!request.reviewOnly && response?.status === 204) return;
+  const message = error?.errorMessage ?? "The day move couldn't be saved.";
+  if (
+    error?.dayMovePreview &&
+    (response?.status === 400 || response?.status === 409)
+  ) {
+    return { preview: error.dayMovePreview, message };
+  }
+  throw new PlanningSaveError(
+    message,
+    response?.ok === true || isUnconfirmedSave(response)
+  );
+}
 
 export async function saveDayNote(
   tripId: number,

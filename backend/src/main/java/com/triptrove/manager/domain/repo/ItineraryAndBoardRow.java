@@ -51,7 +51,8 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                                    Long hostEntryId, Integer memberPosition, Integer contributionMinutes,
                                    Boolean memberIncludedInLastCheck, Boolean memberJoinedSinceLastCheck,
                                    WatchedSourceSnapshot memberWatchedSourceBaseline, ItineraryTypedItem typedItem,
-                                   Boolean itemChangedSinceCheck, boolean datesChangedSinceCheck, String checkContext,
+                                   Boolean itemChangedSinceCheck, boolean datesChangedSinceCheck, boolean dayContentsMovedSinceCheck,
+                                   String checkContext,
                                    Long stayId, ItineraryStayBooking booking, LocalDate arrivalDate, LocalDate checkOutDate,
                                    Long alternativeId, Boolean alternativeOriginator,
                                    ItineraryBoundaryTransfer incomingBoundary, ItineraryBoundaryTransfer outgoingBoundary) {

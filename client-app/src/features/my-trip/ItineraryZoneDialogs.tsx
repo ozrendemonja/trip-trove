@@ -52,7 +52,7 @@ function TransferInterval({
   );
 }
 
-function PlanChanges({ entries }: { entries?: Change[] }): ReactElement {
+export function PlanChanges({ entries }: { entries?: Change[] }): ReactElement {
   return (
     <ul>
       {entries?.map((change) => (

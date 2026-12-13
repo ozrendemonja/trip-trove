@@ -4663,6 +4663,281 @@ export const ATripWithOnlyDayNotesOpensInReviewAfterTheTrip: Story = {
   }
 };
 
+const dayMoveWrites = fn();
+const dayMoveUrl = `${itineraryUrl}/days/2099-06-10/move`;
+const dayMoveParams = {
+  savedAttractions: SAVED_ATTRACTIONS,
+  trip: { ...ITINERARY_TRIP, fromDate: "2099-06-10", toDate: "2099-06-14" }
+};
+
+export const DayMovePlanning: Story = {
+  parameters: {
+    ...dayMoveParams,
+    configureTripServer: (server: Server) => {
+      dayMoveWrites.mockClear();
+      const saved = itineraryFixture<ItineraryEntry>(
+        "2099-06-10",
+        "2099-06-14"
+      );
+      saved.days[0].note = "Bring the tickets.";
+      saved.days[4].note = "Collect the keys.";
+      saved.days[1].entries.push({
+        entryId: 51,
+        kind: "OTHER",
+        name: "Night tour",
+        fixedStart: false,
+        timing: {
+          zone: "Europe/Rome",
+          start: "2099-06-11T23:30+02:00",
+          end: "2099-06-12T06:30+02:00"
+        },
+        warnings: []
+      });
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(dayMoveUrl, (_schema, request) => {
+        dayMoveWrites(JSON.parse(request.requestBody));
+        saved.days[3].note = saved.days[0].note;
+        delete saved.days[0].note;
+        return new MirageResponse(204);
+      });
+    }
+  }
+};
+
+export const MovesDayPlansWithTheKeyboard: Story = {
+  ...DayMovePlanning,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const source = await canvas.findByRole("button", {
+      name: /Actions for .*Jun 10, 2099/
+    });
+    source.focus();
+    await user.keyboard("{Enter}");
+    const move = await body.findByRole("menuitem", { name: "Move plans to" });
+    await waitFor(() => expect(move).toHaveFocus());
+    await user.keyboard("{ArrowRight}");
+    await body.findByRole("menuitem", { name: /Jun 11, 2099.*Swap/ });
+    await body.findByRole("menuitem", {
+      name: /Jun 12, 2099.*Free from 06:30/
+    });
+    await body.findByRole("menuitem", { name: /Jun 13, 2099.*Empty/ });
+    await body.findByRole("menuitem", { name: /Jun 14, 2099.*Swap/ });
+    await body.findByRole("menuitem", { name: "Change trip dates..." });
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(move).toHaveFocus());
+    await user.keyboard("{ArrowRight}{Escape}");
+    await waitFor(() => expect(source).toHaveFocus());
+    await expect(dayMoveWrites).not.toHaveBeenCalled();
+
+    await user.keyboard("{Enter}");
+    const reopened = await body.findByRole("menuitem", {
+      name: "Move plans to"
+    });
+    await waitFor(() => expect(reopened).toHaveFocus());
+    await user.keyboard("{ArrowRight}");
+    const first = await body.findByRole("menuitem", {
+      name: /Jun 11, 2099.*Swap/
+    });
+    await waitFor(() => expect(first).toHaveFocus());
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    const target = await canvas.findByRole("heading", { name: /Jun 13, 2099/ });
+    await waitFor(() => expect(target).toHaveFocus());
+    const day = within(canvas.getByRole("article", { name: /Jun 13, 2099/ }));
+    await expect(day.getByRole("note")).toHaveTextContent("Bring the tickets.");
+    await expect(dayMoveWrites.mock.calls).toEqual([
+      [{ targetDate: "2099-06-13" }]
+    ]);
+  }
+};
+
+export const InspectsAnUnconfirmedDayMoveWithoutReplayingIt: Story = {
+  parameters: {
+    ...dayMoveParams,
+    configureTripServer: (server: Server) => {
+      dayMoveWrites.mockClear();
+      const saved = itineraryFixture("2099-06-10", "2099-06-14");
+      saved.days[0].note = "Bring the camera.";
+      saved.days[1].note = "Collect the keys.";
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(dayMoveUrl, (_schema, request) => {
+        dayMoveWrites(JSON.parse(request.requestBody));
+        [saved.days[0].note, saved.days[1].note] = [
+          saved.days[1].note,
+          saved.days[0].note
+        ];
+        return new MirageResponse(503);
+      });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await user.click(
+      await canvas.findByRole("button", { name: /Actions for .*Jun 10, 2099/ })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: "Move plans to" })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: /Jun 11, 2099.*Swap/ })
+    );
+    const recovery = within(
+      await body.findByRole("dialog", { name: "Inspect saved day plans" })
+    );
+    await waitFor(() =>
+      expect(recovery.getByText(/save couldn't be confirmed/)).toBeVisible()
+    );
+    await user.click(
+      recovery.getByRole("button", { name: "Reload saved itinerary" })
+    );
+    await expect(await recovery.findByText("Bring the camera.")).toBeVisible();
+    await expect(recovery.getByText("Collect the keys.")).toBeVisible();
+    await user.click(recovery.getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("heading", { name: /Jun 11, 2099/ })
+      ).toHaveFocus()
+    );
+    await expect(dayMoveWrites.mock.calls).toEqual([
+      [{ targetDate: "2099-06-11" }]
+    ]);
+  }
+};
+
+export const ConfirmsARepeatedClockInOneDayMoveDialog: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    trip: { ...ITINERARY_TRIP, fromDate: "2027-10-30", toDate: "2027-10-31" },
+    configureTripServer: (server: Server) => {
+      dayMoveWrites.mockClear();
+      const saved = itineraryFixture<ItineraryEntry>(
+        "2027-10-30",
+        "2027-10-31"
+      );
+      const earlyStart: TypedItineraryEntryResponse = {
+        entryId: 51,
+        kind: "OTHER",
+        name: "Early start",
+        fixedStart: false,
+        timing: {
+          zone: "Europe/Rome",
+          start: "2027-10-30T02:30+02:00",
+          end: "2027-10-30T02:40+02:00"
+        },
+        warnings: []
+      };
+      saved.days[0].entries.push(earlyStart);
+      const preview = {
+        swap: false,
+        blocked: false,
+        startChoices: [
+          {
+            entryId: earlyStart.entryId,
+            name: earlyStart.name,
+            date: "2027-10-31",
+            clock: "02:30",
+            options: ["+02:00", "+01:00"].map((offset) => ({
+              zone: "Europe/Rome",
+              offset
+            }))
+          }
+        ],
+        stays: [],
+        timings: []
+      };
+      const review = (dayMovePreview: typeof preview): MirageResponse =>
+        new MirageResponse(
+          409,
+          {},
+          {
+            errorCode: "RESOURCE_HAS_DEPENDENCIES",
+            errorMessage: "Review the proposed day move before saving it.",
+            dayMovePreview
+          }
+        );
+      const refined = { ...preview, confirmation: "current-day-move" };
+      const responses = [
+        () => review(preview),
+        () => review(refined),
+        () => {
+          saved.days[0].entries = [];
+          saved.days[1].entries.push({
+            ...earlyStart,
+            timing: {
+              zone: "Europe/Rome",
+              start: "2027-10-31T02:30+01:00",
+              end: "2027-10-31T02:40+01:00",
+              repeatedStart: true
+            }
+          });
+          return new MirageResponse(204);
+        }
+      ];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(
+        `${itineraryUrl}/days/2027-10-30/move`,
+        (_schema, request) => {
+          dayMoveWrites(JSON.parse(request.requestBody));
+          return responses.shift()?.() ?? new MirageResponse(500);
+        }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await user.click(
+      await canvas.findByRole("button", { name: /Actions for .*Oct 30, 2027/ })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: "Move plans to" })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: /Oct 31, 2027.*Empty/ })
+    );
+    const dialog = within(
+      await body.findByRole("dialog", { name: "Move day plans" })
+    );
+    const confirm = dialog.getByRole("button", { name: "Move plans" });
+    await expect(confirm).toBeDisabled();
+    await user.selectOptions(
+      dialog.getByRole("combobox", { name: /Early start: 02:30/ }),
+      "+01:00"
+    );
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("heading", { name: /Oct 31, 2027/ })
+      ).toHaveFocus()
+    );
+    await expect(dayMoveWrites.mock.calls).toEqual([
+      [{ targetDate: "2027-10-31" }],
+      [
+        {
+          targetDate: "2027-10-31",
+          startOffsets: { 51: "+01:00" },
+          reviewOnly: true
+        }
+      ],
+      [
+        {
+          targetDate: "2027-10-31",
+          startOffsets: { 51: "+01:00" },
+          confirmation: "current-day-move"
+        }
+      ]
+    ]);
+  }
+};
+
 export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
   decorators: [
     (Story) => (

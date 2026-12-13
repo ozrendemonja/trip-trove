@@ -30,6 +30,9 @@ public class Itinerary {
     @Column(name = "dates_changed_since_check", nullable = false)
     private boolean datesChangedSinceCheck;
 
+    @Column(name = "day_moves_since_check", nullable = false)
+    private long dayMovesSinceCheck;
+
     @OneToMany(mappedBy = "itinerary", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ItineraryDay> days = new ArrayList<>();
 

@@ -36,6 +36,7 @@ import java.util.stream.Stream;
 
 import static com.triptrove.manager.domain.model.TripAttractionGroup.PRIMARY;
 import static com.triptrove.manager.domain.model.TripAttractionGroup.SECONDARY;
+import static com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary.Reason.DAY_CONTENTS_MOVED;
 import static com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary.Reason.TRIP_DATES_CHANGED;
 
 public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
@@ -45,11 +46,19 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
 
     @Modifying(flushAutomatically = true)
     @Query(value = """
-            UPDATE itinerary SET last_checked_at = :checkedAt, dates_changed_since_check = FALSE
+            UPDATE itinerary SET last_checked_at = :checkedAt, dates_changed_since_check = FALSE, day_moves_since_check = 0
             WHERE trip_id = :tripId
-              AND itinerary_transfer_distance_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check) = :checkContext
+              AND itinerary_day_move_check_context(trip_id, time_zone, last_checked_at,
+                  dates_changed_since_check, day_moves_since_check) = :checkContext
             """, nativeQuery = true)
     int recordCheck(Long tripId, Instant checkedAt, String checkContext);
+
+    @Modifying
+    @Query("""
+            UPDATE Itinerary itinerary SET itinerary.dayMovesSinceCheck = itinerary.dayMovesSinceCheck + 1
+            WHERE itinerary.tripId = :tripId
+            """)
+    void markDayContentsMoved(Long tripId);
 
     @Query("""
             SELECT itinerary FROM Itinerary itinerary
@@ -60,6 +69,9 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
 
     @Query("SELECT day FROM ItineraryDay day WHERE day.itinerary.tripId = :tripId AND day.date = :date")
     Optional<ItineraryDay> findDayByTripIdAndDate(Long tripId, LocalDate date);
+
+    @Query("SELECT day FROM ItineraryDay day WHERE day.itinerary.tripId = :tripId AND day.date IN :dates")
+    List<ItineraryDay> findDaysByTripIdAndDateIn(Long tripId, List<LocalDate> dates);
 
     @Query("""
             SELECT new com.triptrove.manager.domain.repo.ItinerarySummaryRow(
@@ -165,9 +177,9 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 removal.subject, removal.date, removal.followingStartsPushed, removal.cause,
                 entry.watchedSourceBaseline, source.snapshot, member.hostEntryId, member.position,
                 member.contributionMinutes, member.includedInLastCheck, member.joinedSinceLastCheck, member.watchedSourceBaseline,
-                entry.typedItem, entry.itemChangedSinceCheck, itinerary.datesChangedSinceCheck,
-                (SELECT cast(function('itinerary_transfer_distance_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
-                    saved.datesChangedSinceCheck) AS String)
+                entry.typedItem, entry.itemChangedSinceCheck, itinerary.datesChangedSinceCheck, itinerary.dayMovesSinceCheck > 0,
+                (SELECT cast(function('itinerary_day_move_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
+                    saved.datesChangedSinceCheck, saved.dayMovesSinceCheck) AS String)
                  FROM Itinerary saved WHERE saved.tripId = :tripId),
                 entry.stayId, stay.booking, checkIn.timing.date, checkOut.timing.date,
                 entry.alternativeId, entry.alternativeOriginator, alternative.incomingTransfer, alternative.outgoingTransfer)
@@ -276,7 +288,11 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 ? Stream.of(new ChangeNoticeSummary(null, "Trip dates", firstDay.itineraryDate(),
                         List.of(TRIP_DATES_CHANGED), null, List.of(), List.of()))
                 : Stream.<ChangeNoticeSummary>empty();
-        return Stream.concat(Stream.concat(entries, removals), dateChanges)
+        var dayMoves = hasBeenChecked && firstDay.dayContentsMovedSinceCheck()
+                ? Stream.of(new ChangeNoticeSummary(null, "Day plans", firstDay.itineraryDate(),
+                        List.of(DAY_CONTENTS_MOVED), null, List.of(), List.of()))
+                : Stream.<ChangeNoticeSummary>empty();
+        return Stream.of(entries, removals, dateChanges, dayMoves).flatMap(stream -> stream)
                 .sorted(Comparator.comparing(ChangeNoticeSummary::date))
                 .toList();
     }

@@ -21,9 +21,11 @@ public class ItineraryDay {
     private Itinerary itinerary;
 
     @Column(name = "date", nullable = false)
+    @Getter(AccessLevel.PUBLIC)
     private LocalDate date;
 
     @Column(name = "note", length = NOTE_MAX_LENGTH)
+    @Getter(AccessLevel.PUBLIC)
     private String note;
 
     protected ItineraryDay() {
@@ -43,5 +45,11 @@ public class ItineraryDay {
             throw new IllegalArgumentException("Invalid text for itinerary day note on " + date);
         }
         note = text.isEmpty() ? null : text;
+    }
+
+    public void swapNoteWith(ItineraryDay target) {
+        var previous = note;
+        note = target.note;
+        target.note = previous;
     }
 }

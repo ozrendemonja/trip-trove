@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0033-track-itinerary-day-moves
+      author: trip-trove
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE itinerary ADD COLUMN day_moves_since_check BIGINT NOT NULL DEFAULT 0;
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE FUNCTION itinerary_day_move_check_context(trip_id BIGINT, itinerary_zone TEXT,
+                    checked_at TIMESTAMPTZ, dates_changed BOOLEAN, day_moves BIGINT)
+              RETURNS TEXT LANGUAGE sql STABLE AS $$
+                SELECT CASE WHEN day_moves = 0 THEN context
+                  ELSE encode(sha256(convert_to(context || ':day-moves:' || day_moves, 'UTF8')), 'hex') END
+                FROM itinerary_transfer_distance_check_context($1, $2, $3, $4) AS context
+              $$;

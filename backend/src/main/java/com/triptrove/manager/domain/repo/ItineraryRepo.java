@@ -6,6 +6,7 @@ import com.triptrove.manager.domain.model.ItineraryAlternativeSummary;
 import com.triptrove.manager.domain.model.ItineraryAlternativeSummary.Split;
 import com.triptrove.manager.domain.model.ItineraryDateContentSummary;
 import com.triptrove.manager.domain.model.ItineraryDay;
+import com.triptrove.manager.domain.model.ItineraryDayEditSummary;
 import com.triptrove.manager.domain.model.ItineraryDaySummary;
 import com.triptrove.manager.domain.model.ItineraryDetails;
 import com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary;
@@ -72,6 +73,13 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
 
     @Query("SELECT day FROM ItineraryDay day WHERE day.itinerary.tripId = :tripId AND day.date IN :dates")
     List<ItineraryDay> findDaysByTripIdAndDateIn(Long tripId, List<LocalDate> dates);
+
+    @Query("""
+            SELECT new com.triptrove.manager.domain.model.ItineraryDayEditSummary(day, itinerary.lastCheckedAt IS NOT NULL)
+            FROM ItineraryDay day JOIN day.itinerary itinerary
+            WHERE itinerary.tripId = :tripId AND day.date = :date
+            """)
+    Optional<ItineraryDayEditSummary> findDayEditSummaryByTripIdAndDate(long tripId, LocalDate date);
 
     @Query("""
             SELECT new com.triptrove.manager.domain.repo.ItinerarySummaryRow(

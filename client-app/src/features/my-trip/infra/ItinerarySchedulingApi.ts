@@ -7,6 +7,7 @@ import {
   moveItineraryDay,
   moveItineraryEntry,
   removeGroupedAttraction,
+  removeItineraryDayContents,
   removeItineraryEntry,
   removeItineraryTransfer,
   removeItineraryBoundaryTransfer,
@@ -32,6 +33,7 @@ import {
   type JoinItineraryAttractionRequest,
   type MoveItineraryDayRequest,
   type MoveItineraryEntryRequest,
+  type RemoveItineraryDayContentsRequest,
   type RemoveItineraryEntryRequest,
   type ReorderGroupedAttractionsRequest,
   type ScheduleAttractionRequest,
@@ -85,6 +87,27 @@ export async function saveDayMove(
     message,
     response?.ok === true || isUnconfirmedSave(response)
   );
+}
+
+export async function saveDayContentsRemoval(
+  tripId: number,
+  date: string,
+  approval: RemoveItineraryDayContentsRequest,
+  review?: string
+): Promise<void> {
+  const { response, error } = await removeItineraryDayContents({
+    path: { tripId, date },
+    body: approval,
+    headers: reviewedHeaders(review),
+    signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
+  });
+  requireZoneReview(response, error);
+  if (response?.status !== 204) {
+    throw new PlanningSaveError(
+      error?.errorMessage ?? "The day plans couldn't be removed.",
+      response?.ok === true || isUnconfirmedSave(response)
+    );
+  }
 }
 
 export async function saveDayNote(

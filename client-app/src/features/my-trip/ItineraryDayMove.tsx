@@ -25,14 +25,13 @@ import { useClasses } from "./Itinerary.styles";
 import { PlanChanges } from "./ItineraryZoneDialogs";
 import { clockInstant, localClock, utcOffsetLabel } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
+import { hasDayContents, isStayEndpoint } from "./itineraryEntries";
 import type { ItineraryDayMoveEditing } from "./useItineraryDayMove";
+import type { useItineraryDayContentsRemoval } from "./useItineraryDayContentsRemoval";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
 type Day = GetItineraryResponse["days"][number];
 type Destination = { date: string; swap: boolean; hint: string };
-
-export const hasDayContents = (day: Day): boolean =>
-  !!day.note || day.entries.length > 0;
 
 export function dayMoveDestinations(days: readonly Day[]): Destination[] {
   let continuation: string | undefined;
@@ -65,17 +64,19 @@ export function dayMoveDestinations(days: readonly Day[]): Destination[] {
   });
 }
 
-export function ItineraryDayMoveMenu({
+export function ItineraryDayMenu({
   day,
   destinations,
   blocked,
   onMove,
+  onRemove,
   onEditTripDates
 }: {
   day: Day;
   destinations: readonly Destination[];
   blocked: boolean;
   onMove: ItineraryDayMoveEditing["move"];
+  onRemove: ReturnType<typeof useItineraryDayContentsRemoval>["open"];
   onEditTripDates: (trigger: HTMLButtonElement) => void;
 }): ReactElement {
   const classes = useClasses();
@@ -154,6 +155,17 @@ export function ItineraryDayMoveMenu({
               </MenuList>
             </MenuPopover>
           </Menu>
+          <MenuItem
+            aria-haspopup="dialog"
+            disabled={!day.note && day.entries.every(isStayEndpoint)}
+            onClick={() => {
+              if (!trigger.current) return;
+              closeMenu();
+              void onRemove({ date: day.date, trigger: trigger.current });
+            }}
+          >
+            Remove plans...
+          </MenuItem>
         </MenuList>
       </MenuPopover>
     </Menu>
@@ -280,72 +292,92 @@ export function DayMoveFeedback({
         </Dialog>
       )}
       {recovery && (
-        <Dialog open>
-          <DialogSurface>
-            <DialogBody>
-              <DialogTitle>Inspect saved day plans</DialogTitle>
-              <DialogContent>
-                <Text block>{recovery.message}</Text>
-                {recovery.reloadFailed && (
-                  <MessageBar intent="error">
-                    <MessageBarBody>
-                      The itinerary couldn&apos;t be reloaded. Try again.
-                    </MessageBarBody>
-                  </MessageBar>
-                )}
-                {recovery.saved &&
-                  [recovery.move.source, recovery.move.target].map((date) => {
-                    const day = recovery.saved?.days.find(
-                      (day) => day.date === date
-                    );
-                    return (
-                      <section
-                        key={date}
-                        aria-label={formatItineraryDate(date)}
-                      >
-                        <Text as="h3" weight="semibold">
-                          {formatItineraryDate(date)}
-                        </Text>
-                        {day?.note && <Text block>{day.note}</Text>}
-                        {!!day?.entries.length && (
-                          <ul>
-                            {day.entries.map(({ entryId, name, timing }) => (
-                              <li key={entryId}>
-                                {localClock(timing.start)} {name}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {!day && <Text block>Not in the saved itinerary.</Text>}
-                        {day && !hasDayContents(day) && (
-                          <Text block>Empty</Text>
-                        )}
-                      </section>
-                    );
-                  })}
-              </DialogContent>
-              <DialogActions>
-                {recovery.saved ? (
-                  <Button
-                    appearance="primary"
-                    onClick={editing.finishInspection}
-                  >
-                    Done
-                  </Button>
-                ) : (
-                  <Button
-                    appearance="primary"
-                    disabled={activity}
-                    onClick={() => void editing.inspect()}
-                  >
-                    Reload saved itinerary
-                  </Button>
-                )}
-              </DialogActions>
-            </DialogBody>
-          </DialogSurface>
-        </Dialog>
+        <DayContentsInspectionDialog
+          dates={[recovery.move.source, recovery.move.target]}
+          message={recovery.message}
+          saved={recovery.saved}
+          reloadFailed={recovery.reloadFailed}
+          busy={activity}
+          onInspect={editing.inspect}
+          onDone={editing.finishInspection}
+        />
       )}
     </>
+  );
+}
+
+export function DayContentsInspectionDialog({
+  dates,
+  message,
+  saved,
+  reloadFailed,
+  busy,
+  onInspect,
+  onDone
+}: {
+  dates: readonly string[];
+  message: string;
+  saved?: GetItineraryResponse;
+  reloadFailed?: boolean;
+  busy: boolean;
+  onInspect: () => Promise<void>;
+  onDone: () => void;
+}): ReactElement {
+  return (
+    <Dialog open>
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle>Inspect saved day plans</DialogTitle>
+          <DialogContent>
+            <Text block>{message}</Text>
+            {reloadFailed && (
+              <MessageBar intent="error">
+                <MessageBarBody>
+                  The itinerary couldn&apos;t be reloaded. Try again.
+                </MessageBarBody>
+              </MessageBar>
+            )}
+            {saved &&
+              dates.map((date) => {
+                const day = saved.days.find((day) => day.date === date);
+                return (
+                  <section key={date} aria-label={formatItineraryDate(date)}>
+                    <Text as="h3" weight="semibold">
+                      {formatItineraryDate(date)}
+                    </Text>
+                    {day?.note && <Text block>{day.note}</Text>}
+                    {!!day?.entries.length && (
+                      <ul>
+                        {day.entries.map(({ entryId, name, timing }) => (
+                          <li key={entryId}>
+                            {localClock(timing.start)} {name}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {!day && <Text block>Not in the saved itinerary.</Text>}
+                    {day && !hasDayContents(day) && <Text block>Empty</Text>}
+                  </section>
+                );
+              })}
+          </DialogContent>
+          <DialogActions>
+            {saved ? (
+              <Button appearance="primary" onClick={onDone}>
+                Done
+              </Button>
+            ) : (
+              <Button
+                appearance="primary"
+                disabled={busy}
+                onClick={() => void onInspect()}
+              >
+                Reload saved itinerary
+              </Button>
+            )}
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
   );
 }

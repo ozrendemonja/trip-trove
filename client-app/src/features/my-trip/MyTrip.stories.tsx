@@ -4811,6 +4811,512 @@ export const InspectsAnUnconfirmedDayMoveWithoutReplayingIt: Story = {
   }
 };
 
+const dayContentsRemovalWrites = fn();
+const dayContentsUrl = `${itineraryUrl}/days/2099-06-10/contents`;
+
+export const ConfirmsRemovalOfDayContentsAndKeepsTheStay: Story = {
+  parameters: {
+    ...dayMoveParams,
+    configureTripServer: (server: Server) => {
+      dayContentsRemovalWrites.mockClear();
+      const initial = compositionTimeline();
+      const [museum, garden] = initial.days[0].entries;
+      const saved: ItineraryFixture<ItineraryEntry> = initial;
+      const [day, nextDay] = saved.days;
+      day.note = "Bring the tickets.";
+      museum.groupedAttractions = [
+        {
+          attractionId: 9,
+          name: "Sculpture Court",
+          category: "PARK",
+          attractionGroup: "SECONDARY",
+          mustVisit: false,
+          contributionMinutes: 10,
+          warnings: []
+        }
+      ];
+      const walk = {
+        fromEntryId: museum.entryId,
+        toEntryId: garden.entryId,
+        mode: "WALKING",
+        minutes: 10,
+        note: "Via the arcade"
+      } satisfies ItineraryTransferDto;
+      museum.outgoingTransfer = walk;
+      day.entries.push({
+        entryId: 44,
+        kind: "MEAL",
+        name: "Lunch",
+        note: "Window table",
+        fixedStart: false,
+        timing: {
+          zone: "Europe/Rome",
+          start: `${day.date}T12:00+02:00`,
+          end: `${day.date}T12:30+02:00`
+        },
+        warnings: []
+      });
+      const stay = { stayId: 7, arrivalDate: day.date, nights: 1 };
+      const checkIn: TypedItineraryEntryResponse = {
+        entryId: 88,
+        kind: "CHECK_IN",
+        name: "Guesthouse",
+        fixedStart: false,
+        warnings: [],
+        timing: {
+          zone: "Europe/Rome",
+          start: `${day.date}T18:00+02:00`,
+          end: `${day.date}T18:15+02:00`
+        },
+        stay
+      };
+      nextDay.entries.push({
+        ...checkIn,
+        entryId: 89,
+        kind: "CHECK_OUT",
+        timing: {
+          zone: "Europe/Rome",
+          start: `${nextDay.date}T09:00+02:00`,
+          end: `${nextDay.date}T09:15+02:00`
+        }
+      });
+      day.entries.push(checkIn);
+      day.entries.push({
+        ...garden,
+        entryId: 46,
+        attractionId: 11,
+        name: "Gallery",
+        alternativeId: 55,
+        alternativeOriginator: true
+      });
+      saved.alternatives = [
+        {
+          alternativeId: 55,
+          periodStart: garden.timing.start,
+          periodEnd: garden.timing.end,
+          incomingTransfer: {
+            mode: "WALKING",
+            minutes: 5,
+            note: "Through the square"
+          },
+          boundaryRemovalApproval: "reviewed-boundary"
+        }
+      ];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.del(
+        dayContentsUrl,
+        (_schema, request) => {
+          dayContentsRemovalWrites(JSON.parse(request.requestBody));
+          day.entries = [checkIn];
+          delete day.note;
+          delete saved.alternatives;
+          saved.unscheduledAttractions.push(
+            { ...museum, place: "Rome" },
+            { ...garden, place: "Rome" }
+          );
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const day = within(
+      await canvas.findByRole("article", { name: /Jun 10, 2099/ })
+    );
+    const actions = day.getByRole("button", {
+      name: /Actions for .*Jun 10, 2099/
+    });
+    actions.focus();
+    await user.keyboard("{Enter}");
+    const remove = await body.findByRole("menuitem", {
+      name: "Remove plans..."
+    });
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(remove).toHaveFocus());
+    await user.keyboard("{Enter}");
+    const review = within(
+      await body.findByRole("dialog", { name: "Remove day plans?" })
+    );
+    await waitFor(() =>
+      expect(review.getByText("Back to Unscheduled")).toBeVisible()
+    );
+    await expect(
+      review.getByText("Museum, Sculpture Court, Garden, Gallery")
+    ).toBeVisible();
+    await expect(review.getByText("Deleted")).toBeVisible();
+    await expect(review.getByText("Lunch")).toBeVisible();
+    await expect(review.getByText("Day note")).toBeVisible();
+    await expect(review.getByText("1 entry note")).toBeVisible();
+    await expect(review.getByText("1 alternative path ends")).toBeVisible();
+    await expect(review.getByText("Museum to Garden")).toBeVisible();
+    await expect(review.getByText("Through the square")).toBeVisible();
+    await expect(review.getByText("Stays", { exact: true })).toBeVisible();
+    await expect(review.getByText("Check-in: Guesthouse")).toBeVisible();
+    await user.click(await review.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(actions).toHaveFocus());
+    await expect(day.getByRole("note", { name: "Day note" })).toHaveTextContent(
+      "Bring the tickets."
+    );
+    await expect(dayContentsRemovalWrites).not.toHaveBeenCalled();
+
+    await user.click(actions);
+    await user.click(
+      await body.findByRole("menuitem", { name: "Remove plans..." })
+    );
+    const reopened = within(
+      await body.findByRole("dialog", { name: "Remove day plans?" })
+    );
+    const confirm = await reopened.findByRole("button", {
+      name: "Remove plans"
+    });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await user.click(confirm);
+    await waitFor(() => expect(actions).toHaveFocus());
+    await expect(
+      await day.findByRole("listitem", { name: /Guesthouse/ })
+    ).toBeVisible();
+    await expect(day.queryByRole("note")).not.toBeInTheDocument();
+    await expect(
+      day.queryByRole("listitem", { name: "Museum" })
+    ).not.toBeInTheDocument();
+    await expect(dayContentsRemovalWrites.mock.calls).toEqual([
+      [
+        {
+          dayNote: "Bring the tickets.",
+          entriesToRemove: [
+            { entryId: 42, name: "Museum", groupedAttractionIds: [9] },
+            { entryId: 43, name: "Garden", groupedAttractionIds: [] },
+            {
+              entryId: 44,
+              name: "Lunch",
+              note: "Window table",
+              groupedAttractionIds: []
+            },
+            { entryId: 46, name: "Gallery", groupedAttractionIds: [] }
+          ],
+          keptStayEndpointIds: [88],
+          transfersToRemove: [
+            {
+              fromEntryId: 42,
+              toEntryId: 43,
+              mode: "WALKING",
+              minutes: 10,
+              note: "Via the arcade"
+            }
+          ],
+          endingAlternatives: [
+            { alternativeId: 55, boundaryRemovalApproval: "reviewed-boundary" }
+          ]
+        }
+      ]
+    ]);
+    await user.click(actions);
+    await expect(
+      await body.findByRole("menuitem", { name: "Remove plans..." })
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
+  }
+};
+
+export const InspectsUnconfirmedDayContentsRemovalWithoutReplayingIt: Story = {
+  parameters: {
+    ...dayMoveParams,
+    configureTripServer: (server: Server) => {
+      dayContentsRemovalWrites.mockClear();
+      const saved = itineraryFixture("2099-06-10", "2099-06-14");
+      const [day] = saved.days;
+      day.note = "Bring the tickets.";
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.del(
+        dayContentsUrl,
+        (_schema, request) => {
+          dayContentsRemovalWrites(JSON.parse(request.requestBody));
+          delete day.note;
+          return new MirageResponse(503);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const day = within(
+      await canvas.findByRole("article", { name: /Jun 10, 2099/ })
+    );
+    await user.click(day.getByRole("button", { name: /Actions for/ }));
+    await user.click(
+      await body.findByRole("menuitem", { name: "Remove plans..." })
+    );
+    const review = within(
+      await body.findByRole("dialog", { name: "Remove day plans?" })
+    );
+    const confirm = review.getByRole("button", { name: "Remove plans" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await user.click(confirm);
+    const recovery = within(
+      await body.findByRole("dialog", { name: "Inspect saved day plans" })
+    );
+    await waitFor(() =>
+      expect(recovery.getByText(/save couldn't be confirmed/)).toBeVisible()
+    );
+    await expect(recovery.queryByText("Empty")).not.toBeInTheDocument();
+    await user.click(
+      recovery.getByRole("button", { name: "Reload saved itinerary" })
+    );
+    await expect(await recovery.findByText("Empty")).toBeVisible();
+    await user.click(recovery.getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(day.getByRole("heading", { level: 2 })).toHaveFocus()
+    );
+    await expect(
+      day.queryByRole("button", { name: /Actions for/ })
+    ).not.toBeInTheDocument();
+    await expect(dayContentsRemovalWrites.mock.calls).toEqual([
+      [
+        {
+          dayNote: "Bring the tickets.",
+          entriesToRemove: [],
+          keptStayEndpointIds: [],
+          transfersToRemove: [],
+          endingAlternatives: []
+        }
+      ]
+    ]);
+  }
+};
+
+export const ReviewsCurrentDayContentsAfterStaleConfirmation: Story = {
+  parameters: {
+    ...dayMoveParams,
+    configureTripServer: (server: Server) => {
+      dayContentsRemovalWrites.mockClear();
+      const saved = itineraryFixture("2099-06-10", "2099-06-14");
+      const [day] = saved.days;
+      day.note = "Original note";
+      const replies = [
+        () => {
+          day.note = "Current note";
+          return new MirageResponse(
+            409,
+            {},
+            {
+              errorCode: "RESOURCE_HAS_DEPENDENCIES",
+              errorMessage:
+                "The day's plans have changed. Reload the itinerary to review the current plans."
+            }
+          );
+        },
+        () => {
+          delete day.note;
+          return new MirageResponse(204);
+        }
+      ];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.del(
+        dayContentsUrl,
+        (_schema, request) => {
+          dayContentsRemovalWrites(JSON.parse(request.requestBody).dayNote);
+          return replies.shift()?.() ?? new MirageResponse(500);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const day = within(
+      await canvas.findByRole("article", { name: /Jun 10, 2099/ })
+    );
+    await user.click(
+      day.getByRole("button", { name: /Actions for .*Jun 10, 2099/ })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: "Remove plans..." })
+    );
+    const review = within(
+      await body.findByRole("dialog", { name: "Remove day plans?" })
+    );
+    const remove = await review.findByRole("button", { name: "Remove plans" });
+    await waitFor(() =>
+      expect(review.getByText("Original note")).toBeVisible()
+    );
+    await user.click(remove);
+
+    await expect(
+      await review.findByText(/The day's plans have changed/)
+    ).toBeVisible();
+    await expect(remove).toBeDisabled();
+    await user.click(review.getByRole("button", { name: "Reload itinerary" }));
+    await waitFor(() => expect(remove).toBeEnabled());
+    await expect(review.getByText("Current note")).toBeVisible();
+    await expect(dayContentsRemovalWrites.mock.calls).toEqual([
+      ["Original note"]
+    ]);
+    await user.click(remove);
+    await waitFor(() =>
+      expect(day.getByRole("heading", { level: 2 })).toHaveFocus()
+    );
+    await expect(dayContentsRemovalWrites.mock.calls).toEqual([
+      ["Original note"],
+      ["Current note"]
+    ]);
+  }
+};
+
+export const ReviewsZoneEffectsOnlyAfterConfirmingDayContents: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    trip: { ...ITINERARY_TRIP, fromDate: "2027-10-30", toDate: "2027-10-31" },
+    configureTripServer: (server: Server) => {
+      dayContentsRemovalWrites.mockClear();
+      const saved = itineraryFixture<ItineraryEntry>(
+        "2027-10-30",
+        "2027-10-31"
+      );
+      saved.timeZone = "Europe/Rome";
+      const [day, following] = saved.days;
+      const [museum] = savedTimeline(
+        "2027-10-31T02:30+01:00",
+        "2027-10-31T03:00+01:00"
+      ).days[0].entries;
+      const journey: TypedItineraryEntryResponse = {
+        entryId: 60,
+        kind: "TRANSPORT",
+        name: "Rome to Tunis",
+        fixedStart: false,
+        timing: {
+          start: `${day.date}T12:00+02:00`,
+          end: `${day.date}T12:00+01:00`,
+          zone: "Europe/Rome"
+        },
+        warnings: [],
+        transport: {
+          mode: "FLIGHT",
+          origin: "Rome",
+          destination: "Tunis",
+          destinationZone: "Africa/Tunis"
+        }
+      };
+      day.entries = [journey];
+      const before = {
+        ...museum.timing,
+        zone: "Africa/Tunis"
+      };
+      const after = {
+        ...before,
+        zone: "Europe/Rome"
+      };
+      following.entries = [{ ...museum, timing: before }];
+      const replies = [
+        () =>
+          new MirageResponse(
+            409,
+            {},
+            {
+              errorCode: "RESOURCE_HAS_DEPENDENCIES",
+              errorMessage: "Choose which start to use.",
+              zoneStartChoices: {
+                entryId: 42,
+                name: "Museum",
+                options: [
+                  { zone: "Europe/Rome", offset: "+02:00" },
+                  { zone: "Europe/Rome", offset: "+01:00" }
+                ]
+              }
+            }
+          ),
+        () =>
+          new MirageResponse(
+            409,
+            {},
+            {
+              errorCode: "RESOURCE_HAS_DEPENDENCIES",
+              errorMessage:
+                "Review and confirm the resulting itinerary time zone and clock changes.",
+              zonePreview: {
+                approval: "reviewed-zone-effects",
+                initialZone: "Europe/Rome",
+                previousInitialZone: "Europe/Rome",
+                entries: [{ entryId: 42, name: "Museum", before, after }]
+              }
+            }
+          ),
+        () => {
+          following.entries = [{ ...museum, timing: after }];
+          day.entries = [];
+          return new MirageResponse(204);
+        }
+      ];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.del(
+        `${itineraryUrl}/days/2027-10-30/contents`,
+        (_schema, request) => {
+          dayContentsRemovalWrites(
+            request.requestHeaders["x-itinerary-zone-review"]
+          );
+          return replies.shift()?.() ?? new MirageResponse(500);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const day = within(
+      await canvas.findByRole("article", { name: /Oct 30, 2027/ })
+    );
+    await user.click(
+      day.getByRole("button", { name: /Actions for .*Oct 30, 2027/ })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: "Remove plans..." })
+    );
+    const review = within(
+      await body.findByRole("dialog", { name: "Remove day plans?" })
+    );
+    const remove = await review.findByRole("button", { name: "Remove plans" });
+    await expect(dayContentsRemovalWrites).not.toHaveBeenCalled();
+
+    await user.click(remove);
+    const choice = await review.findByRole("combobox", {
+      name: /Choose the start occurrence/
+    });
+    await expect(remove).toBeDisabled();
+    await user.selectOptions(choice, "+01:00");
+    await expect(await review.findByText("Review zone changes")).toBeVisible();
+    await expect(dayContentsRemovalWrites.mock.calls).toEqual([
+      [undefined],
+      [";42=+01:00"]
+    ]);
+    await user.click(remove);
+    await waitFor(() =>
+      expect(day.getByRole("heading", { level: 2 })).toHaveFocus()
+    );
+    await expect(dayContentsRemovalWrites.mock.calls).toEqual([
+      [undefined],
+      [";42=+01:00"],
+      ["reviewed-zone-effects;42=+01:00"]
+    ]);
+    await expect(
+      day.queryByRole("listitem", { name: "Rome to Tunis" })
+    ).not.toBeInTheDocument();
+  }
+};
+
 export const ConfirmsARepeatedClockInOneDayMoveDialog: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,

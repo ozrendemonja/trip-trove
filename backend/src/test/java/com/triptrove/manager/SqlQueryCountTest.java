@@ -39,9 +39,12 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
@@ -1208,6 +1211,125 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         mockMvc.perform(get(itinerary).header("x-api-version", "1")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.days[2].entries.length()").value(count + 1));
         assertReadOnlySelectCount(1);
+    }
+
+    @ParameterizedTest(name = "{0} grouped hosts with transfers, an alternative and a stay endpoint")
+    @ValueSource(ints = {3, 30})
+    void dayContentsRemovalValidatesAndSavesInThreeSelects(int count) throws Exception {
+        seedItineraryWithGroupedAttractions(count);
+        var date = LocalDate.parse("2026-09-02");
+        entityManager.createNativeQuery("""
+                UPDATE itinerary SET last_checked_at = CURRENT_TIMESTAMP WHERE trip_id = 1;
+                UPDATE itinerary_day SET note = 'Bring the tickets' WHERE trip_id = 1 AND date = :date;
+                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id,
+                    transfer_mode = 'WALKING', transfer_minutes = 0, transfer_note = 'Use the footpath',
+                    transfer_distance_km = 0.5
+                FROM itinerary_entry following
+                WHERE entry.trip_id = 1 AND following.trip_id = entry.trip_id AND following.date = entry.date
+                    AND following.path_position = entry.path_position + 1;
+                UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
+                    WHERE trip_id = 1 AND attraction_id = :alternativeAttraction;
+                WITH path AS (
+                    INSERT INTO itinerary_alternative(trip_id, incoming_mode, incoming_minutes, incoming_note)
+                    VALUES (1, 'WALKING', 3, 'Through the arcade') RETURNING id
+                )
+                INSERT INTO itinerary_entry(trip_id, date, attraction_id, path_position, zone_id, start_time,
+                    planned_minutes, fixed_start, alternative_id, alternative_originator)
+                SELECT 1, :date, :alternativeAttraction, 1, 'Europe/Belgrade', TIME '05:05', 10, false, id, true FROM path;
+                """).setParameter("date", date).setParameter("alternativeAttraction", count * 2 + 1).executeUpdate();
+        var itinerary = "/trips/1/itinerary";
+        var stay = new CreateItineraryStayRequest(
+                new ItineraryStayFields("Guesthouse", date, 4, "15:00", "11:00", "Booking 321"),
+                null, null, "09:00", null);
+        mockMvc.perform(post(itinerary + "/stays").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(stay)))
+                .andExpect(status().isNoContent());
+        var contents = itinerary + "/days/{date}/contents";
+
+        resetSqlStatementCounts();
+        var displayed = mockMvc.perform(get(itinerary).header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[1].entries.length()").value(count + 2))
+                .andReturn();
+        assertReadOnlySelectCount(1);
+
+        var snapshot = mapper.readValue(displayed.getResponse().getContentAsByteArray(), GetItineraryResponse.class);
+        var day = snapshot.days().get(1);
+        var attractions = day.entries().stream().filter(GetItineraryResponse.AttractionEntry.class::isInstance)
+                .map(GetItineraryResponse.AttractionEntry.class::cast).toList();
+        var removed = attractions.stream().map(attraction -> new RemoveItineraryDayContentsRequest.EntryToRemove(
+                attraction.entryId(), attraction.name(), null, Stream.ofNullable(attraction.groupedAttractions()).flatMap(List::stream)
+                        .map(GetItineraryResponse.AttractionEntry.GroupedAttraction::attractionId).collect(Collectors.toSet())))
+                .collect(Collectors.toSet());
+        var transfers = attractions.stream().map(GetItineraryResponse.AttractionEntry::outgoingTransfer)
+                .filter(Objects::nonNull).toList();
+        var stayEndpoint = day.entries().stream().filter(TypedItineraryEntryResponse.class::isInstance)
+                .findFirst().orElseThrow().entryId();
+        var path = snapshot.alternatives().getFirst();
+        var ending = Set.of(new RemoveItineraryDayContentsRequest.EndingAlternative(path.alternativeId(), path.boundaryRemovalApproval()));
+
+        var stale = new RemoveItineraryDayContentsRequest("Old note", removed, Set.of(stayEndpoint), transfers, ending);
+        resetSqlStatementCounts();
+        mockMvc.perform(delete(contents, date).header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(stale))).andExpect(status().isConflict());
+        assertReadOnlySelectCount(3);
+
+        var approved = new RemoveItineraryDayContentsRequest(day.note(), removed, Set.of(stayEndpoint), transfers, ending);
+        resetSqlStatementCounts();
+        mockMvc.perform(delete(contents, date).header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(approved)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+        assertSelectCount(3);
+        assertInsertCount(count + 1);
+        assertUpdateCount(1);
+        assertDeleteCount(count + 1);
+
+        resetSqlStatementCounts();
+        mockMvc.perform(get(itinerary).header("x-api-version", "1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[1].entries.length()").value(1));
+        assertReadOnlySelectCount(1);
+    }
+
+    @ParameterizedTest(name = "{0} retained grouped hosts and their transfers")
+    @ValueSource(ints = {3, 30})
+    void dayContentsRemovalZoneReviewUsesThreeSelects(int count) throws Exception {
+        seedItineraryWithGroupedAttractions(count);
+        entityManager.createNativeQuery("""
+                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id,
+                    transfer_mode = 'WALKING', transfer_minutes = 0, transfer_note = 'Use the footpath',
+                    transfer_distance_km = 0.5
+                FROM itinerary_entry following
+                WHERE entry.trip_id = 1 AND following.trip_id = entry.trip_id AND following.date = entry.date
+                    AND following.path_position = entry.path_position + 1;
+                """).executeUpdate();
+        var itinerary = "/trips/1/itinerary";
+        var date = LocalDate.parse("2026-09-01");
+        var journey = mapper.writeValueAsString(new AddItineraryItemRequest(date, null, "06:00", null,
+                ItineraryItemKind.TRANSPORT, null, null, new TransportItemFields(
+                new TransportRouteDTO(TransportMode.FLIGHT, "Belgrade", "Athens", "Europe/Athens"),
+                BigDecimal.valueOf(45), false, "Ticket 41")));
+        var additionApproval = assertZonePreviewBudget(post(itinerary + "/items").content(journey), 1);
+        confirmZoneChange(post(itinerary + "/items").content(journey), additionApproval);
+        var journeyId = typedEntryIdAtPosition(date, 1);
+        var approved = new RemoveItineraryDayContentsRequest(null, Set.of(
+                new RemoveItineraryDayContentsRequest.EntryToRemove(journeyId, "Belgrade \u2192 Athens", "Ticket 41", Set.of())),
+                Set.of(), List.of(), Set.of());
+        var contents = itinerary + "/days/{date}/contents";
+        var request = mapper.writeValueAsString(approved);
+
+        resetSqlStatementCounts();
+        var review = mockMvc.perform(delete(contents, date).header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(request)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.zonePreview.entries.length()").value(count)).andReturn();
+        assertReadOnlySelectCount(3);
+
+        var confirmation = mapper.readValue(review.getResponse().getContentAsByteArray(), ErrorResponse.class).zonePreview().approval();
+        confirmZoneChange(delete(contents, date).content(request), confirmation);
+        assertSelectCount(3);
+        assertInsertCount(0);
+        assertUpdateCount(count);
+        assertDeleteCount(1);
     }
 
     private void confirmZoneChange(MockHttpServletRequestBuilder request, String approval) throws Exception {

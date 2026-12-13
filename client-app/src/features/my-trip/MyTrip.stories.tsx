@@ -7826,12 +7826,14 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
     await user.click(
       candidates.getByRole("button", { name: "Move Spanish Steps" })
     );
-    const dialog = within(await overlay(canvasElement).findByRole("dialog"));
+    const confirmation = await overlay(canvasElement).findByRole("dialog");
+    const dialog = within(confirmation);
     await waitFor(() =>
       expect(dialog.getByText(/separate start and lock/)).toBeVisible()
     );
     await expect(dialog.getByText("Spanish Steps to Lookout")).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitForModalToClose(canvasElement, confirmation);
     await expect(compositionWrites).not.toHaveBeenCalled();
     await user.click(
       candidates.getByRole("button", { name: "Move Spanish Steps" })
@@ -7856,15 +7858,15 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
       ]
     });
     await user.click(group.getByRole("button", { name: "Spanish Steps" }));
-    const facts = within(
-      await overlay(canvasElement).findByRole("dialog", {
-        name: "Spanish Steps"
-      })
-    );
+    const factsDialog = await overlay(canvasElement).findByRole("dialog", {
+      name: "Spanish Steps"
+    });
+    const facts = within(factsDialog);
     await waitFor(() =>
       expect(facts.getByText("Use the steps by the fountain.")).toBeVisible()
     );
     await user.click(facts.getByRole("button", { name: "Close" }));
+    await waitForModalToClose(canvasElement, factsDialog);
 
     await user.click(canvas.getByRole("button", { name: "Plan" }));
     const status = await canvas.findByRole("link", {

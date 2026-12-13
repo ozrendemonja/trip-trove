@@ -208,6 +208,19 @@ export const useClasses = makeStyles({
   },
   activeDropTarget: { outline: `2px solid ${tokens.colorBrandBackground}` },
   activeDropDate: { backgroundColor: tokens.colorBrandBackground },
+  dayHeader: {
+    position: "relative",
+    "@media (min-width: 601px) and (hover: hover) and (pointer: fine)": {
+      "&:not(:hover):not(:focus-within) > button:not([aria-expanded=true])": {
+        opacity: 0
+      }
+    }
+  },
+  dayMenuTrigger: {
+    position: "absolute",
+    insetInlineEnd: 0,
+    insetBlockStart: 0
+  },
   dayHeading: {
     margin: 0,
     textAlign: "center"

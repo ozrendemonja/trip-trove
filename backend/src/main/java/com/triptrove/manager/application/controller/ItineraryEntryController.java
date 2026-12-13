@@ -6,6 +6,7 @@ import com.triptrove.manager.application.dto.ExtractGroupedAttractionRequest;
 import com.triptrove.manager.application.dto.ItineraryItemFields;
 import com.triptrove.manager.application.dto.ItineraryTransferDTO;
 import com.triptrove.manager.application.dto.JoinItineraryAttractionRequest;
+import com.triptrove.manager.application.dto.MoveItineraryDayRequest;
 import com.triptrove.manager.application.dto.MoveItineraryEntryRequest;
 import com.triptrove.manager.application.dto.RemoveItineraryEntryRequest;
 import com.triptrove.manager.application.dto.ReorderGroupedAttractionsRequest;
@@ -23,6 +24,7 @@ import com.triptrove.manager.application.dto.UpdateItineraryTransferRequest;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
 import com.triptrove.manager.domain.model.ItineraryBoundaryTransfer.Direction;
 import com.triptrove.manager.domain.model.ItineraryZoneReview;
+import com.triptrove.manager.domain.service.ItineraryDayEditor;
 import com.triptrove.manager.domain.service.ItineraryScheduling;
 import com.triptrove.manager.domain.service.ItineraryEntryEditor;
 import com.triptrove.manager.domain.service.ItineraryStayEditor;
@@ -35,6 +37,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -44,8 +47,10 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.net.URI;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping(path = "/trips/{tripId:\\d+}/itinerary", headers = "x-api-version=1")
@@ -55,6 +60,24 @@ public class ItineraryEntryController {
     private final ItineraryScheduling scheduling;
     private final ItineraryEntryEditor entryEditor;
     private final ItineraryStayEditor stayEditor;
+    private final ItineraryDayEditor dayEditor;
+
+    @PostMapping("/days/{date}/move")
+    @Operation(summary = "Move or swap the contents of two days in the same itinerary")
+    @ApiResponse(responseCode = "204", description = "Itinerary day plans moved or swapped",
+            headers = @Header(name = "Location", description = "URI of the updated itinerary",
+                    schema = @Schema(type = "string", format = "uri")))
+    @ApiResponse(responseCode = "400", description = "Invalid date or a blocked timing proposal",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "409", description = "The day move requires review or cannot be applied",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<Void> moveItineraryDay(@PathVariable Long tripId,
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestBody @Valid MoveItineraryDayRequest request) {
+        dayEditor.move(tripId, date, request.targetDate(),
+                request.startOffsets() == null ? Map.of() : request.startOffsets(), request.confirmation(), request.reviewOnly());
+        return itineraryUpdated(tripId);
+    }
 
     @PutMapping("/time-zone")
     @Operation(summary = "Correct the initial itinerary time zone")

@@ -105,6 +105,13 @@ import { entryTargetId, TimelineEntry } from "./TimelineEntry";
 import { elapsedMinutes, freeTimeLabel } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
 import {
+  DayMoveFeedback,
+  ItineraryDayMoveMenu,
+  dayMoveDestinations,
+  hasDayContents
+} from "./ItineraryDayMove";
+import { useItineraryDayMove } from "./useItineraryDayMove";
+import {
   alternativeOccupiesDay,
   canJoinAlternative,
   entriesOnPath,
@@ -185,6 +192,7 @@ interface ItineraryView {
   scheduling: ItineraryScheduling;
   timingEditing: ItineraryTimingEditing;
   dayNotes: ReturnType<typeof useItineraryDayNotes>;
+  dayMove: ReturnType<typeof useItineraryDayMove>;
   onDurationCorrected: (attractionId: number, duration: string) => void;
 }
 
@@ -403,6 +411,15 @@ export const useItinerary = (
   });
   const timingEditing = useItineraryTimingEdit(tripId, refresh, workspace);
   const dayNotes = useItineraryDayNotes(tripId, refresh, workspace);
+  const dayMove = useItineraryDayMove(
+    tripId,
+    refresh,
+    (target) => {
+      showDate(target.date);
+      focusItineraryTarget(target);
+    },
+    workspace
+  );
   const [dragged, setDragged] = useState<DraggedItineraryItem>();
   return {
     saved: current?.data,
@@ -425,6 +442,7 @@ export const useItinerary = (
     scheduling,
     timingEditing,
     dayNotes,
+    dayMove,
     onDurationCorrected
   };
 };
@@ -561,13 +579,15 @@ export const ItineraryContent = ({
   boardPlaceOrder,
   prepareBlocked,
   onPrepare,
-  onEditTripData
+  onEditTripData,
+  onEditTripDates
 }: {
   itinerary: ItineraryView;
   boardPlaceOrder: readonly string[];
   prepareBlocked: boolean;
   onPrepare: () => void;
   onEditTripData: (attractionId: number) => void;
+  onEditTripDates: (trigger: HTMLButtonElement) => void;
 }): ReactElement => {
   const classes = useClasses();
   const {
@@ -582,6 +602,7 @@ export const ItineraryContent = ({
     scheduling,
     timingEditing,
     dayNotes,
+    dayMove,
     focusItineraryTarget,
     dragged,
     setDragged
@@ -594,7 +615,11 @@ export const ItineraryContent = ({
     failed ||
     !!draft ||
     !!dayNotes.draft ||
-    !!pending;
+    !!pending ||
+    dayMove.activity ||
+    !!dayMove.review ||
+    !!dayMove.recovery;
+  const moveDestinations = useMemo(() => dayMoveDestinations(days), [days]);
   const [hovered, setHovered] = useState<{
     date: string;
     slot: number;
@@ -1263,10 +1288,11 @@ export const ItineraryContent = ({
         </Card>
       )}
       <ItineraryRefreshNotice
-        failed={failed && !pending?.recovery}
+        failed={failed && !pending?.recovery && !dayMove.recovery}
         newer={newer && !failed}
         staleMessage="Days and unscheduled attractions may be out of date."
       />
+      <DayMoveFeedback editing={dayMove} />
       <ItineraryDragArea
         className={classes.itineraryColumns}
         aria-busy={loading}
@@ -1437,25 +1463,41 @@ export const ItineraryContent = ({
                 }}
                 onDrop={(event) => drop(event, day)}
               >
-                <Text
-                  as="h2"
-                  className={classes.dayHeading}
-                  aria-label={label}
-                  id={dayTargetId(day.date)}
-                  tabIndex={-1}
-                >
-                  <time dateTime={day.date} className={classes.dayLabel}>
-                    <Caption1>{weekday.format(date)}</Caption1>
-                    <DayDateWithWarnings
+                <div className={classes.dayHeader}>
+                  <Text
+                    as="h2"
+                    className={classes.dayHeading}
+                    aria-label={label}
+                    id={dayTargetId(day.date)}
+                    tabIndex={-1}
+                  >
+                    <time dateTime={day.date} className={classes.dayLabel}>
+                      <Caption1>{weekday.format(date)}</Caption1>
+                      <DayDateWithWarnings
+                        day={day}
+                        className={mergeClasses(
+                          classes.dateNumber,
+                          active && classes.activeDropDate
+                        )}
+                      />
+                      <Caption1>{month.format(date)}</Caption1>
+                    </time>
+                  </Text>
+                  {hasDayContents(day) && (
+                    <ItineraryDayMoveMenu
                       day={day}
-                      className={mergeClasses(
-                        classes.dateNumber,
-                        active && classes.activeDropDate
-                      )}
+                      destinations={moveDestinations}
+                      blocked={
+                        interactionBlocked ||
+                        newer ||
+                        timingEditing.hasClockInputs ||
+                        rejections.length > 0
+                      }
+                      onMove={dayMove.move}
+                      onEditTripDates={onEditTripDates}
                     />
-                    <Caption1>{month.format(date)}</Caption1>
-                  </time>
-                </Text>
+                  )}
+                </div>
                 <ItineraryDayStatistics statistics={day.statistics} />
                 <ItineraryDayActions
                   subject={label}

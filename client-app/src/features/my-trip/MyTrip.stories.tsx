@@ -4337,7 +4337,8 @@ export const ChecksAnEmptyItineraryExplicitly: Story = {
     const user = setupUser();
     const body = overlay(canvasElement);
     await findCheckSign(canvasElement, "Not yet checked");
-    await user.click(canvas.getByRole("button", { name: "Itinerary" }));
+    const itinerary = canvas.getByRole("button", { name: "Itinerary" });
+    await user.click(itinerary);
     const plan = canvas.getByRole("button", { name: /^Plan$/ });
     const details = await openCheckDetails(canvasElement, user);
     const trigger = details.getByRole("button", { name: "Check itinerary" });
@@ -4373,9 +4374,8 @@ export const ChecksAnEmptyItineraryExplicitly: Story = {
     );
     await expect(await canvas.findByText("Saving check...")).toBeVisible();
     await user.click(plan);
-    await expect(
-      canvas.getByRole("button", { name: "Itinerary" })
-    ).toHaveAttribute("aria-current", "step");
+    // The closing dialog can still hide the page; the step is held while saving.
+    await expect(itinerary).toHaveAttribute("aria-current", "step");
     await expect(
       await findCheckSign(canvasElement, "Manually checked")
     ).toBeVisible();
@@ -4451,9 +4451,10 @@ export const ChecksANoteOnlyItineraryWithoutReviewingDayNotes: Story = {
         name: "Check itinerary"
       })
     );
-    const check = within(
-      await body.findByRole("dialog", { name: "Check itinerary" })
-    );
+    const confirmation = await body.findByRole("dialog", {
+      name: "Check itinerary"
+    });
+    const check = within(confirmation);
     await waitFor(() =>
       expect(
         check.getByText(/No attractions or other items are scheduled/)
@@ -4465,6 +4466,7 @@ export const ChecksANoteOnlyItineraryWithoutReviewingDayNotes: Story = {
     await user.click(
       check.getByRole("button", { name: "Mark empty itinerary checked" })
     );
+    await waitForModalToClose(canvasElement, confirmation);
     await findCheckSign(canvasElement, "Manually checked");
     await expect(checkPosts).toHaveBeenCalledTimes(1);
 
@@ -5054,9 +5056,13 @@ export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
       expect(check).not.toHaveAttribute("aria-disabled", "true")
     );
     await user.click(check);
+    const confirmation = await body.findByRole("dialog", {
+      name: "Check itinerary"
+    });
     await user.click(
-      await body.findByRole("button", { name: "Mark as checked" })
+      within(confirmation).getByRole("button", { name: "Mark as checked" })
     );
+    await waitForModalToClose(canvasElement, confirmation);
     const inspect = await canvas.findByRole("button", {
       name: "Inspect saved check state"
     });
@@ -5282,9 +5288,13 @@ export const ShowsWatchedSourceValuesAndKeepsLaterNotices: Story = {
       expect(check).not.toHaveAttribute("aria-disabled", "true")
     );
     await user.click(check);
+    const confirmation = await body.findByRole("dialog", {
+      name: "Check itinerary"
+    });
     await user.click(
-      await body.findByRole("button", { name: "Mark as checked" })
+      within(confirmation).getByRole("button", { name: "Mark as checked" })
     );
+    await waitForModalToClose(canvasElement, confirmation);
     await user.click(
       await canvas.findByRole("button", { name: "Inspect saved check state" })
     );

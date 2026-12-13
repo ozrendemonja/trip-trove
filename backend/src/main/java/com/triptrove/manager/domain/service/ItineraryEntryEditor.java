@@ -47,6 +47,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -410,7 +411,7 @@ public class ItineraryEntryEditor {
         }
         var position = beforeEntryId == null ? day.size() : day.indexOf(findEntry(day, tripId, beforeEntryId));
         var timing = extractionTiming(proposedItinerary, shortenedHost.itineraryZone(), grouped.name(), day,
-                date, position, start, member.contributionMinutes(), review);
+                path, position, start, member.contributionMinutes(), review);
         var extracted = ItineraryEntry.fromGroup(tripId, member, position + 1, timing);
         extracted.changePath(path.alternativeId());
         var extractedSummary = new ItineraryTimingEditSummary(extracted, grouped.name(), null, host.tripStart(),
@@ -450,8 +451,9 @@ public class ItineraryEntryEditor {
     }
 
     private static ItineraryTiming extractionTiming(List<ItineraryTimingEditSummary> itinerary, String initialZone,
-            String name, List<ItineraryTimingEditSummary> day, LocalDate date, int position, LocalTime start, int minutes,
+            String name, List<ItineraryTimingEditSummary> day, ItineraryPath path, int position, LocalTime start, int minutes,
             ItineraryZoneReview review) {
+        var date = path.date();
         var timeline = ItineraryZonePlanner.timeline(initialZone, itinerary);
         if (day.isEmpty()) {
             if (start == null) {
@@ -464,10 +466,21 @@ public class ItineraryEntryEditor {
         if (start != null) {
             throw groupEditChanged("The requested extraction position already determines the start");
         }
-        var anchor = position == 0 ? day.getFirst().timing().start().minusMinutes(minutes)
-                : day.get(position - 1).timing().end();
-        var zone = position == 0 ? timeline.at(anchor.toInstant()) : day.get(position - 1).timing().endZone();
-        return ItineraryTiming.atInstant(anchor.toInstant(), zone, minutes);
+        if (position > 0) {
+            var previous = day.get(position - 1).timing();
+            return ItineraryTiming.atInstant(previous.end().toInstant(), previous.endZone(), minutes);
+        }
+        var first = day.getFirst();
+        var route = timingPath(itinerary, path, day);
+        var routePosition = route.indexOf(first);
+        if (routePosition > 0) {
+            var arrival = arrivalOnDate(route.get(routePosition - 1).timing(), null, date);
+            if (arrival != null) {
+                return ItineraryTiming.atInstant(arrival.toInstant(), arrival.getZone(), minutes);
+            }
+        }
+        var anchor = first.timing().start().minusMinutes(minutes).toInstant();
+        return ItineraryTiming.atInstant(anchor, timeline.at(anchor), minutes);
     }
 
     private ItineraryGroupedAttractionEditSummary findGroupedAttraction(long tripId, long hostEntryId, long attractionId) {
@@ -956,7 +969,7 @@ public class ItineraryEntryEditor {
         var transfers = ItineraryZonePlanner.withoutTransfers(itinerary, disconnected);
         var zone = entryForMove.itineraryZone();
         var timeline = ItineraryZonePlanner.timeline(zone, remaining, transfers);
-        var startOptions = startOccurrencesAtNewPosition(proposedDayOrder, entryForMove, date, timeline,
+        var startOptions = startOccurrencesAtNewPosition(proposedDayOrder, destinationRoute, entryForMove, date, timeline,
                 remaining.stream().filter(path::sameRoute).toList(),
                 startOffset == null ? review.offsetFor(null) : startOffset);
         if (review.confirmsPreview() || entryForMove.timing().destinationZone() != null
@@ -1091,7 +1104,8 @@ public class ItineraryEntryEditor {
     }
 
     private static List<ItineraryTiming> startOccurrencesAtNewPosition(List<ItineraryTimingEditSummary> entriesOfDay,
-            ItineraryTimingEditSummary entryForMove, LocalDate date, ItineraryZoneTimeline timeline,
+            List<ItineraryTimingEditSummary> destinationRoute, ItineraryTimingEditSummary entryForMove,
+            LocalDate date, ItineraryZoneTimeline timeline,
             List<ItineraryTimingEditSummary> remaining, String offset) {
         var savedTiming = entryForMove.entry().getTiming();
         if (entriesOfDay.size() == 1) {
@@ -1108,6 +1122,14 @@ public class ItineraryEntryEditor {
             return savedTiming.localStartsOn(date, timeline.at(anchor.toInstant()));
         }
         if (position == 0) {
+            var routePosition = destinationRoute.indexOf(entryForMove);
+            if (routePosition > 0) {
+                var previous = destinationRoute.get(routePosition - 1);
+                var arrival = arrivalOnDate(previous.timing(), transferBetween(previous, entryForMove), date);
+                if (arrival != null) {
+                    return List.of(savedTiming.withStartAt(arrival.toInstant(), arrival.getZone()));
+                }
+            }
             var next = entriesOfDay.get(1);
             var transfer = transferBetween(entryForMove, next);
             var minutes = (long) savedTiming.plannedMinutes() + (transfer == null ? 0 : transfer.minutes());
@@ -1117,6 +1139,11 @@ public class ItineraryEntryEditor {
         var previous = entriesOfDay.get(position - 1);
         var arrival = arrivalAfter(previous.entry().getTiming().end(), transferBetween(previous, entryForMove));
         return List.of(savedTiming.withStartAt(arrival.toInstant(), timeline.at(arrival.toInstant())));
+    }
+
+    private static ZonedDateTime arrivalOnDate(ItineraryTiming previous, ItineraryTransfer transfer, LocalDate date) {
+        var arrival = arrivalAfter(previous.end(), transfer).toInstant().atZone(previous.endZone());
+        return arrival.toLocalDate().equals(date) ? arrival : null;
     }
 
     private static boolean fitsItinerary(List<ItineraryTimingEditSummary> entriesOfDay,

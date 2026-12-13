@@ -122,9 +122,10 @@ public record TripRangeImpactDetails(LocalDate currentFromDate, LocalDate curren
             var shifted = movedDays.stream().flatMap(day -> day.entries().stream())
                     .collect(Collectors.toMap(DayMapping.EntryMapping::entryId, DayMapping.EntryMapping::after));
             if (!shifted.isEmpty()) {
-                var main = ItineraryZoneTimeline.of(rows.getFirst().initialZone(), rows.stream()
-                        .filter(row -> row.timing() != null && row.alternativeId() == null)
-                        .flatMap(row -> ItineraryZoneTimeline.transitionsOf(shifted.get(row.entryId()), row.outgoingTransfer())));
+                var mainPath = rows.stream().filter(row -> row.timing() != null && row.alternativeId() == null).toList();
+                var main = ItineraryZoneTimeline.fromMainPath(rows.getFirst().initialZone(), mainPath,
+                        ItineraryDateContentSummary::entryId, row -> shifted.get(row.entryId()),
+                        ItineraryDateContentSummary::outgoingTransfer);
                 findInheritedZoneBlockers(rows, shifted, main, blockers);
                 findAlternativePeriodBlockers(rows, shifted, change, blockers, main);
             }

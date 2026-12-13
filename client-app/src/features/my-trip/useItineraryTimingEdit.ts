@@ -401,6 +401,7 @@ function editIsReflected(
         transfer?.toEntryId === edit.toEntryId &&
         transfer.mode === edit.transfer.mode &&
         transfer.minutes === edit.transfer.minutes &&
+        transfer.distanceKm === edit.transfer.distanceKm &&
         transfer.note === edit.transfer.note &&
         transfer.destinationZone === edit.transfer.destinationZone
       );

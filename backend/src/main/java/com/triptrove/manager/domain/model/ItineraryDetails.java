@@ -45,6 +45,11 @@ public record ItineraryDetails(Long tripId, String timeZone, Instant lastChecked
     }
 
     public sealed interface EntrySummary permits AttractionEntrySummary, TypedItineraryEntrySummary {
+        ItineraryTiming timing();
+
+        ItineraryTransferSummary outgoingTransfer();
+
+        Long alternativeId();
     }
 
     public record AttractionEntrySummary(long entryId, long attractionId, String name, TripAttractionGroup attractionGroup,

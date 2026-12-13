@@ -16,6 +16,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
@@ -234,14 +235,12 @@ class ItineraryMigrationTest {
 
             migrate(source);
 
-            assertThat(jdbc.queryForObject("""
-                    SELECT count(*) FROM information_schema.columns
-                    WHERE table_schema = 'public' AND table_name = 'itinerary_entry'
-                        AND column_name = 'transfer_distance_km'
-                    """, Integer.class)).isZero();
+            assertThat(jdbc.queryForList("""
+                    SELECT transfer_distance_km FROM itinerary_entry ORDER BY path_position
+                    """, BigDecimal.class)).containsExactly(null, null);
             assertThat(jdbc.queryForList("""
                     SELECT (to_jsonb(entry) - ARRAY['transfer_to_entry_id', 'transfer_mode', 'transfer_minutes',
-                        'transfer_note', 'transfer_changed_since_check', 'group_changed_since_check',
+                        'transfer_note', 'transfer_distance_km', 'transfer_changed_since_check', 'group_changed_since_check',
                         'item_kind', 'item_name', 'item_note', 'item_changed_since_check',
                         'transport_mode', 'transport_origin', 'transport_destination',
                         'transport_destination_zone', 'transfer_destination_zone', 'stay_id',
@@ -261,6 +260,10 @@ class ItineraryMigrationTest {
             assertThat(jdbc.queryForObject(checkContextQuery, String.class)).isEqualTo(initialCheckContext);
             assertThat(jdbc.queryForObject("""
                     SELECT itinerary_alternative_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check)
+                    FROM itinerary WHERE trip_id = 1
+                    """, String.class)).isEqualTo(initialCheckContext);
+            assertThat(jdbc.queryForObject("""
+                    SELECT itinerary_transfer_distance_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check)
                     FROM itinerary WHERE trip_id = 1
                     """, String.class)).isEqualTo(initialCheckContext);
 

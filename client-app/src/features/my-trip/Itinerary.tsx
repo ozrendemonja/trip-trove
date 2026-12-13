@@ -2,7 +2,6 @@ import {
   Button,
   Caption1,
   Card,
-  Divider,
   Menu,
   MenuItem,
   MenuList,
@@ -51,6 +50,7 @@ import { ItineraryEntryDraft } from "./ItineraryEntryDraft";
 import { ItineraryAlternativeRails } from "./ItineraryAlternativeRails";
 import { InitialZoneEditor } from "./ItineraryZoneDialogs";
 import { DayNoteEditor, ItineraryDayActions } from "./ItineraryDayNote";
+import { ItineraryDayStatistics } from "./ItineraryDayStatistics";
 import {
   ItineraryItemDialog,
   ItineraryItemMenu,
@@ -1456,7 +1456,7 @@ export const ItineraryContent = ({
                     <Caption1>{month.format(date)}</Caption1>
                   </time>
                 </Text>
-                <Divider className={classes.dayDivider} />
+                <ItineraryDayStatistics statistics={day.statistics} />
                 <ItineraryDayActions
                   subject={label}
                   value={day.note}

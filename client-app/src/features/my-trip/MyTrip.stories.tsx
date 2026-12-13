@@ -17,6 +17,7 @@ import type {
   GetAttractionResponse,
   GetItineraryResponse,
   GetSearchAttractionResponse,
+  ItineraryDayStatisticsResponse,
   ItineraryRemovalRequest,
   ItineraryStayPreviewResponse,
   ItineraryTransferDto,
@@ -54,6 +55,18 @@ type ItineraryFixture<T extends ItineraryEntry = AttractionEntry> = Omit<
   })[];
 };
 
+const emptyDayStatistics: ItineraryDayStatisticsResponse = {
+  sightseeingMinutes: 0,
+  walkingMinutes: 0,
+  walkingDistanceKm: 0,
+  walkingDistanceEstimated: false,
+  rideMinutes: 0,
+  mealMinutes: 0,
+  freeMinutes: 0,
+  attractionTypes: [],
+  meals: []
+};
+
 const itineraryFixture = <T extends ItineraryEntry = AttractionEntry>(
   fromDate: string,
   toDate: string,
@@ -69,7 +82,8 @@ const itineraryFixture = <T extends ItineraryEntry = AttractionEntry>(
     days.push({
       id: days.length + 1,
       date: date.toISOString().slice(0, 10),
-      entries: []
+      entries: [],
+      statistics: emptyDayStatistics
     });
   }
   return {
@@ -642,6 +656,113 @@ function compositionTimeline(): ItineraryFixture {
   });
   return saved;
 }
+
+export const OpensDayStatisticsIndividually: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved: ItineraryFixture<ItineraryEntry> = compositionTimeline();
+      const [day] = saved.days;
+      const [museum, garden] = day.entries;
+      museum.outgoingTransfer = {
+        fromEntryId: museum.entryId,
+        toEntryId: garden.entryId,
+        mode: "WALKING",
+        minutes: 20
+      };
+      garden.outgoingTransfer = {
+        fromEntryId: garden.entryId,
+        toEntryId: 44,
+        mode: "BUS",
+        minutes: 15
+      };
+      day.entries.push({
+        entryId: 44,
+        kind: "MEAL",
+        name: "Lunch",
+        fixedStart: false,
+        warnings: [],
+        timing: {
+          start: "2099-06-10T12:00+02:00",
+          end: "2099-06-10T12:30+02:00",
+          zone: "Europe/Rome"
+        }
+      });
+      day.statistics = {
+        sightseeingMinutes: 60,
+        walkingMinutes: 20,
+        walkingDistanceKm: 1.5,
+        walkingDistanceEstimated: true,
+        rideMinutes: 15,
+        mealMinutes: 30,
+        freeMinutes: 85,
+        attractionTypes: [
+          { category: "ART_MUSEUM", count: 1 },
+          { category: "PARK", count: 1 }
+        ],
+        meals: [{ name: "Lunch", start: "2099-06-10T12:00+02:00" }]
+      };
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const day = within(
+      await canvas.findByRole("article", { name: /Jun 10, 2099/ })
+    );
+    await expect(
+      day.getByRole("img", {
+        name: "Time split: Visiting attractions: 1h, Walking: 20m, Rides: 15m, Rest: 1h 55m"
+      })
+    ).toBeVisible();
+    const body = overlay(canvasElement);
+    await user.click(
+      await day.findByRole("button", { name: "Visiting attractions: 1h" })
+    );
+    const sights = await body.findByRole("dialog", {
+      name: "Visiting attractions"
+    });
+    await waitFor(() =>
+      expect(within(sights).getByText("Art museum")).toBeVisible()
+    );
+
+    const walking = day.getByRole("button", {
+      name: "Walking distance: ≈1.5 km"
+    });
+    await user.click(walking);
+    const travel = within(
+      await body.findByRole("dialog", { name: "Getting around" })
+    );
+    await waitFor(() => expect(sights).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(travel.getByText("20m · ≈1.5 km")).toBeVisible()
+    );
+    await expect(travel.getByText("15m")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(walking).toHaveFocus());
+
+    await user.tab();
+    const restButton = day.getByRole("button", { name: "Rest: 1h 55m" });
+    await expect(restButton).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const rest = within(await body.findByRole("dialog", { name: "Rest" }));
+    await waitFor(() => expect(rest.getByText("30m")).toBeVisible());
+    await expect(rest.getByText("1h 25m")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(restButton).toHaveFocus());
+
+    await user.tab();
+    await expect(
+      day.getByRole("button", { name: "Meals: 1 meal" })
+    ).toHaveFocus();
+    await user.keyboard(" ");
+    const meals = within(await body.findByRole("dialog", { name: "Meals" }));
+    await waitFor(() => expect(meals.getByText("Lunch")).toBeVisible());
+    await expect(meals.getByText("12:00")).toBeVisible();
+  }
+};
 
 export const ShortAndBusyDaysFillFromTheTop: Story = {
   decorators: [
@@ -2542,7 +2663,7 @@ export const PoolDropOpensTheGapClockAndOnlySavesOnBlur: Story = {
   }
 };
 
-export const SavesAndRemovesATransferWithoutDistance: Story = {
+export const SavesAndRemovesATransferWithOptionalDistance: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,
     configureTripServer: (server: Server) => {
@@ -2602,9 +2723,7 @@ export const SavesAndRemovesATransferWithoutDistance: Story = {
         name: "Transfer from Museum to Garden"
       })
     );
-    await expect(
-      dialog.queryByLabelText("Distance (km)")
-    ).not.toBeInTheDocument();
+    await expect(dialog.getByLabelText("Distance (km)")).toHaveValue("");
     await user.selectOptions(
       dialog.getByRole("combobox", { name: "Mode" }),
       "WALKING"
@@ -2637,7 +2756,26 @@ export const SavesAndRemovesATransferWithoutDistance: Story = {
     await expect(reopened.getByLabelText("Transfer note")).toHaveValue(
       "Use the side gate"
     );
-    await user.click(reopened.getByRole("button", { name: "Remove transfer" }));
+    await user.type(reopened.getByLabelText("Distance (km)"), "0");
+    await user.click(reopened.getByRole("button", { name: "Save transfer" }));
+    await waitFor(() =>
+      expect(edit).toHaveTextContent(/^Walking · 10m · 0 km$/)
+    );
+    await expect(compositionWrites).toHaveBeenLastCalledWith({
+      mode: "WALKING",
+      minutes: 10,
+      note: "Use the side gate",
+      distanceKm: 0
+    });
+    await expect(canvas.getByText("5m free")).toBeVisible();
+    await user.click(edit);
+    const measured = within(
+      await body.findByRole("dialog", {
+        name: "Transfer from Museum to Garden"
+      })
+    );
+    await expect(measured.getByLabelText("Distance (km)")).toHaveValue("0");
+    await user.click(measured.getByRole("button", { name: "Remove transfer" }));
     await expect(
       await canvas.findByRole("button", {
         name: "Add transfer from Museum to Garden"
@@ -5804,7 +5942,12 @@ export const KeepsAnInvalidSpringClockAndSavesTheFirstFallOccurrenceWithoutAProm
             visitDuration: "30m"
           }
         ]);
-        original.days.push({ id: 2, date: "2027-10-31", entries: [] });
+        original.days.push({
+          id: 2,
+          date: "2027-10-31",
+          entries: [],
+          statistics: emptyDayStatistics
+        });
         original.timeZone = "Europe/Belgrade";
         const saved = structuredClone(original);
         saved.unscheduledAttractions = [];

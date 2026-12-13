@@ -47,7 +47,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     @Query(value = """
             UPDATE itinerary SET last_checked_at = :checkedAt, dates_changed_since_check = FALSE
             WHERE trip_id = :tripId
-              AND itinerary_boundary_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check) = :checkContext
+              AND itinerary_transfer_distance_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check) = :checkContext
             """, nativeQuery = true)
     int recordCheck(Long tripId, Instant checkedAt, String checkContext);
 
@@ -166,7 +166,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 entry.watchedSourceBaseline, source.snapshot, member.hostEntryId, member.position,
                 member.contributionMinutes, member.includedInLastCheck, member.joinedSinceLastCheck, member.watchedSourceBaseline,
                 entry.typedItem, entry.itemChangedSinceCheck, itinerary.datesChangedSinceCheck,
-                (SELECT cast(function('itinerary_boundary_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
+                (SELECT cast(function('itinerary_transfer_distance_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
                     saved.datesChangedSinceCheck) AS String)
                  FROM Itinerary saved WHERE saved.tripId = :tripId),
                 entry.stayId, stay.booking, checkIn.timing.date, checkOut.timing.date,

@@ -31,7 +31,6 @@ import {
 import { useRef, useState, type ReactElement } from "react";
 import type {
   ItineraryBoundaryRemovalResponse,
-  ItineraryBoundaryTransferDto,
   ItineraryTransferDto,
   ItineraryTransferRemovalResponse,
   TransportRouteDto,
@@ -88,8 +87,10 @@ const transferLabel = ({
   minutes,
   destinationZone,
   distanceKm
-}: Pick<ItineraryTransferDto, "mode" | "minutes" | "destinationZone"> &
-  Pick<ItineraryBoundaryTransferDto, "distanceKm">): string =>
+}: Pick<
+  ItineraryTransferDto,
+  "mode" | "minutes" | "destinationZone" | "distanceKm"
+>): string =>
   `${modes[mode].label} · ${minutes}m${distanceKm === undefined ? "" : ` · ${distanceKm} km`}${destinationZone ? ` · ${destinationZone}` : ""}`;
 
 const boundaryLabel = (direction: BoundaryDirection): string =>
@@ -227,12 +228,7 @@ export function TransferEditor({
   const [minutes, setMinutes] = useState(existing?.minutes.toString() ?? "");
   const [note, setNote] = useState(existing?.note ?? "");
   const [distance, setDistance] = useState(
-    boundary
-      ? (boundaryTransfer(
-          boundary.alternative,
-          boundary.direction
-        )?.distanceKm?.toString() ?? "")
-      : ""
+    existing?.distanceKm?.toString() ?? ""
   );
   const [destinationZone, setDestinationZone] = useState(
     "from" in target
@@ -272,9 +268,7 @@ export function TransferEditor({
               action: "transfer",
               toEntryId: target.to.entryId,
               transfer: transfer && {
-                mode: transfer.mode,
-                minutes: transfer.minutes,
-                note: transfer.note,
+                ...transfer,
                 destinationZone: canChooseDestination
                   ? destinationZone.trim() || undefined
                   : undefined
@@ -315,8 +309,7 @@ export function TransferEditor({
                   mode,
                   minutes: Number(minutes),
                   note: note || undefined,
-                  distanceKm:
-                    boundary && distance ? Number(distance) : undefined
+                  distanceKm: distance ? Number(distance) : undefined
                 });
               }}
             >
@@ -352,23 +345,21 @@ export function TransferEditor({
                   onChange={(_event, { value }) => setMinutes(value)}
                 />
               </Field>
-              {boundary && (
-                <Field
-                  label="Distance (km)"
-                  validationMessage={
-                    !distanceValid
-                      ? "Enter a non-negative distance with up to three decimal places."
-                      : undefined
-                  }
-                >
-                  <Input
-                    inputMode="decimal"
-                    value={distance}
-                    disabled={!!pending}
-                    onChange={(_event, { value }) => setDistance(value)}
-                  />
-                </Field>
-              )}
+              <Field
+                label="Distance (km)"
+                validationMessage={
+                  !distanceValid
+                    ? "Enter a non-negative distance with up to three decimal places."
+                    : undefined
+                }
+              >
+                <Input
+                  inputMode="decimal"
+                  value={distance}
+                  disabled={!!pending}
+                  onChange={(_event, { value }) => setDistance(value)}
+                />
+              </Field>
               {canChooseDestination && (
                 <ItineraryTimeZoneInput
                   label="Destination time zone"

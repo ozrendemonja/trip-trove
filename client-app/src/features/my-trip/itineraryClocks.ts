@@ -111,12 +111,15 @@ export function readPlannedMinutes(
 export function freeTimeLabel(minutes: number): string {
   const wholeMinutes = Math.floor(minutes);
   if (wholeMinutes < 1) return "<1m free";
+  return `${durationLabel(wholeMinutes)} free`;
+}
+
+export function durationLabel(wholeMinutes: number): string {
   const hours = Math.floor(wholeMinutes / 60);
   const remaining = wholeMinutes % 60;
-  const length = [hours ? `${hours}h` : "", remaining ? `${remaining}m` : ""]
-    .filter(Boolean)
-    .join(" ");
-  return `${length} free`;
+  return hours
+    ? `${hours}h${remaining ? ` ${remaining}m` : ""}`
+    : `${remaining}m`;
 }
 
 export function parseTimingEdit(

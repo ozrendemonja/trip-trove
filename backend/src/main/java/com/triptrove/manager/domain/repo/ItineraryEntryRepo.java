@@ -130,7 +130,7 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
     @Query(value = """
             UPDATE itinerary_entry SET transfer_to_entry_id = NULL, transfer_mode = NULL,
                 transfer_minutes = NULL, transfer_note = NULL, transfer_destination_zone = NULL,
-                transfer_changed_since_check = true
+                transfer_distance_km = NULL, transfer_changed_since_check = true
             WHERE trip_id = :tripId AND id = :fromEntryId AND transfer_to_entry_id = :toEntryId
             """, nativeQuery = true)
     int disconnectTransfer(long tripId, long fromEntryId, long toEntryId);

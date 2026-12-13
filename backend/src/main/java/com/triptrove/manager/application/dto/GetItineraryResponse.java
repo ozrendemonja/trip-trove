@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.triptrove.manager.domain.model.ItineraryAlternativeSummary;
 import com.triptrove.manager.domain.model.ItineraryBoundaryRemovalPreview;
+import com.triptrove.manager.domain.model.ItineraryDayStatisticsSummary;
 import com.triptrove.manager.domain.model.ItineraryDetails;
 import com.triptrove.manager.domain.model.ItineraryGroupedAttractionSummary;
 import com.triptrove.manager.domain.model.TypedItineraryEntrySummary;
@@ -108,9 +109,11 @@ public record GetItineraryResponse(
             @Schema(description = "Untimed, plain-text day note, if recorded.") String note,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
                     description = "Main path first, then each alternative. Entries on each path are in visit order.")
-            List<Entry> entries) {
-        private static Day from(ItineraryDetails.Day day) {
-            return new Day(day.id(), day.date(), day.note(), day.entries().stream().map(Entry::from).toList());
+            List<Entry> entries,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ItineraryDayStatisticsResponse statistics) {
+        private static Day from(ItineraryDetails.Day day, ItineraryDayStatisticsSummary statistics) {
+            return new Day(day.id(), day.date(), day.note(), day.entries().stream().map(Entry::from).toList(),
+                    ItineraryDayStatisticsResponse.from(statistics));
         }
     }
 
@@ -210,7 +213,8 @@ public record GetItineraryResponse(
     }
 
     public static GetItineraryResponse from(ItineraryDetails itinerary) {
-        var days = itinerary.days().stream().map(Day::from).toList();
+        var statistics = ItineraryDayStatisticsSummary.forDays(itinerary.days());
+        var days = itinerary.days().stream().map(day -> Day.from(day, statistics.get(day.date()))).toList();
         var unscheduled = itinerary.unscheduledAttractions().stream().map(UnscheduledAttraction::from).toList();
         var notices = itinerary.changeNotices().stream().map(ChangeNotice::from).toList();
         return new GetItineraryResponse(itinerary.tripId(), itinerary.timeZone(), itinerary.lastCheckedAt(), days,

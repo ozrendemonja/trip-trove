@@ -1,5 +1,6 @@
 package com.triptrove.manager.domain.service;
 
+import com.triptrove.manager.domain.model.AttractionCategory;
 import com.triptrove.manager.domain.model.BaseApiException;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
 import com.triptrove.manager.domain.model.AttractionToSchedule.RequiredInput;
@@ -318,11 +319,14 @@ public class ItineraryEntryEditor {
     public void updateGroupedAttractionContribution(long tripId, long hostEntryId, long attractionId, int minutes) {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var host = findEntry(itinerary, tripId, hostEntryId);
-        requireAttractionEntry(host.entry());
+        requireGroupHost(host.entry());
         var grouped = findGroupedAttraction(tripId, hostEntryId, attractionId);
         var member = grouped.member();
         if (member.contributionMinutes() == minutes) {
             return;
+        }
+        if (host.entry().isMeal()) {
+            throw separateMealDuration();
         }
         var visitDuration = VisitDuration.parse(grouped.visitDuration()).orElseThrow(() ->
                 new BaseApiException("No valid source duration for grouped attraction", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
@@ -340,7 +344,7 @@ public class ItineraryEntryEditor {
     public void reorderGroupedAttractions(long tripId, long hostEntryId, List<Long> attractionIds) {
         var host = entries.findByIdAndTripId(hostEntryId, tripId)
                 .orElseThrow(() -> entryNotFound(tripId, hostEntryId));
-        requireAttractionEntry(host);
+        requireGroupHost(host);
         var members = groupedAttractions.findAllByTripIdAndHostEntryIdOrderByPosition(tripId, hostEntryId);
         var savedOrder = members.stream().map(ItineraryGroupedAttraction::getAttractionId).toList();
         if (attractionIds.equals(savedOrder)) {
@@ -369,23 +373,30 @@ public class ItineraryEntryEditor {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var sourceHost = findEntry(itinerary, tripId, hostEntryId);
         var destination = findEntry(itinerary, tripId, destinationEntryId);
-        requireAttractionEntry(sourceHost.entry());
-        requireAttractionEntry(destination.entry());
+        requireGroupHost(sourceHost.entry());
+        requireGroupHost(destination.entry());
         if (sourceHost == destination) {
             return;
         }
-        var member = findGroupedAttraction(tripId, hostEntryId, attractionId).member();
+        var grouped = findGroupedAttraction(tripId, hostEntryId, attractionId);
+        requireMemberCategory(destination.entry(), grouped.category());
+        if (sourceHost.entry().isMeal() != destination.entry().isMeal()) {
+            throw mealMemberTimingChange();
+        }
         if (destination.alternativeId() != null) {
             requireAlternativeAttraction(findAttractionToJoin(tripId, attractionId).ifPassingBy());
         }
 
-        var contribution = member.contributionMinutes();
-        var shortenedHost = sourceHost.withTiming(timingWithoutContribution(sourceHost.entry(), contribution));
-        var destinationTiming = hostTimingWithContribution(destination, contribution);
-        var proposedTimings = planTimingChange(withTimingProposal(itinerary, shortenedHost), destination, destinationTiming);
-        proposedTimings.putIfAbsent(sourceHost.entry(), shortenedHost.timing());
-        proposedTimings.put(destination.entry(), destinationTiming);
-        proposedTimings.forEach(ItineraryEntry::changeTiming);
+        var member = grouped.member();
+        if (!destination.entry().isMeal()) {
+            var contribution = member.contributionMinutes();
+            var shortenedHost = sourceHost.withTiming(timingWithoutContribution(sourceHost.entry(), contribution));
+            var destinationTiming = hostTimingWithContribution(destination, contribution);
+            var proposedTimings = planTimingChange(withTimingProposal(itinerary, shortenedHost), destination, destinationTiming);
+            proposedTimings.putIfAbsent(sourceHost.entry(), shortenedHost.timing());
+            proposedTimings.put(destination.entry(), destinationTiming);
+            proposedTimings.forEach(ItineraryEntry::changeTiming);
+        }
         sourceHost.entry().markGroupChanged();
         destination.entry().markGroupChanged();
         member.moveToHost(destinationEntryId, destination.lastMemberPosition() + 1);
@@ -397,9 +408,12 @@ public class ItineraryEntryEditor {
                                          ItineraryZoneReview review) {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var host = findEntry(itinerary, tripId, hostEntryId);
-        requireAttractionEntry(host.entry());
+        requireGroupHost(host.entry());
         validateDayInTrip(date, host.tripStart(), host.tripEnd());
         var grouped = findGroupedAttraction(tripId, hostEntryId, attractionId);
+        if (host.entry().isMeal()) {
+            throw mealMemberTimingChange();
+        }
         var member = grouped.member();
         var shortenedHost = host.withTiming(timingWithoutContribution(host.entry(), member.contributionMinutes()));
         var proposedItinerary = withTimingProposal(itinerary, shortenedHost);
@@ -509,8 +523,9 @@ public class ItineraryEntryEditor {
                                String boundaryApproval, ItineraryZoneReview review) {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var host = findEntry(itinerary, tripId, hostEntryId);
-        requireAttractionEntry(host.entry());
+        requireGroupHost(host.entry());
         var attraction = findAttractionToJoin(tripId, attractionId);
+        requireMemberCategory(host.entry(), attraction.category());
         var sourceEntry = findSourceEntry(itinerary, attractionId);
 
         validateNotAlreadyGrouped(attraction);
@@ -544,11 +559,28 @@ public class ItineraryEntryEditor {
                 .orElse(null);
     }
 
-    private static void requireAttractionEntry(ItineraryEntry entry) {
-        if (entry.getTypedItem() != null) {
-            throw new BaseApiException("A typed item cannot host grouped attractions", ITINERARY_GROUP_JOIN_NOT_ALLOWED,
+    private static void requireGroupHost(ItineraryEntry entry) {
+        if (entry.getTypedItem() != null && !entry.isMeal()) {
+            throw new BaseApiException("Only a meal or attraction can host members", ITINERARY_GROUP_JOIN_NOT_ALLOWED,
                     ItineraryTimingIssue.TYPED_ITEM);
         }
+    }
+
+    private static void requireMemberCategory(ItineraryEntry host, AttractionCategory category) {
+        if (host.isMeal() && !category.isFoodOrDrink()) {
+            throw new BaseApiException("The board attraction is not food or drink", ITINERARY_GROUP_JOIN_NOT_ALLOWED,
+                    ItineraryTimingIssue.MEAL_MEMBER);
+        }
+    }
+
+    private static BaseApiException separateMealDuration() {
+        return new BaseApiException("A meal member cannot have a duration of its own", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
+                ItineraryTimingIssue.MEAL_MEMBER);
+    }
+
+    private static BaseApiException mealMemberTimingChange() {
+        return new BaseApiException("The requested operation crosses timed and timeless membership",
+                ITINERARY_GROUP_JOIN_NOT_ALLOWED, ItineraryTimingIssue.MEAL_MEMBER_TIMING);
     }
 
     private static void validateNotAlreadyGrouped(SchedulingSummary attraction) {
@@ -579,6 +611,13 @@ public class ItineraryEntryEditor {
                                            SchedulingSummary attraction, String visitDuration,
                                            List<ItineraryTransferSummary> transfersToRemoveWithSourceEntry) {
         ItineraryTransferRemovalSummary.requireListed(List.of(), transfersToRemoveWithSourceEntry);
+        if (host.entry().isMeal()) {
+            if (visitDuration != null) {
+                throw separateMealDuration();
+            }
+            addGroupedAttraction(tripId, attractionId, host, 0, null);
+            return;
+        }
         var contribution = attraction.resolveVisitDurationMinutes(visitDuration);
         applyNewTiming(itinerary, host, hostTimingWithContribution(host, contribution));
         if (visitDuration != null) {
@@ -593,10 +632,10 @@ public class ItineraryEntryEditor {
                                          List<ItineraryTransferSummary> transfersToRemoveWithSourceEntry,
                                          String boundaryApproval, ItineraryZoneReview review) {
         if (visitDuration != null) {
-            throw new IllegalArgumentException("A grouped attraction keeps its source entry's planned length");
+            throw new IllegalArgumentException("A scheduled source cannot supply a visit duration correction");
         }
         var transfersOfSourceEntry = transfersOfSourceEntry(itinerary, sourceEntry);
-        var contribution = sourceEntry.entry().getTiming().plannedMinutes();
+        var contribution = host.entry().isMeal() ? 0 : sourceEntry.timing().plannedMinutes();
         var itineraryWithoutSourceEntry = itinerary.stream().filter(entry -> entry != sourceEntry).toList();
         ItineraryBoundaryRemovalPreview.requireApproval(
                 ItineraryBoundaryRemovalPreview.lostBetween(itinerary, itineraryWithoutSourceEntry),
@@ -854,7 +893,7 @@ public class ItineraryEntryEditor {
     public void removeGroupedAttraction(long tripId, long hostEntryId, long attractionId) {
         var host = entries.findByIdAndTripId(hostEntryId, tripId)
                 .orElseThrow(() -> entryNotFound(tripId, hostEntryId));
-        requireAttractionEntry(host);
+        requireGroupHost(host);
         var member = findGroupedAttraction(tripId, hostEntryId, attractionId).member();
         removeMember(host, member);
     }

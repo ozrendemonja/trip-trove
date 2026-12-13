@@ -24,7 +24,7 @@ public interface TripAttractionRepo extends JpaRepository<TripAttraction, Long> 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.SchedulingSummary(
                 item.id, item.attractionGroup, attraction.permanentlyClosedAt, item.visitTime, member.hostEntryId,
-                attraction.name, item.mustVisit)
+                attraction.name, item.mustVisit, attraction.category)
             FROM TripAttraction item
             JOIN item.attraction attraction
             LEFT JOIN ItineraryGroupedAttraction member

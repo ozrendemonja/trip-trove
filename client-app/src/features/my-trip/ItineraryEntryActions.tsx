@@ -47,6 +47,8 @@ export function ItineraryEntryActions({
   index,
   days,
   blocked,
+  removing,
+  onRemovingChange,
   onEditTiming,
   formatDate,
   onMove,
@@ -57,6 +59,8 @@ export function ItineraryEntryActions({
   index: number;
   days: readonly Day[];
   blocked: boolean;
+  removing: boolean;
+  onRemovingChange: (open: boolean) => void;
   onEditTiming: (anchor: HTMLButtonElement) => void;
   formatDate: (date: string) => string;
   onMove: (position: MoveItineraryEntryRequest) => void;
@@ -64,7 +68,8 @@ export function ItineraryEntryActions({
 }): ReactElement {
   const classes = useClasses();
   const menuButton = useRef<HTMLButtonElement>(null);
-  const [dialog, setDialog] = useState<"move" | "remove">();
+  const [moving, setMoving] = useState(false);
+  const dialog = removing ? "remove" : moving ? "move" : undefined;
   const [destination, setDestination] = useState("");
   const [beforeEntryId, setBeforeEntryId] = useState<number>();
   const [alternativeId, setAlternativeId] = useState<number>();
@@ -82,7 +87,7 @@ export function ItineraryEntryActions({
     (path) => path.alternativeId === alternativeId
   );
   const canMoveStayOnDay = stay && destinationPathsOnDay(day, days).length > 1;
-  const groupedAttractions = attraction ? entry.groupedAttractions : undefined;
+  const groupedAttractions = entry.groupedAttractions;
   const groupTransfers = (() => {
     if (!groupedAttractions?.length || dialog !== "remove") return [];
     const route = entriesOnRoute(days, day);
@@ -96,7 +101,8 @@ export function ItineraryEntryActions({
     );
   };
   const close = (): void => {
-    setDialog(undefined);
+    setMoving(false);
+    if (removing) onRemovingChange(false);
     menuButton.current?.focus();
   };
   usePlanningDraft(dialog !== undefined, close);
@@ -150,7 +156,7 @@ export function ItineraryEntryActions({
                         ?.date) ||
                       day.date
                   );
-                  setDialog("move");
+                  setMoving(true);
                 }}
               >
                 {stay ? "Move to path..." : "Move to day..."}
@@ -167,7 +173,7 @@ export function ItineraryEntryActions({
             </MenuItem>
             <MenuItem
               disabled={blocked}
-              onClick={() => (stay ? onRemove() : setDialog("remove"))}
+              onClick={() => (stay ? onRemove() : onRemovingChange(true))}
             >
               {stay ? "Remove whole stay..." : "Remove from itinerary"}
             </MenuItem>
@@ -251,8 +257,10 @@ export function ItineraryEntryActions({
               ) : groupedAttractions?.length ? (
                 <div>
                   <p>
-                    This removes the entry on {formatDate(day.date)}. The
-                    attraction stays on your trip board.
+                    This removes the entry on {formatDate(day.date)}.{" "}
+                    {attraction
+                      ? "The attraction stays on your trip board."
+                      : "The meal and its note will be removed."}
                   </p>
                   <GroupDissolutionDetails members={groupedAttractions} />
                   {groupTransfers.length > 0 && (

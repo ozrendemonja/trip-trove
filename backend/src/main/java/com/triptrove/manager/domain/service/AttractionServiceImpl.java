@@ -10,6 +10,7 @@ import lombok.AllArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -197,9 +198,14 @@ public class AttractionServiceImpl implements AttractionService {
     }
 
     @Override
+    @Transactional
     public void updateAttractionCategory(long id, AttractionCategory attractionCategory) {
         log.atInfo().log("Updating the attraction category to '{}'", attractionCategory);
         var attraction = attractionRepo.findById(id).orElseThrow(() -> new BaseApiException("Attraction not found", BaseApiException.ErrorCode.RESOURCE_NOT_FOUND, id));
+        if (attraction.getCategory().isFoodOrDrink() && !attractionCategory.isFoodOrDrink() && attractionRepo.isGroupedInMeal(id)) {
+            throw new BaseApiException("Category change would invalidate a meal member", BaseApiException.ErrorCode.RESOURCE_HAS_DEPENDENCIES,
+                    ItineraryDependency.MEAL_MEMBER_CATEGORY, id);
+        }
         attraction.setCategory(attractionCategory);
         attractionRepo.save(attraction);
         log.atInfo().log("Attraction has been updated");

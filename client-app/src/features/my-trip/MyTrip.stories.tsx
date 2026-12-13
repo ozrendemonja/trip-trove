@@ -21,6 +21,7 @@ import type {
   ItineraryRemovalRequest,
   ItineraryStayPreviewResponse,
   ItineraryTransferDto,
+  MoveAttractionOnBoardRequest,
   MoveItineraryEntryRequest,
   TypedItineraryEntryResponse,
   UpdateGroupedAttractionContributionRequest,
@@ -1059,7 +1060,7 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
               entryId: 55,
               name,
               kind: "TRANSPORT",
-              fixedStart: false,
+              fixedStart: true,
               warnings: [],
               timing,
               transport: route
@@ -1184,7 +1185,7 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
       startTime: "21:00",
       kind: "TRANSPORT",
       transport: {
-        fixedStart: false,
+        fixedStart: true,
         plannedMinutes: 180,
         route: {
           mode: "FLIGHT",
@@ -1196,11 +1197,11 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
     });
 
     const lock = entry.getByRole("button", {
-      name: "Lock start for Belgrade \u2192 Lisbon"
+      name: "Fixed start for Belgrade \u2192 Lisbon"
     });
     await user.click(lock);
-    await waitFor(() => expect(lock).toHaveAttribute("aria-pressed", "true"));
-    await expect(timingPuts).toHaveBeenCalledWith("55", { fixedStart: true });
+    await waitFor(() => expect(lock).toHaveAttribute("aria-pressed", "false"));
+    await expect(timingPuts).toHaveBeenCalledWith("55", { fixedStart: false });
 
     const flight = entry.getByRole("button", {
       name: "Flight Belgrade \u2192 Lisbon"
@@ -1224,7 +1225,7 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
     await expect(itemWrites).toHaveBeenLastCalledWith({
       route: { mode: "FLIGHT", origin: "Belgrade", destination: "Lisbon" },
       plannedMinutes: 180,
-      fixedStart: true,
+      fixedStart: false,
       note: "Terminal 2"
     });
     await user.click(edit.getByRole("button", { name: "Cancel" }));
@@ -1634,7 +1635,7 @@ export const RecoversAnOvernightTransportAddedByArrival: Story = {
         kind: "TRANSPORT",
         name: "Rome \u2192 Milan",
         transport: { mode: "TRAIN", origin: "Rome", destination: "Milan" },
-        fixedStart: false,
+        fixedStart: true,
         warnings: [],
         note: "Carriage 4",
         timing: {
@@ -1735,7 +1736,7 @@ export const RecoversAnOvernightTransportAddedByArrival: Story = {
       transport: {
         route: { mode: "TRAIN", origin: "Rome", destination: "Milan" },
         arrival: { endDate: "2099-06-11", endTime: "02:00" },
-        fixedStart: false,
+        fixedStart: true,
         note: "Carriage 4"
       }
     });
@@ -1848,11 +1849,101 @@ export const RecoversAnOvernightTransportAddedByArrival: Story = {
     await expect(itemWrites).toHaveBeenNthCalledWith(2, {
       route: { mode: "BUS", origin: "Rome", destination: "Florence" },
       plannedMinutes: 120,
-      fixedStart: false,
+      fixedStart: true,
       note: "Carriage 4"
     });
   }
 };
+
+function departureLockStory(
+  mode: NonNullable<TypedItineraryEntryResponse["transport"]>["mode"],
+  expectedLock: "Fixed" | "Lock"
+): Story {
+  return {
+    parameters: {
+      savedAttractions: SAVED_ATTRACTIONS,
+      configureTripServer: (server: Server) => {
+        const saved = itineraryFixture<ItineraryEntry>(
+          "2099-06-10",
+          "2099-06-10"
+        );
+        saved.timeZone = "Europe/Rome";
+        server.get(itineraryUrl, () => saved, { timing: 0 });
+        server.post(
+          `${itineraryUrl}/items`,
+          (_schema, request) => {
+            const { transport }: AddItineraryItemRequest = JSON.parse(
+              request.requestBody
+            );
+            const { route, fixedStart = false } = transport!;
+            saved.days[0].entries = [
+              {
+                entryId: 55,
+                kind: "TRANSPORT",
+                name: `${route.origin} \u2192 ${route.destination}`,
+                transport: route,
+                fixedStart,
+                warnings: [],
+                timing: {
+                  start: "2099-06-10T10:20+02:00",
+                  end: "2099-06-10T11:10+02:00",
+                  zone: "Europe/Rome"
+                }
+              }
+            ];
+            return new MirageResponse(204);
+          },
+          { timing: 0 }
+        );
+      }
+    },
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const body = overlay(canvasElement);
+      const user = setupUser();
+      await user.click(
+        await canvas.findByRole("button", { name: "Itinerary" })
+      );
+      await user.click(
+        await canvas.findByRole("button", { name: /Add item to .*Jun 10/ })
+      );
+      await user.click(
+        await body.findByRole("menuitem", { name: "Transport..." })
+      );
+      const form = within(
+        await body.findByRole("dialog", { name: "Add transport" })
+      );
+      await user.selectOptions(
+        form.getByRole("combobox", { name: "Mode" }),
+        mode
+      );
+      await user.type(form.getByRole("textbox", { name: "Origin" }), "Port A");
+      await user.type(
+        form.getByRole("textbox", { name: "Destination" }),
+        "Port B"
+      );
+      fireEvent.change(form.getByLabelText(/^Departure clock/), {
+        target: { value: "10:20" }
+      });
+      await user.type(
+        form.getByRole("textbox", { name: "Planned length (minutes)" }),
+        "50"
+      );
+      await user.click(form.getByRole("button", { name: "Add item" }));
+      await expect(
+        await canvas.findByRole("button", {
+          name: `${expectedLock} start for Port A \u2192 Port B`
+        })
+      ).toBeInTheDocument();
+    }
+  };
+}
+
+export const BoatDepartureStartsFixed = departureLockStory("BOAT", "Fixed");
+export const BusDepartureStartsUnlocked = departureLockStory("BUS", "Lock");
+export const MetroDepartureStartsUnlocked = departureLockStory("METRO", "Lock");
+export const TramDepartureStartsUnlocked = departureLockStory("TRAM", "Lock");
+export const CarDepartureStartsUnlocked = departureLockStory("CAR", "Lock");
 
 export const OnlySavesAShorterMealWhenTheUserChoosesIt: Story = {
   parameters: {
@@ -3804,17 +3895,23 @@ export const CancelsRemovalThenFindsTheSavedRemovalAfterALostResponse: Story = {
     const menu = await canvas.findByRole("button", {
       name: "Actions for Museum"
     });
-    const openRemoval = async (): Promise<HTMLElement> => {
-      await user.click(menu);
-      await user.click(
-        await parent.findByRole("menuitem", { name: "Remove from itinerary" })
-      );
-      return parent.findByRole("dialog", { name: "Remove Museum?" });
-    };
-    const cancelled = await openRemoval();
+    await user.click(menu);
+    await user.click(
+      await parent.findByRole("menuitem", { name: "Remove from itinerary" })
+    );
+    const cancelled = await parent.findByRole("dialog", {
+      name: "Remove Museum?"
+    });
     await user.click(within(cancelled).getByRole("button", { name: "Cancel" }));
+    await waitForModalToClose(canvasElement, cancelled);
     await expect(compositionWrites).not.toHaveBeenCalled();
-    const confirmed = await openRemoval();
+    dropItineraryItem(
+      canvas.getByTitle("Drag Museum"),
+      canvas.getByRole("region", { name: "Unscheduled attractions" })
+    );
+    const confirmed = await parent.findByRole("dialog", {
+      name: "Remove Museum?"
+    });
     await user.click(
       within(confirmed).getByRole("button", { name: "Remove entry" })
     );
@@ -7360,6 +7457,7 @@ export const CollapsesCitiesWithinEachUnscheduledGroup: Story = {
 };
 
 export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
+  name: "Edit and Unscheduled share card order within each city",
   parameters: {
     savedAttractions: [
       {
@@ -7401,8 +7499,16 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
       server.put(
         "http://localhost:8080/trips/1/board/attractions/7",
         (_schema, request) => {
-          boardMoves("1", "7", JSON.parse(request.requestBody));
-          savedUnscheduled = [uffizi, pantheon, colosseum];
+          const move: MoveAttractionOnBoardRequest = JSON.parse(
+            request.requestBody
+          );
+          boardMoves("1", "7", move);
+          const rome = [pantheon];
+          const previous = rome.findIndex(
+            ({ attractionId }) => attractionId === move.previousAttractionId
+          );
+          rome.splice(previous + 1, 0, colosseum);
+          savedUnscheduled = [uffizi, ...rome];
           return new MirageResponse(204);
         },
         { timing: 0 }
@@ -7472,6 +7578,33 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
     const [, moved, florence] = refreshedUnscheduled.getAllByRole("article");
     await expect(moved).toHaveAccessibleName("Colosseum");
     await expect(florence).toHaveAccessibleName("Uffizi");
+    dropItineraryItem(moved, florence);
+    await expect(boardMoves).toHaveBeenCalledTimes(1);
+    dropItineraryItem(
+      moved,
+      refreshedUnscheduled.getByRole("article", { name: "Pantheon" })
+    );
+    await waitFor(() =>
+      expect(boardMoves).toHaveBeenLastCalledWith("1", "7", {
+        targetGroup: "PRIMARY",
+        previousAttractionId: null,
+        nextAttractionId: 9
+      })
+    );
+    await waitFor(() =>
+      expect(
+        refreshedUnscheduled.getAllByRole("article")[0]
+      ).toHaveAccessibleName("Colosseum")
+    );
+    await user.click(canvas.getByRole("button", { name: "Edit" }));
+    const reordered = canvas
+      .getByRole("heading", { name: "Rome" })
+      .closest(".city-group") as HTMLElement;
+    await expect(
+      within(columnFor(reordered, "Top Attractions"))
+        .getAllByRole("link")
+        .map((card) => card.textContent)
+    ).toEqual(["Colosseum", "Pantheon"]);
   }
 };
 
@@ -8349,6 +8482,14 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
     configureTripServer: (server: Server) => {
       const saved = itineraryFixture("2025-06-10", "2025-06-24");
       saved.timeZone = "Europe/Rome";
+      saved.unscheduledAttractions.push({
+        attractionId: 6,
+        name: "Unscheduled Museum",
+        place: "Monaco",
+        attractionGroup: "PRIMARY",
+        mustVisit: false,
+        category: "ART_MUSEUM"
+      });
       saved.days[0].entries.push({
         entryId: 21,
         attractionId: 0,
@@ -8410,6 +8551,12 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
     });
     const museum = canvas.getByRole("link", { name: "Unscheduled Museum" });
     await expect(
+      canvas.getByText("2 scheduled · 1 still to schedule")
+    ).toBeVisible();
+    await expect(
+      within(museum.closest("li")!).getByText("Still to schedule")
+    ).toBeVisible();
+    await expect(
       within(museum.closest("li")!).queryByText(scheduledStatus)
     ).not.toBeInTheDocument();
 
@@ -8456,6 +8603,183 @@ const planStatusUnscheduled: GetItineraryResponse["unscheduledAttractions"] = [
     visitDuration: "45m"
   }
 ];
+
+export const AddsADishToLunchWithoutSchedulingAnotherStop: Story = {
+  parameters: {
+    trip: planStatusTrip,
+    savedAttractions: [
+      {
+        ...SAVED_ATTRACTIONS[0],
+        attractionId: 7,
+        attractionName: "Ravioli",
+        attractionCategory: "FOOD"
+      },
+      {
+        ...SAVED_ATTRACTIONS[0],
+        attractionId: 8,
+        attractionName: "Cafe Roma",
+        attractionCategory: "EATERY"
+      },
+      {
+        ...SAVED_ATTRACTIONS[0],
+        attractionId: 9,
+        attractionName: "Limoncello",
+        attractionCategory: "DRINK"
+      },
+      {
+        ...SAVED_ATTRACTIONS[0],
+        attractionId: 10,
+        attractionName: "Bar Roma",
+        attractionCategory: "BEVERAGE_SPOT"
+      }
+    ],
+    configureTripServer: (server: Server) => {
+      const dish = {
+        attractionId: 7,
+        name: "Ravioli",
+        category: "FOOD",
+        attractionGroup: "PRIMARY",
+        mustVisit: true,
+        place: "Rome"
+      } as const;
+      const restaurant = {
+        ...dish,
+        attractionId: 8,
+        name: "Cafe Roma",
+        category: "EATERY"
+      } as const;
+      const drink = {
+        ...dish,
+        attractionId: 9,
+        name: "Limoncello",
+        category: "DRINK"
+      } as const;
+      const saved = itineraryFixture<ItineraryEntry>(
+        planStatusTrip.fromDate,
+        planStatusTrip.toDate,
+        [dish, restaurant, drink]
+      );
+      const lunch: TypedItineraryEntryResponse = {
+        entryId: 55,
+        kind: "MEAL",
+        name: "Lunch at Marco's",
+        fixedStart: false,
+        warnings: [],
+        timing: {
+          start: "2099-06-10T12:00+02:00",
+          end: "2099-06-10T13:00+02:00",
+          zone: "Europe/Rome"
+        }
+      };
+      saved.days[0].entries = [lunch];
+      saved.timeZone = "Europe/Rome";
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(
+        `${itineraryUrl}/entries/55/grouped-attractions`,
+        (_schema, request) => {
+          const body = JSON.parse(request.requestBody);
+          compositionWrites(body);
+          const member = saved.unscheduledAttractions.find(
+            ({ attractionId }) => attractionId === body.attractionId
+          )!;
+          lunch.groupedAttractions = [
+            ...(lunch.groupedAttractions ?? []),
+            { ...member, contributionMinutes: 0, warnings: [] }
+          ];
+          saved.unscheduledAttractions = saved.unscheduledAttractions.filter(
+            ({ attractionId }) => attractionId !== body.attractionId
+          );
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const meal = within(
+      await canvas.findByRole("listitem", { name: "Lunch at Marco's" })
+    );
+    await user.click(
+      meal.getByRole("button", {
+        name: "Add food or drink to Lunch at Marco's"
+      })
+    );
+    const candidates = within(
+      meal.getByRole("list", { name: "Candidates for Lunch at Marco's" })
+    );
+    await expect(
+      candidates.queryByRole("button", { name: "Add Cafe Roma" })
+    ).not.toBeInTheDocument();
+    await user.click(candidates.getByRole("button", { name: "Add Ravioli" }));
+    const members = within(
+      await meal.findByRole("list", {
+        name: "Grouped attractions on Lunch at Marco's"
+      })
+    );
+    await expect(
+      members.getByRole("button", { name: "Ravioli" })
+    ).toBeVisible();
+    await expect(
+      members.queryByText(/min|brief stop/i)
+    ).not.toBeInTheDocument();
+    await expect(
+      meal.getByRole("textbox", { name: "End clock for Lunch at Marco's" })
+    ).toHaveValue("13:00");
+    await expect(compositionWrites).toHaveBeenLastCalledWith({
+      attractionId: 7
+    });
+    dropItineraryItem(
+      canvas.getByRole("article", { name: "Limoncello" }),
+      meal.getByRole("button", { name: "Lunch at Marco's" })
+    );
+    await expect(
+      await members.findByRole("button", { name: "Limoncello" })
+    ).toBeVisible();
+    await user.click(
+      meal.getByRole("button", { name: "Actions for Lunch at Marco's" })
+    );
+    const body = overlay(canvasElement);
+    await user.click(
+      await body.findByRole("menuitem", { name: "Remove from itinerary" })
+    );
+    const removal = await body.findByRole("dialog", {
+      name: "Remove Lunch at Marco's?"
+    });
+    await waitFor(() =>
+      expect(
+        within(removal).getByText(/The meal and its note will be removed\./)
+      ).toBeVisible()
+    );
+    await user.click(within(removal).getByRole("button", { name: "Cancel" }));
+    await waitForModalToClose(canvasElement, removal);
+    await expect(
+      meal.getByRole("textbox", { name: "End clock for Lunch at Marco's" })
+    ).toHaveValue("13:00");
+    await user.click(canvas.getByRole("button", { name: "Plan" }));
+    const dish = within(
+      canvas.getByRole("link", { name: "Ravioli" }).closest("li")!
+    );
+    await expect(
+      await dish.findByRole("link", { name: "Scheduled \u00b7 Day 1" })
+    ).toBeVisible();
+    await user.click(canvas.getByRole("button", { name: "Edit" }));
+    for (const name of ["Ravioli", "Limoncello"]) {
+      const card = within(canvas.getByRole("link", { name }).closest("li")!);
+      await expect(
+        card.queryByTitle("Add working hours")
+      ).not.toBeInTheDocument();
+      await expect(card.queryByTitle("Add visit time")).not.toBeInTheDocument();
+    }
+    for (const name of ["Cafe Roma", "Bar Roma"]) {
+      const card = within(canvas.getByRole("link", { name }).closest("li")!);
+      await expect(card.getByTitle("Add working hours")).toBeVisible();
+      await expect(card.getByTitle("Add visit time")).toBeVisible();
+    }
+  }
+};
 
 export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
   parameters: {

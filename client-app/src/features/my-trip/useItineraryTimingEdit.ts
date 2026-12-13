@@ -28,6 +28,7 @@ import {
   isAttractionEntry,
   isStayEndpoint,
   locateAttraction,
+  scheduledAttractionIds,
   stayEndpoints,
   type ItineraryEntry,
   type StayEndpoint
@@ -324,10 +325,9 @@ function editIsReflected(
       );
     }
     if (edit.action === "edit-item") return itemMatches(entry, edit.request);
-    const attraction = entry && isAttractionEntry(entry) ? entry : undefined;
     if (edit.action === "edit-group-member-contribution") {
       return (
-        attraction?.groupedAttractions?.some(
+        entry?.groupedAttractions?.some(
           (member) =>
             member.attractionId === edit.attractionId &&
             member.contributionMinutes === edit.request.contributionMinutes
@@ -335,7 +335,7 @@ function editIsReflected(
       );
     }
     if (edit.action === "reorder-group") {
-      const members = attraction?.groupedAttractions;
+      const members = entry?.groupedAttractions;
       const { attractionIds } = edit.request;
       return (
         members?.length === attractionIds.length &&
@@ -346,7 +346,7 @@ function editIsReflected(
     }
     if (edit.action === "join") {
       return (
-        attraction?.groupedAttractions?.some(
+        entry?.groupedAttractions?.some(
           (member) => member.attractionId === edit.request.attractionId
         ) === true
       );
@@ -355,7 +355,6 @@ function editIsReflected(
       return saved.days.some(({ entries }) =>
         entries.some(
           (host) =>
-            isAttractionEntry(host) &&
             host.entryId === edit.destinationEntryId &&
             host.groupedAttractions?.some(
               (member) => member.attractionId === edit.attractionId
@@ -383,13 +382,8 @@ function editIsReflected(
     }
     if (edit.action === "remove-group-member") {
       return !saved.days.some(({ entries }) =>
-        entries.some(
-          (host) =>
-            isAttractionEntry(host) &&
-            (host.attractionId === edit.attractionId ||
-              host.groupedAttractions?.some(
-                (member) => member.attractionId === edit.attractionId
-              ))
+        entries.some((host) =>
+          scheduledAttractionIds(host).includes(edit.attractionId)
         )
       );
     }

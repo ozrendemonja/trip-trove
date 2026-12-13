@@ -407,7 +407,12 @@ export function ItineraryItemDialog({
   const save = (): void => {
     if (!valid) return;
     const shared = {
-      fixedStart: currentItem?.fixedStart ?? false,
+      fixedStart:
+        currentItem?.fixedStart ??
+        (isTransport &&
+          (values.mode === "TRAIN" ||
+            values.mode === "FLIGHT" ||
+            values.mode === "BOAT")),
       note: values.note || undefined
     };
     const fields: TransportItemFields | ItineraryItemFields | undefined =

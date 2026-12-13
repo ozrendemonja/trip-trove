@@ -82,6 +82,9 @@ public record ItineraryDayStatisticsSummary(long sightseeingMinutes, long walkin
                     if (item.item().kind() == ItineraryItemKind.MEAL) {
                         meals.add(new Meal(item.item().name(), timing.start(), null));
                         mealMinutes += timing.plannedMinutes();
+                        for (var member : item.groupedAttractions()) {
+                            countAttraction(member.category(), member.name(), timing.start(), item.item().name(), categories, meals);
+                        }
                     } else if (main && item.item().kind() == ItineraryItemKind.TRANSPORT) {
                         rideMinutes += timing.plannedMinutes();
                     }

@@ -1,4 +1,5 @@
 import {
+  Badge,
   Button,
   Dialog,
   DialogActions,
@@ -353,6 +354,15 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
   const pendingTimingEdit = itinerary.timingEditing.pending;
   const noteDraft = itinerary.dayNotes.draft;
   const { refresh: refreshItinerary, checkForUpdates } = itinerary;
+  const remainingAttractions = useMemo(
+    () =>
+      new Set(
+        itinerary.saved?.unscheduledAttractions.map(
+          ({ attractionId }) => attractionId
+        )
+      ),
+    [itinerary.saved]
+  );
   const check = useItineraryCheck(
     currentTripId,
     itinerary.saved?.checkContext,
@@ -530,7 +540,12 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
 
   const renderScheduledStatus = (attractionId: number): React.ReactNode => {
     const target = itinerary.scheduledEntries.get(attractionId);
-    if (!target) return null;
+    if (!target)
+      return remainingAttractions.has(attractionId) ? (
+        <Badge appearance="outline" color="informative">
+          Still to schedule
+        </Badge>
+      ) : null;
     return (
       <Link
         inline
@@ -676,6 +691,11 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
                   staleMessage="Scheduled status may be out of date."
                 />
               ))}
+            {planOpen && itinerary.saved && (
+              <Text as="p" weight="semibold">
+                {`${itinerary.scheduledEntries.size} scheduled \u00b7 ${remainingAttractions.size} still to schedule`}
+              </Text>
+            )}
             <Board
               key={tripId}
               ref={boardRef}
@@ -702,6 +722,10 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
               <ItineraryContent
                 itinerary={itinerary}
                 boardPlaceOrder={boardPlaceOrder}
+                onReorderPool={(id, anchorId, side) =>
+                  boardRef.current?.reorderWithinColumn(id, anchorId, side) ??
+                  Promise.resolve(false)
+                }
                 prepareBlocked={planningBlocked || check.locked}
                 onEditTripData={(attractionId) =>
                   void changeMode("edit", { attractionId })

@@ -17,8 +17,12 @@ import type {
 import { useClasses } from "./Itinerary.styles";
 import { clockOffset, localClock } from "./itineraryClocks";
 import {
+  canMoveMemberTo,
   entriesOnPath,
   isAttractionEntry,
+  isGroupHost,
+  isMealEntry,
+  type GroupHost,
   type DayPath,
   type ItineraryAttraction,
   type ItineraryEntry
@@ -32,9 +36,17 @@ export type GroupedAttraction = NonNullable<
 
 export type GroupMemberItem = {
   kind: "member";
-  host: AttractionEntry;
+  host: GroupHost;
   member: GroupedAttraction;
 };
+
+export const canDropMember = (
+  item: GroupMemberItem,
+  host?: GroupHost
+): boolean =>
+  host
+    ? canMoveMemberTo(item.host, host, item.member)
+    : !isMealEntry(item.host);
 
 export type DraggedItineraryItem =
   | { kind: "pool"; attraction: Attraction }
@@ -188,7 +200,7 @@ export function useItineraryCard({
           return;
         }
         didDrag.current = true;
-        dataTransfer.effectAllowed = item.kind === "pool" ? "copy" : "move";
+        dataTransfer.effectAllowed = item.kind === "pool" ? "copyMove" : "move";
         dataTransfer.setData(
           "application/x-trip-trove-itinerary",
           subject.name
@@ -231,7 +243,7 @@ export function useItineraryCard({
 export function groupedDropTarget(
   event: DragEvent<HTMLElement>,
   day: Day
-): { host: AttractionEntry; memberIndex?: number } | undefined {
+): { host: GroupHost; memberIndex?: number } | undefined {
   if (!(event.target instanceof Element)) return;
   const hostTarget = event.target.closest<HTMLElement>(
     "[data-itinerary-group-host]"
@@ -239,7 +251,7 @@ export function groupedDropTarget(
   const host = day.entries.find(
     (entry) => entry.entryId === Number(hostTarget?.dataset.itineraryGroupHost)
   );
-  if (!host || !isAttractionEntry(host)) return;
+  if (!host || !isGroupHost(host)) return;
   const memberTarget = event.target.closest<HTMLElement>(
     "[data-itinerary-group-member-index]"
   );

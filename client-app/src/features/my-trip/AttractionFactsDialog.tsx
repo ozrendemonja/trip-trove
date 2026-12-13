@@ -179,6 +179,7 @@ type CatalogueRead =
 
 export function AttractionFactsDialog({
   attraction,
+  mealMember = false,
   importance,
   editing,
   blocked,
@@ -187,6 +188,7 @@ export function AttractionFactsDialog({
   onEditTripData
 }: {
   attraction: ItineraryAttraction;
+  mealMember?: boolean;
   importance: string;
   editing: ItineraryTimingEditing;
   blocked: boolean;
@@ -270,7 +272,14 @@ export function AttractionFactsDialog({
             <FactsSection
               title="Trip data"
               facts={[
-                ["Working hours", recordedFactValue(workingHours)],
+                ...(!mealMember
+                  ? [
+                      [
+                        "Working hours",
+                        recordedFactValue(workingHours)
+                      ] as const
+                    ]
+                  : []),
                 ["Importance", importance],
                 ["Trip note", recordedFactValue(tripNote)]
               ]}
@@ -287,35 +296,39 @@ export function AttractionFactsDialog({
                 )
               }
             >
-              <form
-                id={formId}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  save();
-                }}
-              >
-                <Field
-                  label="Visit duration"
-                  hint="Suggested time, e.g. 1h 30m-2h. Changing it does not change the scheduled length."
+              {!mealMember && (
+                <form
+                  id={formId}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    save();
+                  }}
                 >
-                  <Input
-                    value={draft ?? visitDuration ?? ""}
-                    maxLength={64}
-                    readOnly={blocked}
-                    onChange={(_event, { value }) => {
-                      setDraft(value);
-                      setError(undefined);
-                      if (rejection)
-                        editing.discardRejection(undefined, durationEditKey);
-                    }}
-                  />
-                </Field>
-                {problem && (
-                  <MessageBar intent={pending?.recovery ? "warning" : "error"}>
-                    <MessageBarBody>{problem}</MessageBarBody>
-                  </MessageBar>
-                )}
-              </form>
+                  <Field
+                    label="Visit duration"
+                    hint="Suggested time, e.g. 1h 30m-2h. Changing it does not change the scheduled length."
+                  >
+                    <Input
+                      value={draft ?? visitDuration ?? ""}
+                      maxLength={64}
+                      readOnly={blocked}
+                      onChange={(_event, { value }) => {
+                        setDraft(value);
+                        setError(undefined);
+                        if (rejection)
+                          editing.discardRejection(undefined, durationEditKey);
+                      }}
+                    />
+                  </Field>
+                  {problem && (
+                    <MessageBar
+                      intent={pending?.recovery ? "warning" : "error"}
+                    >
+                      <MessageBarBody>{problem}</MessageBarBody>
+                    </MessageBar>
+                  )}
+                </form>
+              )}
             </FactsSection>
             {"timing" in attraction && (
               <FactsSection
@@ -328,7 +341,7 @@ export function AttractionFactsDialog({
                 ]}
               />
             )}
-            {"contributionMinutes" in attraction && (
+            {!mealMember && "contributionMinutes" in attraction && (
               <FactsSection
                 title="Entry data"
                 facts={[

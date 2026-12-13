@@ -83,12 +83,13 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
         }
         var transfer = entryTransfer == null ? null : new ItineraryTransferSummary(entryId, entryTransfer);
         var missingTransfer = nextEntryId != null && entryTransfer == null;
+        var groupedAttractions = members.stream()
+                .map(member -> member.toGroupedAttractionSummary(typedItem == null ? member.contributionMinutes : null)).toList();
         if (typedItem != null) {
             var stay = stayId == null ? null : ItineraryStayDetails.between(stayId, arrivalDate, checkOutDate, booking);
             return new TypedItineraryEntrySummary(entryId, typedItem, entryFixedStart, entryTiming, transfer,
-                    missingTransfer ? List.of(EntryWarning.MISSING_TRANSFER) : List.of(), stay, alternativeId);
+                    missingTransfer ? List.of(EntryWarning.MISSING_TRANSFER) : List.of(), groupedAttractions, stay, alternativeId);
         }
-        var groupedAttractions = members.stream().map(ItineraryAndBoardRow::toGroupedAttractionSummary).toList();
         var hostMinutes = entryTiming.plannedMinutes()
                 - groupedAttractions.stream().mapToInt(ItineraryGroupedAttractionSummary::contributionMinutes).sum();
         return new AttractionEntrySummary(entryId, attractionId, attractionName, boardColumn, mustVisit,
@@ -97,21 +98,23 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                 cityId, mainAttractionId, alternativeId, Boolean.TRUE.equals(alternativeOriginator));
     }
 
-    private ItineraryGroupedAttractionSummary toGroupedAttractionSummary() {
+    private ItineraryGroupedAttractionSummary toGroupedAttractionSummary(Integer allocatedMinutes) {
         return new ItineraryGroupedAttractionSummary(attractionId, attractionName, boardColumn, mustVisit, category,
-                contributionMinutes, workingHours, visitDuration, tripNote, warnings(contributionMinutes, false));
+                contributionMinutes, workingHours, visitDuration, tripNote, warnings(allocatedMinutes, false));
     }
 
-    private List<EntryWarning> warnings(int allocatedMinutes, boolean missingTransfer) {
+    private List<EntryWarning> warnings(Integer allocatedMinutes, boolean missingTransfer) {
         var warnings = new ArrayList<EntryWarning>(3);
         if (permanentlyClosedAt != null) {
             warnings.add(EntryWarning.PERMANENTLY_CLOSED);
         }
-        var sourceRange = VisitDuration.parse(visitDuration);
-        if (sourceRange.isEmpty()) {
-            warnings.add(EntryWarning.UNUSABLE_SOURCE_DURATION);
-        } else if (!sourceRange.get().contains(allocatedMinutes)) {
-            warnings.add(EntryWarning.PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE);
+        if (allocatedMinutes != null) {
+            var sourceRange = VisitDuration.parse(visitDuration);
+            if (sourceRange.isEmpty()) {
+                warnings.add(EntryWarning.UNUSABLE_SOURCE_DURATION);
+            } else if (!sourceRange.get().contains(allocatedMinutes)) {
+                warnings.add(EntryWarning.PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE);
+            }
         }
         if (missingTransfer) {
             warnings.add(EntryWarning.MISSING_TRANSFER);

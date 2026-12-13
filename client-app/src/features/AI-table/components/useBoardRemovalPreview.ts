@@ -1,6 +1,5 @@
 import { useCallback, useContext, useState } from "react";
 import type {
-  AttractionEntry,
   GetItineraryResponse,
   ItineraryBoundaryRemovalResponse,
   ItineraryTransferDto,
@@ -15,7 +14,9 @@ import type { GroupedAttraction } from "../../my-trip/ItineraryDrag";
 import { transfersForEntryRemoval } from "../../my-trip/ItineraryTransfer";
 import {
   boundaryRemovalFor,
-  isAttractionEntry
+  isGroupHost,
+  scheduledAttractionIds,
+  type GroupHost
 } from "../../my-trip/itineraryEntries";
 import {
   TripPlanningWorkspace,
@@ -27,7 +28,7 @@ export interface BoardRemovalSelection {
   attractionIds: number[];
   entry?: {
     dayNumber: number;
-    saved: AttractionEntry;
+    saved: GroupHost;
     member?: GroupedAttraction;
     endDayNumber: number;
     transfers: ItineraryTransferRemovalResponse[];
@@ -119,16 +120,7 @@ function selectionFor(
   const { days } = itinerary;
   if (proposal.operation === "city") {
     const scheduled = new Set(
-      days.flatMap((day) =>
-        day.entries
-          .filter(isAttractionEntry)
-          .flatMap((entry) => [
-            entry.attractionId,
-            ...(entry.groupedAttractions?.map(
-              (member) => member.attractionId
-            ) ?? [])
-          ])
-      )
+      days.flatMap((day) => day.entries.flatMap(scheduledAttractionIds))
     );
     return {
       attractionIds: proposal.attractionIds.filter((id) => !scheduled.has(id))
@@ -136,16 +128,11 @@ function selectionFor(
   }
   const [id] = proposal.attractionIds;
   for (const [index, day] of days.entries()) {
-    const position = day.entries.findIndex(
-      (entry) =>
-        isAttractionEntry(entry) &&
-        (entry.attractionId === id ||
-          entry.groupedAttractions?.some(
-            (member) => member.attractionId === id
-          ))
+    const position = day.entries.findIndex((entry) =>
+      scheduledAttractionIds(entry).includes(id)
     );
     const saved = day.entries[position];
-    if (saved && isAttractionEntry(saved)) {
+    if (saved && isGroupHost(saved)) {
       const endDate = saved.timing.end.slice(0, 10);
       const member = saved.groupedAttractions?.find(
         (item) => item.attractionId === id

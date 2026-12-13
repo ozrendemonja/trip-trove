@@ -9,7 +9,8 @@ import java.util.List;
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.*;
 
 public record SchedulingSummary(Long tripAttractionId, TripAttractionGroup group, LocalDateTime permanentlyClosedAt,
-                                String visitDuration, Long groupedUnderEntryId, String name, boolean mustVisit) {
+                                String visitDuration, Long groupedUnderEntryId, String name, boolean mustVisit,
+                                AttractionCategory category) {
     public boolean ifPassingBy() {
         return TripAttraction.isIfPassingBy(group, mustVisit);
     }

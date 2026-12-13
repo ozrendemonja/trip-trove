@@ -14,6 +14,7 @@ public record JoinItineraryAttractionRequest(
         @Positive
         @Schema(description = "ID of the attraction's own itinerary entry to remove when it joins the host.")
         Long sourceEntryId,
+        @Schema(description = "Optional duration correction for an unscheduled member of an attraction entry. Omit for meals.")
         @Size(max = 64) String visitDuration,
         List<@NotNull @Valid ItineraryTransferDTO> transfersToRemoveWithSourceEntry,
         @Size(max = 64) String boundaryApproval) {
@@ -22,7 +23,7 @@ public record JoinItineraryAttractionRequest(
         this(attractionId, sourceEntryId, visitDuration, transfersToRemoveWithSourceEntry, null);
     }
 
-    @AssertTrue(message = "omit visitDuration when sourceEntryId is set; the source entry's planned length is used")
+    @AssertTrue(message = "omit visitDuration when sourceEntryId is set")
     @Schema(hidden = true)
     public boolean isDurationCorrectionForUnscheduledAttraction() {
         return sourceEntryId == null || visitDuration == null;

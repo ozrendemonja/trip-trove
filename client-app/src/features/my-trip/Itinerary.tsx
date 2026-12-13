@@ -33,7 +33,6 @@ import {
   type RefCallback
 } from "react";
 import type {
-  AttractionEntry,
   GetItineraryResponse,
   ItineraryBoundaryRemovalResponse,
   ItineraryTransferRemovalResponse,
@@ -62,6 +61,8 @@ import { DayDateWithWarnings } from "./ItineraryWarning";
 import {
   EntryGrouping,
   JoinAttractionDialog,
+  foodDroppedOnMeal,
+  mealDropCandidate,
   useItineraryGrouping
 } from "./ItineraryGrouping";
 import {
@@ -83,6 +84,7 @@ import {
 } from "./ItineraryEntryActions";
 import {
   attractionNameId,
+  canDropMember,
   dropSlot,
   gapSuggestion,
   groupedDropTarget,
@@ -120,14 +122,18 @@ import {
   entriesOnRoute,
   hasDayContents,
   isAttractionEntry,
+  isGroupHost,
   isIfPassingBy,
   isStayEndpoint,
   locateAttraction,
   pathsOnDay,
+  scheduledAttractionIds,
   stayEndpoints,
-  type DayPath
+  type DayPath,
+  type GroupHost
 } from "./itineraryEntries";
 import { fetchTripItinerary } from "./infra/TripApi";
+import type { PrepareBoardHandle } from "../AI-table/components/Board.types";
 import {
   usePlanningDraft,
   usePlanningReads,
@@ -301,16 +307,10 @@ export const useItinerary = (
   const scheduledEntries = useMemo(() => {
     const byAttraction = new Map<number, ScheduledEntryTarget>();
     savedDays?.forEach(({ date, entries }, index) => {
-      for (const {
-        attractionId,
-        entryId,
-        groupedAttractions
-      } of entries.filter(isAttractionEntry)) {
-        const target = { date, entryId, dayNumber: index + 1 };
-        byAttraction.set(attractionId, target);
-        groupedAttractions?.forEach((member) =>
-          byAttraction.set(member.attractionId, target)
-        );
+      for (const entry of entries) {
+        const target = { date, entryId: entry.entryId, dayNumber: index + 1 };
+        for (const id of scheduledAttractionIds(entry))
+          byAttraction.set(id, target);
       }
     });
     return byAttraction;
@@ -589,6 +589,7 @@ export const ItineraryDayPager = ({
 export const ItineraryContent = ({
   itinerary,
   boardPlaceOrder,
+  onReorderPool,
   prepareBlocked,
   onPrepare,
   onEditTripData,
@@ -596,6 +597,7 @@ export const ItineraryContent = ({
 }: {
   itinerary: ItineraryView;
   boardPlaceOrder: readonly string[];
+  onReorderPool: PrepareBoardHandle["reorderWithinColumn"];
   prepareBlocked: boolean;
   onPrepare: () => void;
   onEditTripData: (attractionId: number) => void;
@@ -644,6 +646,7 @@ export const ItineraryContent = ({
   const [hoveredGroup, setHoveredGroup] = useState<number>();
   const [actionStatus, setActionStatus] = useState("");
   const poolSections = usePoolSections();
+  const [removingEntryId, setRemovingEntryId] = useState<number>();
   const [memberChoice, setMemberChoice] = useState<GroupMemberChoice>();
   const [itemChoice, setItemChoice] = useState<ItemChoice>();
   const [stayChoice, setStayChoice] = useState<StayChoice>();
@@ -678,9 +681,9 @@ export const ItineraryContent = ({
     attractionId: number;
     trigger: HTMLButtonElement;
   }>();
-  const factsAttraction =
-    factsTarget &&
-    locateAttraction(itinerary.saved, factsTarget.attractionId)?.attraction;
+  const factsLocation =
+    factsTarget && locateAttraction(itinerary.saved, factsTarget.attractionId);
+  const factsAttraction = factsLocation?.attraction;
   const durationEditKey =
     factsAttraction && visitDurationKey(factsAttraction.attractionId);
   const openFacts: OpenAttractionFacts = (attractionId, trigger) => {
@@ -792,7 +795,7 @@ export const ItineraryContent = ({
     );
   };
   const reorderGroup = (
-    host: AttractionEntry,
+    host: GroupHost,
     attractionId: number,
     position: number
   ): void => {
@@ -904,6 +907,12 @@ export const ItineraryContent = ({
           );
           return;
         }
+        const returned = isAttractionEntry(entry)
+          ? saved.unscheduledAttractions.find(
+              (item) => item.attractionId === entry.attractionId
+            )
+          : undefined;
+        if (returned) poolSections.reveal(returned);
         focusItineraryTarget({ date: day.date });
         setActionStatus(
           isStayEndpoint(entry)
@@ -946,6 +955,21 @@ export const ItineraryContent = ({
   const renderedDays = days.filter(
     (day) => day.date === dragSourceDate || visibleDays.includes(day)
   );
+  const returnToPool = (): void => {
+    if (dragged?.kind === "member") {
+      setMemberChoice({ item: dragged, action: "remove-group-member" });
+    } else if (dragged?.kind === "entry") {
+      itinerary.showDate(dragged.entry.timing.start.slice(0, 10));
+      setRemovingEntryId(dragged.entry.entryId);
+    }
+    endDrag();
+  };
+  const canReturnToPool =
+    dragged?.kind === "member" ||
+    (dragged?.kind === "entry" &&
+      isAttractionEntry(dragged.entry) &&
+      dragged.entry.attractionGroup !== "EXCLUDED" &&
+      !dragged.entry.warnings.includes("PERMANENTLY_CLOSED"));
   const pathAt = (event: DragEvent<HTMLElement>, day: Day): DayPath => {
     const key =
       event.target instanceof Element
@@ -984,12 +1008,20 @@ export const ItineraryContent = ({
       setHoveredGroup(undefined);
       return;
     }
+    const target = groupedDropTarget(event, path);
+    if (dragged.kind === "member" && !canDropMember(dragged, target?.host)) {
+      event.dataTransfer.dropEffect = "none";
+      setHovered(undefined);
+      setHoveredGroup(undefined);
+      return;
+    }
+    const group =
+      target &&
+      (dragged.kind === "member" || foodDroppedOnMeal(dragged, target.host));
     event.preventDefault();
     event.dataTransfer.dropEffect = dragged.kind === "pool" ? "copy" : "move";
-    const target =
-      dragged.kind === "member" ? groupedDropTarget(event, path) : undefined;
-    setHoveredGroup(target?.host.entryId);
-    if (target) {
+    setHoveredGroup(group ? target.host.entryId : undefined);
+    if (group) {
       setHovered(undefined);
       return;
     }
@@ -1008,7 +1040,14 @@ export const ItineraryContent = ({
     if (!canDropOn(dragged, path)) return;
     event.preventDefault();
     const slot = dropSlot(event, path);
-    if (dragged.kind === "pool") {
+    const target = groupedDropTarget(event, path);
+    const joined =
+      target &&
+      itinerary.saved &&
+      mealDropCandidate(itinerary.saved, dragged, target.host);
+    if (joined && target) {
+      grouping.choose(target.host, joined);
+    } else if (dragged.kind === "pool") {
       const button = event.currentTarget.ownerDocument.getElementById(
         `itinerary-add-${dragged.attraction.attractionId}`
       );
@@ -1028,8 +1067,10 @@ export const ItineraryContent = ({
         beforeEntryId: before?.entryId
       });
     } else {
-      const target = groupedDropTarget(event, path);
-      if (!target) {
+      if (!canDropMember(dragged, target?.host)) {
+        endDrag();
+        return;
+      } else if (!target) {
         setMemberChoice({
           item: dragged,
           action: "extract-group-member",
@@ -1146,6 +1187,7 @@ export const ItineraryContent = ({
         <AttractionFactsDialog
           key={factsAttraction.attractionId}
           attraction={factsAttraction}
+          mealMember={factsLocation.mealMember}
           importance={attractionImportance(factsAttraction).label}
           editing={timingEditing}
           blocked={interactionBlocked}
@@ -1324,6 +1366,20 @@ export const ItineraryContent = ({
           attractions={unscheduledAttractions}
           sections={poolSections}
           boardPlaceOrder={boardPlaceOrder}
+          draggedAttraction={
+            dragged?.kind === "pool" ? dragged.attraction : undefined
+          }
+          onReorder={async (attraction, anchorId, side) => {
+            endDrag();
+            if (await onReorderPool(attraction.attractionId, anchorId, side)) {
+              if (await itinerary.refresh())
+                setActionStatus(`${attraction.name} reordered on the board.`);
+            } else {
+              setActionStatus(
+                "The order change wasn't confirmed. Check the saved board before reordering again."
+              );
+            }
+          }}
           prepareBlocked={
             prepareBlocked ||
             !!draft ||
@@ -1345,16 +1401,8 @@ export const ItineraryContent = ({
           onGrab={setDragged}
           onRelease={endDrag}
           onOpenFacts={openFacts}
-          onDropMember={
-            dragged?.kind === "member" && !interactionBlocked
-              ? () => {
-                  setMemberChoice({
-                    item: dragged,
-                    action: "remove-group-member"
-                  });
-                  endDrag();
-                }
-              : undefined
+          onReturnToPool={
+            canReturnToPool && !interactionBlocked ? returnToPool : undefined
           }
         />
         <section
@@ -1783,8 +1831,7 @@ export const ItineraryContent = ({
                                     });
                                   }}
                                   grouping={
-                                    isAttractionEntry(entry) &&
-                                    itinerary.saved ? (
+                                    isGroupHost(entry) && itinerary.saved ? (
                                       <EntryGrouping
                                         entry={entry}
                                         itinerary={itinerary.saved}
@@ -1805,6 +1852,14 @@ export const ItineraryContent = ({
                                       index={index}
                                       days={days}
                                       blocked={interactionBlocked}
+                                      removing={
+                                        removingEntryId === entry.entryId
+                                      }
+                                      onRemovingChange={(open) =>
+                                        setRemovingEntryId(
+                                          open ? entry.entryId : undefined
+                                        )
+                                      }
                                       onEditTiming={openTiming}
                                       formatDate={formatItineraryDate}
                                       onMove={(position) =>

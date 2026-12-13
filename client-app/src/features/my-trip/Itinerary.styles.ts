@@ -91,7 +91,13 @@ export const useClasses = makeStyles({
     margin: 0,
     padding: 0,
     listStyleType: "none",
-    gap: tokens.spacingVerticalXS
+    gap: tokens.spacingVerticalXS,
+    "& [data-pool-insert=before]": {
+      boxShadow: `0 -3px ${tokens.colorBrandBackground}`
+    },
+    "& [data-pool-insert=after]": {
+      boxShadow: `0 3px ${tokens.colorBrandBackground}`
+    }
   },
   unscheduledCard: {
     minWidth: 0,

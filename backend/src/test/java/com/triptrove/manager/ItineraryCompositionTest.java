@@ -778,11 +778,12 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
 
     @Test
     void removingDayContentsUnschedulesAttractionsAndDeletesItineraryItems() throws Exception {
-        seedTrip();
+        seedTrip(TODAY, TOMORROW, 6);
         entityManager.createNativeQuery("""
                 UPDATE trip_attraction SET visit_time = '30m';
                 UPDATE trip_attraction SET note = 'Use the west gate' WHERE attraction_id = 3;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false WHERE attraction_id = 4;
+                UPDATE attraction SET category = 'DRINK' WHERE id = 6;
                 """).executeUpdate();
         var market = schedule(1, TODAY, "09:00");
         join(market, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
@@ -797,6 +798,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 new ItineraryItemFields("Lunch", BigDecimal.valueOf(30), false, "Window table"), null))
                 .andExpect(status().isNoContent());
         Number lunch = JsonPath.read(saved().andReturn().getResponse().getContentAsString(), "$.days[0].entries[1].entryId");
+        join(lunch.longValue(), new JoinItineraryAttractionRequest(6L, null, null, null)).andExpect(status().isNoContent());
         putFact(ITINERARY + "/entries/" + lunch + "/start", new UpdateItineraryEntryStartRequest("11:00"));
         addItem(new AddItineraryItemRequest(TODAY, lunch.longValue(), null, null, ItineraryItemKind.OTHER,
                 new ItineraryItemFields("Collect tickets", BigDecimal.TEN, false, "Main entrance"), null))
@@ -817,7 +819,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         Number gallery = JsonPath.read(before, "$.days[0].entries[4].entryId");
         String boundaryApproval = JsonPath.read(before, "$.alternatives[0].boundaryRemovalApproval");
         var removed = Set.of(new EntryToRemove(market, "Market", null, Set.of(2L, 3L)),
-                new EntryToRemove(lunch.longValue(), "Lunch", "Window table", Set.of()),
+                new EntryToRemove(lunch.longValue(), "Lunch", "Window table", Set.of(6L)),
                 new EntryToRemove(tickets.longValue(), "Collect tickets", "Main entrance", Set.of()),
                 new EntryToRemove(train.longValue(), "Central \u2192 Harbour", "Carriage 2", Set.of()),
                 new EntryToRemove(gallery.longValue(), "Gallery", null, Set.of()));
@@ -841,7 +843,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[1].entries[0].timing.start").value(TOMORROW + "T10:00+02:00"))
                 .andExpect(jsonPath("$.days[1].entries[0].timing.end").value(TOMORROW + "T10:30+02:00"))
                 .andExpect(jsonPath("$.days[1].entries[0].fixedStart").value(true))
-                .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", containsInAnyOrder(1, 2, 3, 4)))
+                .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", containsInAnyOrder(1, 2, 3, 4, 6)))
                 .andExpect(jsonPath("$.unscheduledAttractions[?(@.attractionId == 3)].tripNote", contains("Use the west gate")))
                 .andExpect(jsonPath("$.alternatives").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"));
@@ -1366,6 +1368,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         Number alternative = JsonPath.read(savedPaths, "$.days[0].entries[2].alternativeId");
         join(host.longValue(), new JoinItineraryAttractionRequest(3L, null, null, null))
                 .andExpect(status().isNoContent());
+        var meal = addMealOnEmptyDay(TOMORROW, "13:00", "Bistro", 40);
+        putFact("/attractions/5/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.FOOD));
+        join(meal, new JoinItineraryAttractionRequest(5L, null, null, null)).andExpect(status().isNoContent());
         var before = saved().andReturn().getResponse().getContentAsString();
         var explanation = "Only If passing by attractions can be on an alternative path. "
                 + "Move the attraction to the main path before changing its importance.";
@@ -1383,6 +1388,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
                 .andExpect(jsonPath("$.errorMessage").value(explanation));
         move(mainGallery, new MoveItineraryEntryRequest(TODAY, null, null, null, alternative.longValue()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "Only If passing by attractions can join an alternative, including each grouped attraction."));
+        move(meal, new MoveItineraryEntryRequest(TOMORROW, null, null, null, alternative.longValue()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
                 .andExpect(jsonPath("$.errorMessage").value(
@@ -2743,6 +2753,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(status().isNoContent());
         var response = saved().andReturn().getResponse().getContentAsString();
         var lunch = mapper.readValue(response, GetItineraryResponse.class).days().getFirst().entries().getFirst().entryId();
+        putFact("/attractions/2/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.FOOD));
+        join(lunch, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
         checkItinerary();
         var beforeEdit = readCheckRequest();
 
@@ -2768,15 +2780,23 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[1].entries[0].name").value("Picnic"))
                 .andExpect(jsonPath("$.days[1].entries[0].note").value("Take the red blanket."))
                 .andExpect(jsonPath("$.days[1].entries[0].fixedStart").value(true))
+                .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions[*].attractionId", contains(2)))
                 .andExpect(jsonPath("$.days[1].entries[0].timing.start").value("2027-03-30T13:00+02:00"))
                 .andExpect(jsonPath("$.days[1].entries[0].timing.end").value("2027-03-30T13:40+02:00"))
                 .andExpect(jsonPath("$.days[*].statistics.mealMinutes", contains(0, 40)))
                 .andExpect(jsonPath("$.days[1].statistics.meals[0].name").value("Picnic"));
         checkItinerary();
 
-        remove(lunch).andExpect(status().isNoContent());
+        remove(lunch).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value("The saved itinerary changed. Refresh it and review the group change again."));
+        mockMvc.perform(delete(ITINERARY + "/entries/{id}", lunch).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new RemoveItineraryEntryRequest(null, List.of(2L)))))
+                .andExpect(status().isNoContent());
 
         saved().andExpect(jsonPath("$.days[1].entries").isEmpty())
+                .andExpect(jsonPath("$.unscheduledAttractions[?(@.attractionId == 2)].attractionId", contains(2)))
                 .andExpect(jsonPath("$.changeNotices[0].subject").value("Picnic"))
                 .andExpect(jsonPath("$.changeNotices[0].reasons", contains("ENTRY_REMOVED")))
                 .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"));
@@ -2836,8 +2856,186 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void aMealBlocksAttractionOverlapsAndCannotBeUsedAsAGroupHostOrSource() throws Exception {
+    void aDishWithoutAVisitDurationCanJoinAManuallyScheduledRestaurantWithoutTakingTime() throws Exception {
         seedTrip();
+        putFact("/attractions/2/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.FOOD));
+        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest(null));
+        addItem(new AddItineraryItemRequest(TODAY, null, "13:00", "Europe/Belgrade", ItineraryItemKind.MEAL,
+                new ItineraryItemFields("Trattoria Roma", BigDecimal.valueOf(40), false, null), null))
+                .andExpect(status().isNoContent());
+        Number lunch = JsonPath.read(saved().andReturn().getResponse().getContentAsString(), "$.days[0].entries[0].entryId");
+        checkItinerary();
+
+        join(lunch.longValue(), new JoinItineraryAttractionRequest(2L, null, null, null))
+                .andExpect(status().isNoContent());
+
+        saved().andExpect(jsonPath("$.days[0].entries[*].name", contains("Trattoria Roma")))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-29T13:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T13:40+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].attractionId").value(2))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].category").value("FOOD"))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(0))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings").isEmpty())
+                .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", containsInAnyOrder(1, 3, 4, 5)))
+                .andExpect(jsonPath("$.changeNotices[0].reasons", contains("GROUP_CHANGED")));
+    }
+
+    @Test
+    void aStandaloneDrinkGivesUpItsTimeAndTransfersButKeepsItsCheckedSourceWhenJoiningAMeal() throws Exception {
+        seedTrip();
+        putFact("/attractions/2/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.DRINK));
+        var meal = addMealOnEmptyDay(TODAY, "09:00", "Cafe Europa", 30);
+        var drink = schedule(2, TODAY, "10:00");
+        var following = schedule(3, TODAY, "12:00");
+        putTransfer(meal, drink, walking(10)).andExpect(status().isNoContent());
+        putTransfer(drink, following, walking(5)).andExpect(status().isNoContent());
+        checkItinerary();
+        putFact("/attractions/2/permanently-closed", new UpdateAttractionPermanentlyClosedRequest(true));
+        var before = saved().andReturn().getResponse().getContentAsString();
+        var entries = mapper.readValue(before, GetItineraryResponse.class).days().getFirst().entries();
+        var transfers = List.of(entries.getFirst().outgoingTransfer(), entries.get(1).outgoingTransfer());
+
+        join(meal, new JoinItineraryAttractionRequest(2L, drink, null, null))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value("Review and confirm the transfers this change would remove."))
+                .andExpect(jsonPath("$.transfersToRemove[*].transfer.minutes", contains(10, 5)));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+        join(meal, new JoinItineraryAttractionRequest(2L, drink, null, transfers)).andExpect(status().isNoContent());
+
+        saved().andExpect(jsonPath("$.days[0].entries[*].entryId", contains(Math.toIntExact(meal), following.intValue())))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T09:30+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer").doesNotExist())
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(0))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings", contains("PERMANENTLY_CLOSED")))
+                .andExpect(jsonPath("$.days[0].statistics.mealMinutes").value(30))
+                .andExpect(jsonPath("$.days[0].statistics.attractionTypes[?(@.category == 'DRINK')].count", contains(1)))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceBaseline").value("AT_LAST_CHECK"));
+        checkItinerary();
+        saved().andExpect(jsonPath("$.checkState").value("MANUALLY_CHECKED"))
+                .andExpect(jsonPath("$.changeNotices").isEmpty());
+    }
+
+    @Test
+    void mealMembersCanBeReorderedMovedBetweenMealsAndReturnedToUnscheduledWithoutRetimingEitherMeal() throws Exception {
+        seedTrip();
+        putFact("/attractions/2/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.FOOD));
+        putFact("/attractions/3/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.DRINK));
+        putFact("/attractions/4/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.FOOD));
+        var lunch = addMealOnEmptyDay(TODAY, "12:00", "Bistro", 40);
+        var dinner = addMealOnEmptyDay(TOMORROW, "19:00", "Trattoria", 60);
+        join(lunch, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
+        join(lunch, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
+        join(dinner, new JoinItineraryAttractionRequest(4L, null, null, null)).andExpect(status().isNoContent());
+        checkItinerary();
+
+        putFact(ITINERARY + "/entries/" + lunch + "/grouped-attractions/order",
+                new ReorderGroupedAttractionsRequest(List.of(3L, 2L)));
+        saved().andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].attractionId", contains(3, 2)));
+        regroup(lunch, 3, dinner).andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].attractionId", contains(2)))
+                .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions[*].attractionId", contains(4, 3)))
+                .andExpect(jsonPath("$.days[*].entries[*].timing.end", contains("2027-03-29T12:40+02:00", "2027-03-30T20:00+02:00")))
+                .andExpect(jsonPath("$.changeNotices[*].reasons[*]", contains("GROUP_CHANGED", "GROUP_CHANGED")));
+
+        mockMvc.perform(delete(ITINERARY + "/entries/{meal}/grouped-attractions/2", lunch).header("x-api-version", "1"))
+                .andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[0].entries[0].groupedAttractions").doesNotExist())
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T12:40+02:00"))
+                .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", contains(1, 2, 5)));
+    }
+
+    @Test
+    void givingAMealMemberItsOwnTimeRequiresReturningItToUnscheduled() throws Exception {
+        seedTrip();
+        putFact("/attractions/2/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.FOOD));
+        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest(null));
+        var meal = addMealOnEmptyDay(TODAY, "12:00", "Bistro", 40);
+        var attractionHost = schedule(1, TOMORROW, "10:00");
+        badGroupRequest(join(meal, new JoinItineraryAttractionRequest(2L, null, "15m", null)),
+                "Dishes and drinks share the meal's time. Do not enter a separate duration.");
+        join(meal, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
+        var before = saved().andReturn().getResponse().getContentAsString();
+
+        badGroupRequest(setContribution(meal, 2, BigDecimal.TEN),
+                "Dishes and drinks share the meal's time. Do not enter a separate duration.");
+        badGroupRequest(extract(meal, 2, new ExtractGroupedAttractionRequest(TOMORROW, attractionHost, null, null)),
+                "Return the attraction to Unscheduled before changing between a meal and a timed attraction.");
+        badGroupRequest(regroup(meal, 2, attractionHost),
+                "Return the attraction to Unscheduled before changing between a meal and a timed attraction.");
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+
+        mockMvc.perform(delete(ITINERARY + "/entries/{meal}/grouped-attractions/2", meal).header("x-api-version", "1"))
+                .andExpect(status().isNoContent());
+        postSchedule(new ScheduleAttractionRequest(2L, TOMORROW, "15:00", null, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value("Enter the required details to add this attraction."))
+                .andExpect(jsonPath("$.schedulingInputs.requiredInputs", contains("VISIT_DURATION")));
+        postSchedule(new ScheduleAttractionRequest(2L, TOMORROW, "15:00", null, "15m")).andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[1].entries[1].attractionId").value(2))
+                .andExpect(jsonPath("$.days[1].entries[1].timing.end").value("2027-03-30T15:15+02:00"));
+    }
+
+    @Test
+    void regroupingCannotBypassHostAndMealCategoryRestrictions() throws Exception {
+        seedTrip();
+        putFact("/attractions/2/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.DRINK));
+        var meal = addMealOnEmptyDay(TODAY, "12:00", "Bistro", 40);
+        addItem(new AddItineraryItemRequest(TODAY, meal, null, null, ItineraryItemKind.OTHER,
+                new ItineraryItemFields("Collect tickets", BigDecimal.TEN, false, null), null)).andExpect(status().isNoContent());
+        Number other = JsonPath.read(saved().andReturn().getResponse().getContentAsString(), "$.days[0].entries[1].entryId");
+        var host = schedule(1, TOMORROW, "10:00");
+        badGroupRequest(join(other.longValue(), new JoinItineraryAttractionRequest(2L, null, null, null)),
+                "Only attraction entries and meals can host grouped attractions.");
+        join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
+        join(host, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
+        var before = saved().andReturn().getResponse().getContentAsString();
+
+        badGroupRequest(regroup(host, 2, other.longValue()), "Only attraction entries and meals can host grouped attractions.");
+        badGroupRequest(regroup(host, 3, meal), "Only Food and Drink attractions can be added to a meal.");
+        badGroupRequest(regroup(host, 2, meal),
+                "Return the attraction to Unscheduled before changing between a meal and a timed attraction.");
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void aMealMemberCanChangeBetweenFoodAndDrinkButMustLeaveTheMealBeforeBecomingAVenue() throws Exception {
+        seedTrip();
+        var categoryPath = "/attractions/2/category";
+        putFact(categoryPath, new UpdateAttractionCategoryRequest(AttractionCategoryDTO.FOOD));
+        var meal = addMealOnEmptyDay(TODAY, "12:00", "Bistro", 40);
+        join(meal, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
+        checkItinerary();
+        putFact(categoryPath, new UpdateAttractionCategoryRequest(AttractionCategoryDTO.DRINK));
+        var before = saved().andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].category").value("DRINK"))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].field").value("CATEGORY"))
+                .andReturn().getResponse().getContentAsString();
+
+        var venue = new UpdateAttractionCategoryRequest(AttractionCategoryDTO.EATERY);
+        mockMvc.perform(put(categoryPath).header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(venue)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value("Remove this attraction from its itinerary meals before changing it to a category other than Food or Drink."));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+
+        mockMvc.perform(delete(ITINERARY + "/entries/{meal}/grouped-attractions/2", meal).header("x-api-version", "1"))
+                .andExpect(status().isNoContent());
+        putFact(categoryPath, venue);
+        saved().andExpect(jsonPath("$.unscheduledAttractions[?(@.attractionId == 2)].category", contains("EATERY")));
+    }
+
+    private static void badGroupRequest(ResultActions result, String message) throws Exception {
+        result.andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(message));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AttractionCategoryDTO.class, names = {"PARK", "EATERY", "BEVERAGE_SPOT"})
+    void aMealBlocksOverlapsAndCannotGroupAVenueOrServeAsASourceEntry(AttractionCategoryDTO category) throws Exception {
+        seedTrip();
+        putFact("/attractions/3/category", new UpdateAttractionCategoryRequest(category));
         addItem(new AddItineraryItemRequest(TODAY, null, "09:00", "Europe/Belgrade", ItineraryItemKind.MEAL,
                 new ItineraryItemFields("Breakfast", BigDecimal.valueOf(30), false, null), null))
                 .andExpect(status().isNoContent());
@@ -2852,7 +3050,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         join(meal, new JoinItineraryAttractionRequest(3L, null, null, null))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
-                .andExpect(jsonPath("$.errorMessage").value("Only an attraction entry can host grouped attractions."));
+                .andExpect(jsonPath("$.errorMessage").value("Only Food and Drink attractions can be added to a meal."));
         join(market, new JoinItineraryAttractionRequest(3L, meal, null, null))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
@@ -2968,7 +3166,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.errorMessage").value("{durationCorrectionForUnscheduledAttraction = "
-                        + "omit visitDuration when sourceEntryId is set; the source entry's planned length is used}"));
+                        + "omit visitDuration when sourceEntryId is set}"));
         saved().andExpect(content().json(before, JsonCompareMode.STRICT));
 
         join(host, new JoinItineraryAttractionRequest(2L, standalone, null, transfersToRemove))
@@ -3635,6 +3833,30 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T09:55+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].attractionId", contains(3)))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].tripNote").value("Use the west gate."));
+    }
+
+    @Test
+    void deletingADishFromTheBoardMustConfirmItsMealMembership() throws Exception {
+        seedTrip();
+        putFact("/attractions/2/category", new UpdateAttractionCategoryRequest(AttractionCategoryDTO.FOOD));
+        var meal = addMealOnEmptyDay(TODAY, "12:00", "Bistro", 40);
+        join(meal, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
+        checkItinerary();
+        var path = "/trips/1/attractions/2";
+
+        mockMvc.perform(delete(path).header("x-api-version", "1")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value("Confirm the itinerary consequences before removing or excluding a scheduled attraction."));
+        saved().andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].attractionId", contains(2)));
+        mockMvc.perform(delete(path).header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new ItineraryRemovalRequest(meal))))
+                .andExpect(status().isNoContent());
+
+        saved().andExpect(jsonPath("$.days[0].entries[0].entryId").value(meal))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions").doesNotExist())
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T12:40+02:00"))
+                .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", contains(1, 3, 4, 5)))
+                .andExpect(jsonPath("$.changeNotices[0].reasons", contains("GROUP_CHANGED")));
     }
 
     @Test
@@ -4701,6 +4923,13 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     private ResultActions addItem(AddItineraryItemRequest request) throws Exception {
         return mockMvc.perform(post(ITINERARY + "/items").header("x-api-version", "1")
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)));
+    }
+
+    private long addMealOnEmptyDay(LocalDate date, String clock, String name, int minutes) throws Exception {
+        addItem(new AddItineraryItemRequest(date, null, clock, "Europe/Belgrade", ItineraryItemKind.MEAL,
+                new ItineraryItemFields(name, BigDecimal.valueOf(minutes), false, null), null)).andExpect(status().isNoContent());
+        return mapper.readValue(saved().andReturn().getResponse().getContentAsString(), GetItineraryResponse.class)
+                .days().stream().filter(day -> day.date().equals(date)).findFirst().orElseThrow().entries().getFirst().entryId();
     }
 
     private ResultActions addStay(Object request) throws Exception {

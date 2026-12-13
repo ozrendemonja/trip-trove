@@ -14,6 +14,7 @@ import {
   List,
   ListItem,
   Menu,
+  MenuDivider,
   MenuItem,
   MenuList,
   MenuPopover,
@@ -30,7 +31,13 @@ import {
   Star16Filled,
   Star16Regular
 } from "@fluentui/react-icons";
-import { useId, useRef, useState, type ReactElement } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactElement
+} from "react";
 import type { GetItineraryResponse } from "../../clients/manager";
 import {
   attractionNameId,
@@ -42,6 +49,11 @@ import { TripAttractionCardFacts } from "./AttractionFactsDialog";
 import { useClasses } from "./Itinerary.styles";
 
 type Attraction = GetItineraryResponse["unscheduledAttractions"][number];
+type DropSide = "before" | "after";
+const dropSide = (event: DragEvent<HTMLLIElement>): DropSide => {
+  const { top, height } = event.currentTarget.getBoundingClientRect();
+  return event.clientY < top + height / 2 ? "before" : "after";
+};
 
 const importance = {
   mustSee: { label: "Must see", Icon: Star16Filled, tone: "star" },
@@ -101,6 +113,8 @@ const AttractionCard = ({
   scheduleBlocked,
   formatDate,
   onSchedule,
+  onMoveUp,
+  onMoveDown,
   onGrab,
   onRelease,
   onOpenFacts
@@ -110,6 +124,8 @@ const AttractionCard = ({
   scheduleBlocked: boolean;
   formatDate: (date: string) => string;
   onSchedule: ScheduleAttraction;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   onGrab: (item: DraggedItineraryItem) => void;
   onRelease: () => void;
   onOpenFacts: OpenAttractionFacts;
@@ -177,6 +193,7 @@ const AttractionCard = ({
                   size="small"
                   icon={<Add16Regular />}
                   aria-label={`Add ${attraction.name}`}
+                  aria-description="Choose a day or reorder within this city."
                   disabledFocusable={scheduleBlocked}
                 />
               </MenuTrigger>
@@ -193,6 +210,17 @@ const AttractionCard = ({
                       {formatDate(day.date)}
                     </MenuItem>
                   ))}
+                  {(onMoveUp || onMoveDown) && <MenuDivider />}
+                  {onMoveUp && (
+                    <MenuItem disabled={scheduleBlocked} onClick={onMoveUp}>
+                      Move up in this city
+                    </MenuItem>
+                  )}
+                  {onMoveDown && (
+                    <MenuItem disabled={scheduleBlocked} onClick={onMoveDown}>
+                      Move down in this city
+                    </MenuItem>
+                  )}
                 </MenuList>
               </MenuPopover>
             </Menu>
@@ -258,6 +286,8 @@ export function usePoolSections(): PoolSections {
 
 export const UnscheduledAttractions = ({
   attractions,
+  draggedAttraction,
+  onReorder,
   sections,
   boardPlaceOrder,
   prepareBlocked,
@@ -269,9 +299,11 @@ export const UnscheduledAttractions = ({
   onGrab,
   onRelease,
   onOpenFacts,
-  onDropMember
+  onReturnToPool
 }: {
   attractions: Attraction[];
+  draggedAttraction?: Attraction;
+  onReorder: (attraction: Attraction, anchorId: number, side: DropSide) => void;
   sections: PoolSections;
   boardPlaceOrder: readonly string[];
   prepareBlocked: boolean;
@@ -283,23 +315,27 @@ export const UnscheduledAttractions = ({
   onGrab: (item: DraggedItineraryItem) => void;
   onRelease: () => void;
   onOpenFacts: OpenAttractionFacts;
-  onDropMember?: () => void;
+  onReturnToPool?: () => void;
 }): ReactElement => {
   const classes = useClasses();
+  const [insertion, setInsertion] = useState<{ id: number; side: DropSide }>();
   return (
     <Card
       role="region"
       aria-label="Unscheduled attractions"
-      className={classes.unscheduledAttractions}
+      className={mergeClasses(
+        classes.unscheduledAttractions,
+        onReturnToPool && classes.activeDropTarget
+      )}
       onDragOver={(event) => {
-        if (!onDropMember) return;
+        if (!onReturnToPool) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
       }}
       onDrop={(event) => {
-        if (!onDropMember) return;
+        if (!onReturnToPool) return;
         event.preventDefault();
-        onDropMember();
+        onReturnToPool();
       }}
     >
       <CardHeader
@@ -309,7 +345,9 @@ export const UnscheduledAttractions = ({
           </Subtitle2>
         }
         description={
-          attractions.length > 0 ? (
+          onReturnToPool ? (
+            <Caption1>Drop here to review removal from the itinerary.</Caption1>
+          ) : attractions.length > 0 ? (
             <Caption1 className={classes.unscheduledHint}>
               From your board. Drag one onto a day.
             </Caption1>
@@ -396,20 +434,85 @@ export const UnscheduledAttractions = ({
                         <AccordionPanel className={classes.unscheduledPanel}>
                           {/* Fluent List expects grid navigation for focusable children. */}
                           <ul className={classes.unscheduledCards}>
-                            {cards.map((attraction) => (
-                              <li key={attraction.attractionId}>
-                                <AttractionCard
-                                  attraction={attraction}
-                                  days={days}
-                                  formatDate={formatDate}
-                                  scheduleBlocked={scheduleBlocked}
-                                  onSchedule={onSchedule}
-                                  onGrab={onGrab}
-                                  onRelease={onRelease}
-                                  onOpenFacts={onOpenFacts}
-                                />
-                              </li>
-                            ))}
+                            {cards.map((attraction, index) => {
+                              const canDrop =
+                                !scheduleBlocked &&
+                                draggedAttraction &&
+                                draggedAttraction.attractionId !==
+                                  attraction.attractionId &&
+                                draggedAttraction.attractionGroup === group &&
+                                draggedAttraction.place === place;
+                              return (
+                                <li
+                                  key={attraction.attractionId}
+                                  data-pool-insert={
+                                    canDrop &&
+                                    insertion?.id === attraction.attractionId
+                                      ? insertion.side
+                                      : undefined
+                                  }
+                                  onDragOver={(event) => {
+                                    if (!canDrop) return;
+                                    event.preventDefault();
+                                    event.dataTransfer.dropEffect = "move";
+                                    setInsertion({
+                                      id: attraction.attractionId,
+                                      side: dropSide(event)
+                                    });
+                                  }}
+                                  onDragLeave={(event) => {
+                                    if (!(
+                                      event.relatedTarget instanceof Node &&
+                                      event.currentTarget.contains(
+                                        event.relatedTarget
+                                      )
+                                    ))
+                                      setInsertion(undefined);
+                                  }}
+                                  onDrop={(event) => {
+                                    if (!canDrop) return;
+                                    event.preventDefault();
+                                    setInsertion(undefined);
+                                    onReorder(
+                                      draggedAttraction,
+                                      attraction.attractionId,
+                                      dropSide(event)
+                                    );
+                                  }}
+                                >
+                                  <AttractionCard
+                                    attraction={attraction}
+                                    days={days}
+                                    formatDate={formatDate}
+                                    scheduleBlocked={scheduleBlocked}
+                                    onSchedule={onSchedule}
+                                    onMoveUp={
+                                      index > 0
+                                        ? () =>
+                                            onReorder(
+                                              attraction,
+                                              cards[index - 1].attractionId,
+                                              "before"
+                                            )
+                                        : undefined
+                                    }
+                                    onMoveDown={
+                                      index + 1 < cards.length
+                                        ? () =>
+                                            onReorder(
+                                              attraction,
+                                              cards[index + 1].attractionId,
+                                              "after"
+                                            )
+                                        : undefined
+                                    }
+                                    onGrab={onGrab}
+                                    onRelease={onRelease}
+                                    onOpenFacts={onOpenFacts}
+                                  />
+                                </li>
+                              );
+                            })}
                           </ul>
                         </AccordionPanel>
                       </AccordionItem>

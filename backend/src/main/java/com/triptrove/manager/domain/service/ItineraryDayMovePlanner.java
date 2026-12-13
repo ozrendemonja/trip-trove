@@ -7,6 +7,8 @@ import com.triptrove.manager.domain.model.ItineraryDayMoveDetails.StartChoice;
 import com.triptrove.manager.domain.model.ItineraryDayMoveDetails.StayChange;
 import com.triptrove.manager.domain.model.ItineraryDependency;
 import com.triptrove.manager.domain.model.ItineraryEntry;
+import com.triptrove.manager.domain.model.ItineraryMovedDayDetails;
+import com.triptrove.manager.domain.model.ItineraryMovedDayDetails.ClockChange;
 import com.triptrove.manager.domain.model.ItineraryTiming;
 import com.triptrove.manager.domain.model.ItineraryTimingEditSummary;
 import com.triptrove.manager.domain.model.ItineraryTimingIssue;
@@ -26,6 +28,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -44,8 +47,9 @@ final class ItineraryDayMovePlanner {
     private final List<ItineraryTimingEditSummary> route;
 
     private final Map<ItineraryEntry, ItineraryTiming> timings = new LinkedHashMap<>();
+    private final Map<ItineraryEntry, String> waitsFor = new HashMap<>();
     private final List<StartChoice> choices = new ArrayList<>();
-    private final List<StayChange> stays = new ArrayList<>();
+    private final Map<Long, ItineraryMovedDayDetails.StayChange> stays = new LinkedHashMap<>();
     private final Set<Long> usedOffsets = new HashSet<>();
     private boolean unresolvedChoices;
 
@@ -166,6 +170,7 @@ final class ItineraryDayMovePlanner {
             throw new BaseApiException("Waiting would change an entry's start date", ITINERARY_START_DATE_CHANGE,
                     name, date);
         }
+        waitsFor.put(row.entry(), ItineraryZonePlanner.previewName(previous));
         return pushed;
     }
 
@@ -248,8 +253,8 @@ final class ItineraryDayMovePlanner {
             }
             if (moves(arrival) || moves(departure)) {
                 var before = arrival.timing().date();
-                stays.add(new StayChange(arrival.name(), before, DAYS.between(before, departure.timing().date()),
-                        from, DAYS.between(from, to)));
+                stays.put(stayId, ItineraryMovedDayDetails.StayChange.between(stayId, arrival.name(),
+                        before, departure.timing().date(), from, to));
             }
             previousCheckOut = to;
             previousName = arrival.name();
@@ -275,7 +280,9 @@ final class ItineraryDayMovePlanner {
                 }
             });
         }
-        return new ItineraryDayMoveDetails(swap, blocked, List.copyOf(choices), List.copyOf(stays),
+        var reviewedStays = stays.values().stream().map(change -> new StayChange(change.name(),
+                change.previousArrival(), change.previousNights(), change.arrival(), change.nights())).toList();
+        return new ItineraryDayMoveDetails(swap, blocked, List.copyOf(choices), reviewedStays,
                 ItineraryZonePlanner.preview(route, route, adjusted, Map.of()), null);
     }
 
@@ -285,6 +292,16 @@ final class ItineraryDayMovePlanner {
                 row.alternative() == null ? null : row.alternative().getIncomingTransfer(),
                 row.alternative() == null ? null : row.alternative().getOutgoingTransfer(),
                 timings.get(row.entry()), startOffsets.get(row.entry().getId()))).toList();
+    }
+
+    ItineraryMovedDayDetails noticeFrom(LocalDate date) {
+        var contents = route.stream().filter(row -> row.timing().date().equals(date)).toList();
+        var clocks = contents.stream()
+                .map(row -> ClockChange.between(row.entry().getId(), ItineraryZonePlanner.previewName(row),
+                        row.timing(), timings.get(row.entry()), waitsFor.get(row.entry())))
+                .toList();
+        var stayChanges = contents.stream().map(row -> stays.get(row.entry().getStayId())).filter(Objects::nonNull).toList();
+        return new ItineraryMovedDayDetails(date, List.of(date), clocks, stayChanges);
     }
 
     void apply() {

@@ -110,10 +110,12 @@ public record GetItineraryResponse(
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
                     description = "Main path first, then each alternative. Entries on each path are in visit order.")
             List<Entry> entries,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ItineraryDayStatisticsResponse statistics) {
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ItineraryDayStatisticsResponse statistics,
+            @Schema(description = "A move awaiting the next successful itinerary check.")
+            ItineraryMovedDayResponse move) {
         private static Day from(ItineraryDetails.Day day, ItineraryDayStatisticsSummary statistics) {
             return new Day(day.id(), day.date(), day.note(), day.entries().stream().map(Entry::from).toList(),
-                    ItineraryDayStatisticsResponse.from(statistics));
+                    ItineraryDayStatisticsResponse.from(statistics), ItineraryMovedDayResponse.from(day.move()));
         }
     }
 

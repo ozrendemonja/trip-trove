@@ -12,6 +12,7 @@ import com.triptrove.manager.domain.model.ItineraryDetails.UnscheduledAttraction
 import com.triptrove.manager.domain.model.ItineraryEntryRemoval;
 import com.triptrove.manager.domain.model.ItineraryGroupedAttractionSummary;
 import com.triptrove.manager.domain.model.ItineraryItemKind;
+import com.triptrove.manager.domain.model.ItineraryMovedDayDetails;
 import com.triptrove.manager.domain.model.ItineraryStayBooking;
 import com.triptrove.manager.domain.model.ItineraryStayDetails;
 import com.triptrove.manager.domain.model.ItineraryTiming;
@@ -34,7 +35,7 @@ import java.util.List;
 import static com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary.Reason.*;
 
 public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastCheckedAt,
-                                   Long itineraryDayId, LocalDate itineraryDate, String dayNote,
+                                   Long itineraryDayId, LocalDate itineraryDate, String dayNote, ItineraryMovedDayDetails dayMove,
                                    Long attractionId, String attractionName, String cityName, String regionName, String countryName,
                                    Integer cityId, Long mainAttractionId,
                                    TripAttractionGroup boardColumn, Boolean mustVisit, AttractionCategory category,

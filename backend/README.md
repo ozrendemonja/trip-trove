@@ -114,6 +114,14 @@ and renews all entry and source-change baselines in one transaction. It returns
 `204` with an itinerary `Location`. After an unconfirmed reply, use GET to
 inspect the saved check and any later notices; do not replay the earlier request.
 
+After the first check, a day whose plans were moved, swapped, or shifted
+with the trip's dates has a `move` in the itinerary response. It supplies
+the source date, any dates its contents left, and clock or stay changes
+that still match the saved plans. A move back to its source date, removing
+its plans, or the next successful itinerary check clears the notice. The
+same GET still uses one SELECT. The client shows saved working hours and
+entered travel for the new weekday without treating them as warnings.
+
 GET supplies the check state and notices grouped by entry. Watched trip and
 catalogue values are compared with their values when scheduled or at the last
 check. Field-specific versions preserve changes that were restored between

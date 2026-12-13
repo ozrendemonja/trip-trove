@@ -110,6 +110,7 @@ import {
   dayMoveDestinations
 } from "./ItineraryDayMove";
 import { DayContentsRemovalFeedback } from "./ItineraryDayContentsRemoval";
+import { ItineraryMovedDay } from "./ItineraryMovedDay";
 import { useItineraryDayMove } from "./useItineraryDayMove";
 import { useItineraryDayContentsRemoval } from "./useItineraryDayContentsRemoval";
 import {
@@ -1520,6 +1521,17 @@ export const ItineraryContent = ({
                     />
                   )}
                 </div>
+                <ItineraryMovedDay
+                  day={day}
+                  days={days}
+                  alternatives={alternatives}
+                  jumpBlocked={
+                    interactionBlocked ||
+                    timingEditing.hasClockInputs ||
+                    rejections.length > 0
+                  }
+                  onJump={(date) => focusItineraryTarget({ date })}
+                />
                 <ItineraryDayStatistics statistics={day.statistics} />
                 <ItineraryDayActions
                   subject={label}

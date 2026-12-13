@@ -41,10 +41,12 @@ public record ItineraryDetails(Long tripId, String timeZone, Instant lastChecked
         }
     }
 
-    public record Day(Long id, LocalDate date, String note, List<EntrySummary> entries) {
+    public record Day(Long id, LocalDate date, String note, List<EntrySummary> entries, ItineraryMovedDayDetails move) {
     }
 
     public sealed interface EntrySummary permits AttractionEntrySummary, TypedItineraryEntrySummary {
+        long entryId();
+
         ItineraryTiming timing();
 
         ItineraryTransferSummary outgoingTransfer();

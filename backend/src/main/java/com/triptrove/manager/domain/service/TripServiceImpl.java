@@ -85,6 +85,7 @@ public class TripServiceImpl implements TripService {
         itineraryEntryRepo.markEntriesChecked(tripId);
         itineraryEntryRepo.markGroupedAttractionsChecked(tripId);
         itineraryEntryRepo.clearRemovalNoticesByTripId(tripId);
+        itineraryRepo.clearMovedDayNotices(tripId);
     }
 
     @Override
@@ -153,6 +154,7 @@ public class TripServiceImpl implements TripService {
 
     private void applyDayShift(Itinerary itinerary, TripRangeImpactDetails impact, LocalDate targetStart, LocalDate targetEnd) {
         long offset = impact.dayOffset();
+        itinerary.recordDayShift(impact);
         var mappedEnd = impact.currentToDate().plusDays(offset);
         if (!targetStart.isAfter(impact.currentToDate())
                 && (!mappedEnd.isBefore(impact.currentFromDate()) || !targetEnd.isBefore(impact.currentFromDate()))) {

@@ -60,6 +60,13 @@ public class Itinerary {
         days.forEach(day -> day.shiftDate(offset));
     }
 
+    public void recordDayShift(TripRangeImpactDetails impact) {
+        if (lastCheckedAt != null) {
+            var notices = impact.movedDayNotices();
+            days.forEach(day -> day.recordShift(impact.dayOffset(), notices.get(day.getDate())));
+        }
+    }
+
     private void resizeEmptyDays(LocalDate from, LocalDate to) {
         if (from == null || to == null || to.isBefore(from)) {
             throw new IllegalArgumentException("Invalid itinerary date range: " + from + " to " + to);

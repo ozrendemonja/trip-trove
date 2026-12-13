@@ -4706,6 +4706,278 @@ export const DayMovePlanning: Story = {
   }
 };
 
+export const MovedDaysUntilTheNextCheck: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    trip: {
+      ...ITINERARY_TRIP,
+      fromDate: "2088-06-11",
+      toDate: "2088-06-21",
+      hasItineraryEntries: true
+    },
+    configureTripServer: (server: Server) => {
+      const saved = itineraryFixture<ItineraryEntry>(
+        "2088-06-11",
+        "2088-06-21"
+      );
+      const sunday = saved.days[9];
+      const monday = saved.days[10];
+      const zone = "Europe/Rome";
+      const stay = { stayId: 1, arrivalDate: sunday.date, nights: 1 };
+      saved.timeZone = zone;
+      saved.checkState = "CHANGED_SINCE_LAST_CHECK";
+      saved.lastCheckedAt = "2088-06-10T12:00:00Z";
+      saved.changeNotices = [
+        {
+          date: sunday.date,
+          subject: "Day plans",
+          reasons: ["DAY_CONTENTS_MOVED"]
+        }
+      ];
+      sunday.move = {
+        fromDate: "2088-06-11",
+        departedDates: ["2088-06-11"],
+        clockChanges: [
+          {
+            entryId: 51,
+            name: "Vatican Museums",
+            previousStart: "2088-06-11T06:00+02:00",
+            previousEnd: "2088-06-11T06:30+02:00",
+            previousZone: zone,
+            start: "2088-06-20T06:30+02:00",
+            end: "2088-06-20T07:00+02:00",
+            zone,
+            startChanged: true,
+            endChanged: true,
+            afterEntry: "Night train to Rome"
+          }
+        ],
+        stayChanges: [
+          {
+            stayId: stay.stayId,
+            name: "Guesthouse",
+            previousArrival: "2088-06-11",
+            previousNights: 3,
+            arrival: sunday.date,
+            nights: 1
+          }
+        ]
+      };
+      monday.move = {
+        fromDate: "2088-06-14",
+        departedDates: [],
+        clockChanges: [],
+        stayChanges: []
+      };
+      sunday.entries = [
+        {
+          entryId: 51,
+          attractionId: 41,
+          name: "Vatican Museums",
+          category: "ART_MUSEUM",
+          attractionGroup: "PRIMARY",
+          mustVisit: true,
+          workingHours: "closed Sun",
+          fixedStart: false,
+          warnings: [],
+          timing: {
+            zone,
+            start: "2088-06-20T06:30+02:00",
+            end: "2088-06-20T07:00+02:00"
+          },
+          groupedAttractions: [
+            {
+              attractionId: 42,
+              name: "Sistine Chapel",
+              category: "ART_MUSEUM",
+              attractionGroup: "PRIMARY",
+              mustVisit: true,
+              contributionMinutes: 10,
+              workingHours: "Visits by reservation",
+              warnings: []
+            },
+            {
+              attractionId: 43,
+              name: "St Peter's Square",
+              category: "HISTORIC_SITE",
+              attractionGroup: "PRIMARY",
+              mustVisit: false,
+              contributionMinutes: 5,
+              workingHours: "Always open",
+              warnings: []
+            }
+          ],
+          outgoingTransfer: {
+            fromEntryId: 51,
+            toEntryId: 52,
+            mode: "BUS",
+            minutes: 15
+          }
+        },
+        {
+          entryId: 52,
+          kind: "TRANSPORT",
+          name: "Termini to Tivoli",
+          fixedStart: false,
+          warnings: [],
+          timing: {
+            zone,
+            start: "2088-06-20T08:30+02:00",
+            end: "2088-06-20T09:00+02:00"
+          },
+          transport: {
+            mode: "TRAIN",
+            origin: "Termini",
+            destination: "Tivoli"
+          },
+          outgoingTransfer: {
+            fromEntryId: 52,
+            toEntryId: 54,
+            mode: "WALKING",
+            minutes: 20
+          }
+        },
+        {
+          entryId: 54,
+          kind: "CHECK_IN",
+          name: "Guesthouse",
+          stay,
+          fixedStart: false,
+          warnings: [],
+          timing: {
+            zone,
+            start: "2088-06-20T17:00+02:00",
+            end: "2088-06-20T17:20+02:00"
+          }
+        },
+        {
+          entryId: 53,
+          kind: "OTHER",
+          name: "Market",
+          alternativeId: 1,
+          fixedStart: false,
+          warnings: [],
+          timing: {
+            zone,
+            start: "2088-06-20T07:40+02:00",
+            end: "2088-06-20T08:00+02:00"
+          }
+        }
+      ];
+      monday.entries = [
+        {
+          entryId: 55,
+          kind: "CHECK_OUT",
+          name: "Guesthouse",
+          stay,
+          fixedStart: false,
+          warnings: [],
+          timing: {
+            zone,
+            start: "2088-06-21T09:00+02:00",
+            end: "2088-06-21T09:20+02:00"
+          }
+        }
+      ];
+      saved.alternatives = [
+        {
+          alternativeId: 1,
+          periodStart: "2088-06-20T07:30+02:00",
+          periodEnd: "2088-06-20T08:00+02:00",
+          incomingTransfer: { mode: "METRO", minutes: 10 }
+        }
+      ];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(`${itineraryUrl}/check`, () => {
+        saved.checkState = "MANUALLY_CHECKED";
+        saved.lastCheckedAt = "2088-06-20T10:00:00Z";
+        saved.changeNotices = [];
+        delete sunday.move;
+        delete monday.move;
+        return new MirageResponse(204);
+      });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await expect(
+      await canvas.findByRole("button", { name: "Plans moved to Sun 20 Jun" })
+    ).toBeVisible();
+    const details = await openCheckDetails(canvasElement, user);
+    const movedDays = within(details.getByRole("list", { name: "Moved days" }));
+    await expect(movedDays.getByText("Moved from Fri 11 Jun")).toBeVisible();
+    await expect(movedDays.getByText("Moved from Mon 14 Jun")).toBeVisible();
+    await user.click(
+      movedDays.getByRole("button", { name: "Go to day: Monday, Jun 21, 2088" })
+    );
+    const monday = await canvas.findByRole("heading", {
+      name: "Monday, Jun 21, 2088"
+    });
+    await waitFor(() => expect(monday).toHaveFocus());
+    await expect(canvas.getByText("Still a Monday")).toBeVisible();
+
+    const reopened = await openCheckDetails(canvasElement, user);
+    await user.click(
+      reopened.getByRole("button", { name: "Go to day: Sunday, Jun 20, 2088" })
+    );
+    const heading = await canvas.findByRole("heading", {
+      name: "Sunday, Jun 20, 2088"
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    const day = within(
+      canvas.getByRole("article", { name: "Sunday, Jun 20, 2088" })
+    );
+    const card = within(day.getByRole("region", { name: "Moved day" }));
+    await expect(card.getByText("Moved from Fri 11 Jun")).toBeVisible();
+    await expect(card.getByText("Changed since last check")).toBeVisible();
+    await expect(card.getByText("Now a Sunday, was a Friday")).toBeVisible();
+    await expect(
+      card.getByText(/06:30, was 06:00, after Night train to Rome/)
+    ).toBeVisible();
+    await expect(
+      card.getByText(
+        /Guesthouse: Arrival Sun 20 Jun, was Fri 11 Jun; 1 night, was 3 nights/
+      )
+    ).toBeVisible();
+    await expect(card.getByText("Recheck for Sunday")).toBeVisible();
+    await expect(card.getByText(/Vatican Museums: closed Sun/)).toBeVisible();
+    await expect(
+      card.getByText(/Sistine Chapel: Visits by reservation/)
+    ).toBeVisible();
+    await expect(card.getByText(/Bus.*15m/)).toBeVisible();
+    await expect(
+      card.getByText(/Termini to Tivoli.*08:30.*09:00/)
+    ).toBeVisible();
+    await expect(card.getByText(/Metro.*10m/)).toBeVisible();
+    await expect(card.queryByText(/Walking/)).not.toBeInTheDocument();
+    await expect(card.queryByText(/Always open/)).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("button", { name: /^\d+ warnings/ })
+    ).not.toBeInTheDocument();
+
+    const check = await openCheckDetails(canvasElement, user);
+    await user.click(check.getByRole("button", { name: "Check itinerary" }));
+    const confirmation = await body.findByRole("dialog", {
+      name: "Check itinerary"
+    });
+    await user.click(
+      within(confirmation).getByRole("button", { name: "Mark as checked" })
+    );
+    await waitForModalToClose(canvasElement, confirmation);
+    await findCheckSign(canvasElement, "Manually checked");
+    await expect(
+      day.queryByRole("region", { name: "Moved day" })
+    ).not.toBeInTheDocument();
+    const checked = await openCheckDetails(canvasElement, user);
+    await expect(
+      checked.queryByRole("list", { name: "Moved days" })
+    ).not.toBeInTheDocument();
+  }
+};
+
 export const MovesDayPlansWithTheKeyboard: Story = {
   ...DayMovePlanning,
   play: async ({ canvasElement }) => {

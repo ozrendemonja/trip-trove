@@ -1716,8 +1716,20 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 FROM multi_date_alternative path JOIN itinerary_entry following
                     ON following.alternative_id = path.alternative_id AND following.date = path.departure_date + 1
                 WHERE entry.id = path.entry_id;
+                INSERT INTO itinerary_entry(trip_id, date, path_position, zone_id, start_time,
+                    planned_minutes, fixed_start, item_kind, item_name)
+                VALUES (1, DATE '2026-09-02' + :alternativeCount, 1, 'Europe/Belgrade', TIME '11:00',
+                    30, false, 'OTHER', 'Departure stop'),
+                    (1, DATE '2026-09-02' + :alternativeCount, 2, 'Europe/Paris', TIME '13:00',
+                    30, false, 'OTHER', 'Arrival stop');
+                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id, transfer_mode = 'TRAIN',
+                    transfer_minutes = 30, transfer_destination_zone = 'Europe/Paris'
+                FROM itinerary_entry following WHERE entry.trip_id = 1 AND following.trip_id = 1
+                    AND entry.alternative_id IS NULL AND following.alternative_id IS NULL
+                    AND entry.path_position = 1 AND following.path_position = 2 AND entry.date = following.date;
                 UPDATE trip_attraction SET visit_time = '5m' WHERE attraction_id = :draftAttraction;
-                """).setParameter("draftAttraction", draftAttraction).executeUpdate();
+                """).setParameter("draftAttraction", draftAttraction)
+                .setParameter("alternativeCount", alternativeCount).executeUpdate();
         var path = (Long) entityManager.createNativeQuery("""
                 SELECT alternative_id FROM multi_date_alternative WHERE departure_date = DATE '2026-09-02'
                 """).getSingleResult();
@@ -1725,7 +1737,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
         mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.days[*].entries[*].outgoingTransfer", hasSize(alternativeCount)));
+                .andExpect(jsonPath("$.days[*].entries[*].outgoingTransfer", hasSize(alternativeCount + 1)));
         assertReadOnlySelectCount(1);
         resetSqlStatementCounts();
 

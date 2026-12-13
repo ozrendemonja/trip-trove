@@ -226,6 +226,9 @@ An entry on an alternative has its
 target an existing `alternativeId` even on a date with no entries on that
 path. On such dates the saved local clock is the proposal; preceding
 overnight occupancy can push an unlocked start without changing its date.
+Moving an unlocked entry or extracting a grouped attraction before the
+date's first entry uses the preceding entry's arrival (including any retained
+transfer) if it falls on that date.
 Omit `alternativeId` for the main path. A nonempty alternative stays
 independent after its originator leaves.
 
@@ -241,7 +244,9 @@ response gives each path's `periodStart`, `periodEnd`, `split` and
 period includes internal gaps and entered boundary travel; distinct periods
 cannot overlap, including across dates. Changes to one path do not push
 entries on another. An alternative must stay in one named zone and cannot
-bypass a zone-changing journey, even one with matching UTC offsets.
+bypass a zone-changing journey, even one with matching UTC offsets. For a
+zone-changing transfer to be shared before the split, the alternative must
+begin after the transfer's destination entry starts, not just after arrival.
 
 Use `PUT` or `DELETE /trips/{id}/itinerary/alternatives/{alternativeId}/transfers/{direction}`,
 where `direction` is `INCOMING` or `OUTGOING`, to set or remove a boundary

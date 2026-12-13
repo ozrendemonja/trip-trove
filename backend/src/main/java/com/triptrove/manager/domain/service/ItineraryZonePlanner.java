@@ -35,9 +35,9 @@ final class ItineraryZonePlanner {
 
     static ItineraryZoneTimeline timeline(String initial, List<ItineraryTimingEditSummary> itinerary,
                                            Map<ItineraryEntry, ItineraryTransfer> transfers) {
-        return ItineraryZoneTimeline.of(initial, itinerary.stream().filter(row -> row.alternativeId() == null).flatMap(
-                row -> ItineraryZoneTimeline.transitionsOf(row.timing(),
-                        transfers.getOrDefault(row.entry(), row.entry().getOutgoingTransfer()))));
+        var main = itinerary.stream().filter(row -> row.alternativeId() == null).toList();
+        return ItineraryZoneTimeline.fromMainPath(initial, main, row -> row.entry().getId(),
+                ItineraryTimingEditSummary::timing, row -> transfers.getOrDefault(row.entry(), row.entry().getOutgoingTransfer()));
     }
 
     static void validateInheritedZones(List<ItineraryTimingEditSummary> itinerary,

@@ -79,8 +79,9 @@ public record ItinerarySummary(LocalDate tripStart, LocalDate tripEnd, String ti
     }
 
     public ItineraryZoneTimeline zoneTimeline(String initialZone) {
-        return ItineraryZoneTimeline.of(initialZone, entries().filter(entry -> entry.alternativeId() == null).flatMap(
-                entry -> ItineraryZoneTimeline.transitionsOf(entry.timing(), entry.outgoingTransfer())));
+        var main = entries().filter(entry -> entry.alternativeId() == null).toList();
+        return ItineraryZoneTimeline.fromMainPath(initialZone, main, ItinerarySchedulingEntrySummary::entryId,
+                ItinerarySchedulingEntrySummary::timing, ItinerarySchedulingEntrySummary::outgoingTransfer);
     }
 
     public boolean overlapsZoneTransferOnAnotherDay(ItineraryTiming candidate) {

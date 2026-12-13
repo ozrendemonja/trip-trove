@@ -42,6 +42,14 @@ export type RequestZoneReview = (
   action: ZoneReviewAction
 ) => Promise<string | undefined>;
 
+export const itineraryZoneReviewHeader = (
+  approval: string,
+  offsets: Iterable<readonly [number, string]>
+): string | undefined =>
+  [approval, ...Array.from(offsets, ([id, offset]) => `${id}=${offset}`)].join(
+    ";"
+  ) || undefined;
+
 export class ZoneReviewRequired extends PlanningSaveError {
   constructor(
     readonly action: ZoneReviewAction,
@@ -128,12 +136,8 @@ export async function saveWithZoneReview(
   let approval = "";
   const offsets = new Map<number, string>();
   while (true) {
-    const header = [
-      approval,
-      ...Array.from(offsets, ([entryId, offset]) => `${entryId}=${offset}`)
-    ].join(";");
     try {
-      await submit(header || undefined);
+      await submit(itineraryZoneReviewHeader(approval, offsets));
       return true;
     } catch (error) {
       if (!(error instanceof ZoneReviewRequired) || !requestReview) throw error;

@@ -58,6 +58,9 @@ export function boundaryRemovalFor(
 type Day = GetItineraryResponse["days"][number];
 export type DayPath = Day & { alternativeId?: number };
 
+export const hasDayContents = (day: Day): boolean =>
+  !!day.note || day.entries.length > 0;
+
 export function entriesOnPath(
   entries: readonly ItineraryEntry[],
   alternativeId?: number

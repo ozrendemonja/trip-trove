@@ -106,16 +106,18 @@ import { elapsedMinutes, freeTimeLabel } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
 import {
   DayMoveFeedback,
-  ItineraryDayMoveMenu,
-  dayMoveDestinations,
-  hasDayContents
+  ItineraryDayMenu,
+  dayMoveDestinations
 } from "./ItineraryDayMove";
+import { DayContentsRemovalFeedback } from "./ItineraryDayContentsRemoval";
 import { useItineraryDayMove } from "./useItineraryDayMove";
+import { useItineraryDayContentsRemoval } from "./useItineraryDayContentsRemoval";
 import {
   alternativeOccupiesDay,
   canJoinAlternative,
   entriesOnPath,
   entriesOnRoute,
+  hasDayContents,
   isAttractionEntry,
   isIfPassingBy,
   isStayEndpoint,
@@ -193,6 +195,7 @@ interface ItineraryView {
   timingEditing: ItineraryTimingEditing;
   dayNotes: ReturnType<typeof useItineraryDayNotes>;
   dayMove: ReturnType<typeof useItineraryDayMove>;
+  dayContentsRemoval: ReturnType<typeof useItineraryDayContentsRemoval>;
   onDurationCorrected: (attractionId: number, duration: string) => void;
 }
 
@@ -420,6 +423,13 @@ export const useItinerary = (
     },
     workspace
   );
+  const dayContentsRemoval = useItineraryDayContentsRemoval(
+    tripId,
+    current?.data,
+    refresh,
+    focusItineraryTarget,
+    workspace
+  );
   const [dragged, setDragged] = useState<DraggedItineraryItem>();
   return {
     saved: current?.data,
@@ -443,6 +453,7 @@ export const useItinerary = (
     timingEditing,
     dayNotes,
     dayMove,
+    dayContentsRemoval,
     onDurationCorrected
   };
 };
@@ -603,6 +614,7 @@ export const ItineraryContent = ({
     timingEditing,
     dayNotes,
     dayMove,
+    dayContentsRemoval,
     focusItineraryTarget,
     dragged,
     setDragged
@@ -618,7 +630,10 @@ export const ItineraryContent = ({
     !!pending ||
     dayMove.activity ||
     !!dayMove.review ||
-    !!dayMove.recovery;
+    !!dayMove.recovery ||
+    dayContentsRemoval.activity ||
+    !!dayContentsRemoval.review ||
+    !!dayContentsRemoval.recovery;
   const moveDestinations = useMemo(() => dayMoveDestinations(days), [days]);
   const [hovered, setHovered] = useState<{
     date: string;
@@ -1288,11 +1303,17 @@ export const ItineraryContent = ({
         </Card>
       )}
       <ItineraryRefreshNotice
-        failed={failed && !pending?.recovery && !dayMove.recovery}
+        failed={
+          failed &&
+          !pending?.recovery &&
+          !dayMove.recovery &&
+          !dayContentsRemoval.recovery
+        }
         newer={newer && !failed}
         staleMessage="Days and unscheduled attractions may be out of date."
       />
       <DayMoveFeedback editing={dayMove} />
+      <DayContentsRemovalFeedback editing={dayContentsRemoval} />
       <ItineraryDragArea
         className={classes.itineraryColumns}
         aria-busy={loading}
@@ -1484,7 +1505,7 @@ export const ItineraryContent = ({
                     </time>
                   </Text>
                   {hasDayContents(day) && (
-                    <ItineraryDayMoveMenu
+                    <ItineraryDayMenu
                       day={day}
                       destinations={moveDestinations}
                       blocked={
@@ -1494,6 +1515,7 @@ export const ItineraryContent = ({
                         rejections.length > 0
                       }
                       onMove={dayMove.move}
+                      onRemove={dayContentsRemoval.open}
                       onEditTripDates={onEditTripDates}
                     />
                   )}

@@ -157,6 +157,29 @@ context or create a change notice.
 The itinerary and trip overview (`hasItineraryEntries`, `hasItineraryDayNotes`)
 still use one SELECT each.
 
+The client previews removing a day's plans from its loaded itinerary: which
+attractions go back to Unscheduled, which items, notes and disconnected
+transfers are deleted, and which stay endpoints remain. An alternative ends
+only if its last entries are removed.
+
+Confirm with `DELETE /trips/{id}/itinerary/days/{date}/contents` and the
+displayed day note, entries (with their names, notes and grouped attraction
+IDs), kept stay endpoint IDs, transfers to remove and ending alternatives.
+Use the `boundaryRemovalApproval` from each ending alternative when present.
+The server verifies the approved effects atomically. On a stale confirmation
+it saves nothing; reload the itinerary to review the current plans.
+If removing a journey changes the inherited zone, the same request returns
+the resulting timing changes or asks for a repeated-clock choice before
+saving. Send those choices and the resulting approval in
+`x-itinerary-zone-review`. If remaining local clocks cannot be kept,
+removal is blocked.
+
+The day stays in the trip. Attraction trip notes, board membership and stay
+nights are untouched. Removing entries marks a checked itinerary as changed;
+removing only its day note does not. On `204`, reload the itinerary. On an
+unconfirmed response, reload and inspect before deliberately trying again.
+The trip date dialog still cannot drop a day with content.
+
 `POST /trips/{id}/itinerary/items` adds a typed item. For `MEAL` or `OTHER`,
 supply its `date`, `kind`, and `item` fields (`name`, positive whole `plannedMinutes`,
 optional `fixedStart` and a multiline `note` of at most 512 characters).

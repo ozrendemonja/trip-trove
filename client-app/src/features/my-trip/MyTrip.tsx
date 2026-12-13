@@ -109,6 +109,13 @@ const unavailableCheckReason = (
     return "Inspect the saved day plans before checking the itinerary.";
   if (itinerary.dayMove.activity || itinerary.dayMove.review)
     return "Finish or cancel the day move before checking the itinerary.";
+  if (itinerary.dayContentsRemoval.recovery)
+    return "Inspect the saved day plans before checking the itinerary.";
+  if (
+    itinerary.dayContentsRemoval.activity ||
+    itinerary.dayContentsRemoval.review
+  )
+    return "Finish or cancel removing the day plans before checking the itinerary.";
   if (planningBlocked)
     return "Finish or resolve the pending planning change first.";
   if (itinerary.loading) return "Wait for the saved itinerary to load.";
@@ -407,7 +414,8 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     !!check.activity ||
     !!pendingTimingEdit?.activity ||
     !!noteDraft?.activity ||
-    itinerary.dayMove.activity;
+    itinerary.dayMove.activity ||
+    itinerary.dayContentsRemoval.activity;
   const unconfirmed =
     !!boardSave?.unconfirmed ||
     !!entryDraft?.unconfirmed ||
@@ -415,6 +423,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     pendingTimingEdit?.recovery === "unconfirmed" ||
     noteDraft?.recovery === "unconfirmed" ||
     !!itinerary.dayMove.recovery ||
+    !!itinerary.dayContentsRemoval.recovery ||
     !!unconfirmedDates;
   const hasPrepareChanges =
     boardMode === "prepare" && (prepareDraft.count > 0 || !!prepareDraft.error);

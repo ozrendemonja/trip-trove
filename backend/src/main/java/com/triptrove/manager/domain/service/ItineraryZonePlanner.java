@@ -88,10 +88,15 @@ final class ItineraryZonePlanner {
 
     static Map<ItineraryEntry, ItineraryTransfer> withoutTransfers(List<ItineraryTimingEditSummary> itinerary,
             List<ItineraryTransferRemovalSummary> removed) {
+        var sourceIds = Set.copyOf(removed.stream().map(removal -> removal.transfer().fromEntryId()).toList());
+        return withoutTransfersFrom(itinerary, sourceIds);
+    }
+
+    static Map<ItineraryEntry, ItineraryTransfer> withoutTransfersFrom(List<ItineraryTimingEditSummary> itinerary,
+            Set<Long> sourceIds) {
         var overrides = new HashMap<ItineraryEntry, ItineraryTransfer>();
-        var ids = Set.copyOf(removed.stream().map(removal -> removal.transfer().fromEntryId()).toList());
         itinerary.stream().map(ItineraryTimingEditSummary::entry)
-                .filter(entry -> ids.contains(entry.getId()))
+                .filter(entry -> sourceIds.contains(entry.getId()))
                 .forEach(entry -> overrides.put(entry, null));
         return overrides;
     }

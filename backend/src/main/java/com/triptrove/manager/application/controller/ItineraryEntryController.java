@@ -8,6 +8,7 @@ import com.triptrove.manager.application.dto.ItineraryTransferDTO;
 import com.triptrove.manager.application.dto.JoinItineraryAttractionRequest;
 import com.triptrove.manager.application.dto.MoveItineraryDayRequest;
 import com.triptrove.manager.application.dto.MoveItineraryEntryRequest;
+import com.triptrove.manager.application.dto.RemoveItineraryDayContentsRequest;
 import com.triptrove.manager.application.dto.RemoveItineraryEntryRequest;
 import com.triptrove.manager.application.dto.ReorderGroupedAttractionsRequest;
 import com.triptrove.manager.application.dto.ScheduleAttractionRequest;
@@ -76,6 +77,23 @@ public class ItineraryEntryController {
             @RequestBody @Valid MoveItineraryDayRequest request) {
         dayEditor.move(tripId, date, request.targetDate(),
                 request.startOffsets() == null ? Map.of() : request.startOffsets(), request.confirmation(), request.reviewOnly());
+        return itineraryUpdated(tripId);
+    }
+
+    @DeleteMapping("/days/{date}/contents")
+    @Operation(summary = "Remove the confirmed plans of one itinerary day without changing the trip dates")
+    @ApiResponse(responseCode = "204", description = "Day plans removed",
+            headers = @Header(name = "Location", description = "URI of the updated itinerary",
+                    schema = @Schema(type = "string", format = "uri")))
+    @ApiResponse(responseCode = "400", description = "Invalid date, confirmation or a blocked timing proposal",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "409", description = "There are no plans to remove or the removal must be reviewed again",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    public ResponseEntity<Void> removeItineraryDayContents(@PathVariable Long tripId,
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestBody @Valid RemoveItineraryDayContentsRequest request,
+            @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
+        dayEditor.removeContents(tripId, date, request.toApproval(), ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 

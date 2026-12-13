@@ -28,6 +28,8 @@ import java.util.Optional;
         @NamedAttributeNode("informationProvider")
 })
 public class Attraction {
+    public static final int NAME_MAX_LENGTH = 2048;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -40,7 +42,7 @@ public class Attraction {
     @Column(name = "updated_on")
     private LocalDateTime updatedOn;
 
-    @Column(name = "name", length = 2048, nullable = false)
+    @Column(name = "name", length = NAME_MAX_LENGTH, nullable = false)
     private String name;
 
     @ManyToOne(optional = false)

@@ -4,6 +4,7 @@ import "../styles/AttractionItem.css";
 import { usePlanningDraft } from "../../my-trip/useTripPlanningWorkspace";
 import type { AttractionItemProps } from "./AttractionItem.types";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
+import { copyNameFormat } from "../utils/copyNameFormat";
 import { AttractionReview } from "./AttractionReview";
 import VisitHistoryBadge from "./VisitHistoryBadge";
 import { isFoodOrDrink } from "../../continent/domain/Attraction.types";
@@ -203,18 +204,20 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
           className="copy-name-btn"
           onClick={() => {
             const text = attraction.name;
-            const isSecondarySpots = columnId?.includes("_secondary");
-            const isTopAttractions = columnId?.includes("_top");
-            // Top Attractions: mustVisit → ★ Bold, not mustVisit → Bold
-            // Secondary Spots: mustVisit → Normal, not mustVisit → Italic
-            let htmlContent: string | null = null;
-            if (isTopAttractions) {
-              htmlContent = attraction.mustVisit
-                ? `<b>★ ${text}</b>`
-                : `<b>${text}</b>`;
-            } else if (isSecondarySpots) {
-              htmlContent = attraction.mustVisit ? null : `<i>${text}</i>`;
-            }
+            const group = columnId?.includes("_top")
+              ? "PRIMARY"
+              : columnId?.includes("_secondary")
+                ? "SECONDARY"
+                : "EXCLUDED";
+            const { star, bold, italics } = copyNameFormat(
+              group,
+              attraction.mustVisit
+            );
+            const htmlContent = bold
+              ? `<b>${star ? "★ " : ""}${text}</b>`
+              : italics
+                ? `<i>${text}</i>`
+                : null;
 
             if (
               htmlContent &&

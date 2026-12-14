@@ -39,6 +39,7 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                                    Long attractionId, String attractionName, String cityName, String regionName, String countryName,
                                    Integer cityId, Long mainAttractionId,
                                    TripAttractionGroup boardColumn, Boolean mustVisit, AttractionCategory category,
+                                   String infoFrom,
                                    String workingHours, String visitDuration, String tripNote, LocalDateTime permanentlyClosedAt,
                                    Long entryId, LocalDate entryDate, Integer entryPosition, Boolean entryFixedStart,
                                    ItineraryTiming entryTiming, Boolean entryIncludedInLastCheck,
@@ -74,7 +75,7 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
 
     UnscheduledAttractionSummary toUnscheduledAttractionSummary(String place) {
         return new UnscheduledAttractionSummary(attractionId, attractionName, place, boardColumn, mustVisit,
-                category, workingHours, visitDuration, tripNote, cityId, mainAttractionId);
+                category, infoFrom, workingHours, visitDuration, tripNote, cityId, mainAttractionId);
     }
 
     EntrySummary toEntrySummary(Long nextEntryId, List<ItineraryAndBoardRow> members) {
@@ -93,14 +94,14 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
         var hostMinutes = entryTiming.plannedMinutes()
                 - groupedAttractions.stream().mapToInt(ItineraryGroupedAttractionSummary::contributionMinutes).sum();
         return new AttractionEntrySummary(entryId, attractionId, attractionName, boardColumn, mustVisit,
-                category, entryPosition, entryFixedStart, entryTiming, workingHours, visitDuration, tripNote,
+                category, infoFrom, entryPosition, entryFixedStart, entryTiming, workingHours, visitDuration, tripNote,
                 transfer, warnings(hostMinutes, missingTransfer), groupedAttractions,
                 cityId, mainAttractionId, alternativeId, Boolean.TRUE.equals(alternativeOriginator));
     }
 
     private ItineraryGroupedAttractionSummary toGroupedAttractionSummary(Integer allocatedMinutes) {
         return new ItineraryGroupedAttractionSummary(attractionId, attractionName, boardColumn, mustVisit, category,
-                contributionMinutes, workingHours, visitDuration, tripNote, warnings(allocatedMinutes, false));
+                infoFrom, contributionMinutes, workingHours, visitDuration, tripNote, warnings(allocatedMinutes, false));
     }
 
     private List<EntryWarning> warnings(Integer allocatedMinutes, boolean missingTransfer) {

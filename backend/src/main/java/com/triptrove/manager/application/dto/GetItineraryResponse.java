@@ -142,6 +142,9 @@ public record GetItineraryResponse(
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) TripAttractionGroupDTO attractionGroup,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean mustVisit,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) AttractionCategoryResponse category,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "Where information about the attraction comes from.")
+            String infoFrom,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean fixedStart,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ItineraryTimingResponse timing,
             String workingHours,
@@ -166,6 +169,9 @@ public record GetItineraryResponse(
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) TripAttractionGroupDTO attractionGroup,
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean mustVisit,
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) AttractionCategoryResponse category,
+                @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                        description = "Where information about the attraction comes from.")
+                String infoFrom,
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int contributionMinutes,
                 String workingHours,
                 String visitDuration,
@@ -174,8 +180,8 @@ public record GetItineraryResponse(
             static GroupedAttraction from(ItineraryGroupedAttractionSummary attraction) {
                 return new GroupedAttraction(attraction.attractionId(), attraction.name(),
                         TripAttractionGroupDTO.valueOf(attraction.attractionGroup().name()), attraction.mustVisit(),
-                        AttractionCategoryResponse.from(attraction.category()), attraction.contributionMinutes(),
-                        attraction.workingHours(), attraction.visitDuration(),
+                        AttractionCategoryResponse.from(attraction.category()), attraction.infoFrom(),
+                        attraction.contributionMinutes(), attraction.workingHours(), attraction.visitDuration(),
                         attraction.tripNote(), attraction.warnings());
             }
         }
@@ -183,7 +189,7 @@ public record GetItineraryResponse(
         private static AttractionEntry from(ItineraryDetails.AttractionEntrySummary entry) {
             return new AttractionEntry(entry.entryId(), entry.attractionId(), entry.name(),
                     TripAttractionGroupDTO.valueOf(entry.attractionGroup().name()), entry.mustVisit(),
-                    AttractionCategoryResponse.from(entry.category()), entry.fixedStart(),
+                    AttractionCategoryResponse.from(entry.category()), entry.infoFrom(), entry.fixedStart(),
                     ItineraryTimingResponse.from(entry.timing()), entry.workingHours(), entry.visitDuration(),
                     entry.tripNote(),
                     entry.outgoingTransfer() == null ? null : ItineraryTransferDTO.from(entry.outgoingTransfer()),
@@ -201,6 +207,9 @@ public record GetItineraryResponse(
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) TripAttractionGroupDTO attractionGroup,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean mustVisit,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) AttractionCategoryResponse category,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "Where information about the attraction comes from.")
+            String infoFrom,
             String workingHours,
             String visitDuration,
             String tripNote,
@@ -209,8 +218,9 @@ public record GetItineraryResponse(
         private static UnscheduledAttraction from(ItineraryDetails.UnscheduledAttractionSummary attraction) {
             return new UnscheduledAttraction(attraction.attractionId(), attraction.name(), attraction.place(),
                     TripAttractionGroupDTO.valueOf(attraction.attractionGroup().name()), attraction.mustVisit(),
-                    AttractionCategoryResponse.from(attraction.category()), attraction.workingHours(),
-                    attraction.visitDuration(), attraction.tripNote(), attraction.cityId(), attraction.mainAttractionId());
+                    AttractionCategoryResponse.from(attraction.category()), attraction.infoFrom(),
+                    attraction.workingHours(), attraction.visitDuration(), attraction.tripNote(), attraction.cityId(),
+                    attraction.mainAttractionId());
         }
     }
 

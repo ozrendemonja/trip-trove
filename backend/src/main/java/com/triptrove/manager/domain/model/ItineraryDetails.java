@@ -55,7 +55,7 @@ public record ItineraryDetails(Long tripId, String timeZone, Instant lastChecked
     }
 
     public record AttractionEntrySummary(long entryId, long attractionId, String name, TripAttractionGroup attractionGroup,
-                                         boolean mustVisit, AttractionCategory category, int position,
+                                         boolean mustVisit, AttractionCategory category, String infoFrom, int position,
                                          boolean fixedStart, ItineraryTiming timing,
                                          String workingHours, String visitDuration, String tripNote,
                                          ItineraryTransferSummary outgoingTransfer,
@@ -66,7 +66,8 @@ public record ItineraryDetails(Long tripId, String timeZone, Instant lastChecked
 
     public record UnscheduledAttractionSummary(Long attractionId, String name, String place,
                                                TripAttractionGroup attractionGroup, boolean mustVisit,
-                                               AttractionCategory category, String workingHours, String visitDuration,
-                                               String tripNote, Integer cityId, Long mainAttractionId) {
+                                               AttractionCategory category, String infoFrom, String workingHours,
+                                               String visitDuration, String tripNote, Integer cityId,
+                                               Long mainAttractionId) {
     }
 }

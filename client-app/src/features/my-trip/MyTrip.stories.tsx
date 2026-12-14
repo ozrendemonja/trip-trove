@@ -1,10 +1,12 @@
 import { Meta, StoryObj } from "@storybook/react";
+import { strFromU8, unzipSync } from "fflate";
 import { Response as MirageResponse } from "miragejs";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import {
   expect,
   fireEvent,
   fn,
+  spyOn,
   userEvent,
   waitFor,
   within
@@ -544,6 +546,7 @@ export const CancelsAnInlineAttractionDraft: Story = {
             attractionGroup: "PRIMARY",
             mustVisit: true,
             category: "ART_MUSEUM",
+            infoFrom: "Lonely Planet",
             visitDuration: "Ask at the desk"
           }
         ])
@@ -618,6 +621,7 @@ function savedTimeline(start: string, end: string): ItineraryFixture {
     name: "Museum",
     attractionGroup: "PRIMARY",
     category: "ART_MUSEUM",
+    infoFrom: "Lonely Planet",
     fixedStart: false,
     mustVisit: true,
     warnings: [],
@@ -637,6 +641,7 @@ function compositionTimeline(): ItineraryFixture {
     name: "Garden",
     attractionGroup: "SECONDARY",
     category: "PARK",
+    infoFrom: "Lonely Planet",
     fixedStart: true,
     mustVisit: false,
     warnings: [],
@@ -652,6 +657,7 @@ function compositionTimeline(): ItineraryFixture {
     place: "Rome",
     attractionGroup: "SECONDARY",
     category: "EATERY",
+    infoFrom: "Lonely Planet",
     mustVisit: false,
     visitDuration: "30m"
   });
@@ -783,6 +789,7 @@ export const ShortAndBusyDaysFillFromTheTop: Story = {
         name: "Colosseum",
         attractionGroup: "PRIMARY",
         category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet",
         fixedStart: false,
         mustVisit: true,
         warnings: [],
@@ -2564,6 +2571,7 @@ function timelineWithScheduledLunaCafe(
     attractionId: cafe.attractionId,
     name: cafe.name,
     category: cafe.category,
+    infoFrom: "Lonely Planet",
     attractionGroup: cafe.attractionGroup,
     mustVisit: cafe.mustVisit,
     fixedStart: false,
@@ -3874,6 +3882,7 @@ export const CancelsRemovalThenFindsTheSavedRemovalAfterALostResponse: Story = {
             attractionId: 5,
             attractionGroup: "PRIMARY",
             category: "ART_MUSEUM",
+            infoFrom: "Lonely Planet",
             mustVisit: true,
             name: "Museum",
             place: "Rome"
@@ -4872,6 +4881,7 @@ export const MovedDaysUntilTheNextCheck: Story = {
           attractionId: 41,
           name: "Vatican Museums",
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           workingHours: "closed Sun",
@@ -4887,6 +4897,7 @@ export const MovedDaysUntilTheNextCheck: Story = {
               attractionId: 42,
               name: "Sistine Chapel",
               category: "ART_MUSEUM",
+              infoFrom: "Lonely Planet",
               attractionGroup: "PRIMARY",
               mustVisit: true,
               contributionMinutes: 10,
@@ -4897,6 +4908,7 @@ export const MovedDaysUntilTheNextCheck: Story = {
               attractionId: 43,
               name: "St Peter's Square",
               category: "HISTORIC_SITE",
+              infoFrom: "Lonely Planet",
               attractionGroup: "PRIMARY",
               mustVisit: false,
               contributionMinutes: 5,
@@ -5198,6 +5210,7 @@ export const ConfirmsRemovalOfDayContentsAndKeepsTheStay: Story = {
           attractionId: 9,
           name: "Sculpture Court",
           category: "PARK",
+          infoFrom: "Lonely Planet",
           attractionGroup: "SECONDARY",
           mustVisit: false,
           contributionMinutes: 10,
@@ -5836,6 +5849,7 @@ export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
         name: "Garden",
         attractionGroup: "PRIMARY",
         category: "PARK",
+        infoFrom: "Lonely Planet",
         fixedStart: false,
         mustVisit: true,
         warnings: [],
@@ -6614,6 +6628,7 @@ export const OpensTheSavedItineraryAndSavesTheSuggestedClockOnBlur: Story = {
           attractionGroup: "SECONDARY",
           mustVisit: false,
           category: "HISTORIC_SITE",
+          infoFrom: "Lonely Planet",
           visitDuration: "0m"
         }
       ]);
@@ -6624,6 +6639,7 @@ export const OpensTheSavedItineraryAndSavesTheSuggestedClockOnBlur: Story = {
           attractionId: 41,
           name: "Garden",
           category: "PARK",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -6648,6 +6664,7 @@ export const OpensTheSavedItineraryAndSavesTheSuggestedClockOnBlur: Story = {
           attractionId: 42,
           name: "Market steps",
           category: "HISTORIC_SITE",
+          infoFrom: "Lonely Planet",
           attractionGroup: "SECONDARY",
           mustVisit: false,
           fixedStart: false,
@@ -6741,6 +6758,7 @@ export const EditsTheSuggestedStartBeforeSavingOnBlur: Story = {
           attractionGroup: "PRIMARY",
           mustVisit: true,
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           visitDuration: "90m"
         }
       ]);
@@ -6751,6 +6769,7 @@ export const EditsTheSuggestedStartBeforeSavingOnBlur: Story = {
           attractionId: 41,
           name: "Eiffel Tower",
           category: "HISTORIC_SITE",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -6774,6 +6793,7 @@ export const EditsTheSuggestedStartBeforeSavingOnBlur: Story = {
           attractionId: 42,
           name: "Louvre",
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -6882,6 +6902,7 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
           attractionGroup: "PRIMARY",
           mustVisit: true,
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           visitDuration: "3-2h"
         }
       ]);
@@ -6898,6 +6919,7 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
           attractionId: 42,
           name: "Art museum",
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -7099,6 +7121,7 @@ export const KeepsAnInvalidSpringClockAndSavesTheFirstFallOccurrenceWithoutAProm
             attractionGroup: "PRIMARY",
             mustVisit: true,
             category: "ART_MUSEUM",
+            infoFrom: "Lonely Planet",
             visitDuration: "30m"
           }
         ]);
@@ -7116,6 +7139,7 @@ export const KeepsAnInvalidSpringClockAndSavesTheFirstFallOccurrenceWithoutAProm
           attractionId: 42,
           name: "Art museum",
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -7281,6 +7305,7 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               attractionGroup: "PRIMARY",
               mustVisit: true,
               category: "ZOO_AND_AQUARIUM",
+              infoFrom: "Lonely Planet",
               workingHours: "09:00-17:00",
               visitDuration: "45-60 min"
             },
@@ -7290,7 +7315,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               place: "Zurich",
               attractionGroup: "PRIMARY",
               mustVisit: false,
-              category: "HISTORIC_SITE"
+              category: "HISTORIC_SITE",
+              infoFrom: "Lonely Planet"
             },
             {
               attractionId: 3,
@@ -7298,7 +7324,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               place: "Athens",
               attractionGroup: "PRIMARY",
               mustVisit: false,
-              category: "HISTORIC_SITE"
+              category: "HISTORIC_SITE",
+              infoFrom: "Lonely Planet"
             },
             {
               attractionId: 6,
@@ -7306,7 +7333,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               place: "Zurich",
               attractionGroup: "SECONDARY",
               mustVisit: true,
-              category: "OTHER_LANDMARK"
+              category: "OTHER_LANDMARK",
+              infoFrom: "Lonely Planet"
             },
             {
               attractionId: 4,
@@ -7314,7 +7342,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               place: "Athens",
               attractionGroup: "SECONDARY",
               mustVisit: false,
-              category: "EATERY"
+              category: "EATERY",
+              infoFrom: "Lonely Planet"
             }
           ]),
         { timing: 0 }
@@ -7486,7 +7515,8 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
         place: "Rome",
         attractionGroup: "PRIMARY",
         mustVisit: true,
-        category: "HISTORIC_SITE"
+        category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet"
       } as const;
       const uffizi = {
         ...colosseum,
@@ -7650,7 +7680,8 @@ export const ReloadsTheItineraryAndKeepsStaleDaysVisible: Story = {
         place: "Zurich",
         attractionGroup: "PRIMARY",
         mustVisit: true,
-        category: "ZOO_AND_AQUARIUM"
+        category: "ZOO_AND_AQUARIUM",
+        infoFrom: "Lonely Planet"
       } as const;
       const arcade = {
         attractionId: 5,
@@ -7658,7 +7689,8 @@ export const ReloadsTheItineraryAndKeepsStaleDaysVisible: Story = {
         place: "Zurich",
         attractionGroup: "PRIMARY",
         mustVisit: false,
-        category: "HISTORIC_SITE"
+        category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet"
       } as const;
       const changed: GetItineraryResponse["unscheduledAttractions"] = [
         { ...arcade, mustVisit: true },
@@ -7824,6 +7856,164 @@ export const RefreshKeepsAnUnfinishedClockUntilItIsCancelled: Story = {
     await expect(
       canvas.queryByText(/Newer itinerary data is available/)
     ).not.toBeInTheDocument();
+  }
+};
+
+export const DownloadWaitsForPlanningChanges: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      timingPuts.mockClear();
+      server.get(itineraryUrl, () =>
+        savedTimeline("2099-06-10T09:00+02:00", "2099-06-10T09:30+02:00")
+      );
+      const responses = [
+        new MirageResponse(
+          400,
+          { "Content-Type": "application/json" },
+          { errorMessage: "That start clock is unavailable." }
+        ),
+        new MirageResponse(503)
+      ];
+      server.put(
+        `${entryUrl}/start`,
+        () => {
+          timingPuts();
+          return responses.shift() ?? new MirageResponse(500);
+        },
+        { timing: 500 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const start = await canvas.findByRole("textbox", {
+      name: "Start clock for Museum"
+    });
+    const download = canvas.getByRole("button", { name: "Download itinerary" });
+
+    await user.clear(start);
+    await user.type(start, "09:2");
+    await expect(download).toHaveAttribute("aria-disabled", "true");
+    await expect(download).toHaveAccessibleDescription(
+      /Finish or cancel unfinished edits/
+    );
+    await user.click(download);
+    await expect(start).toHaveFocus();
+    await expect(timingPuts).not.toHaveBeenCalled();
+
+    await user.type(start, "5{Enter}");
+    await expect(download).toHaveAttribute("aria-disabled", "true");
+    await expect(download).toHaveAccessibleDescription(
+      /Wait for the planning save/
+    );
+    await canvas.findByText("That start clock is unavailable.");
+    await expect(download).toHaveAttribute("aria-disabled", "true");
+    await expect(download).toHaveAccessibleDescription(
+      /Resolve or discard the rejected change/
+    );
+
+    await user.click(start);
+    await user.clear(start);
+    await user.type(start, "09:20{Enter}");
+    await canvas.findByRole("button", { name: "Inspect saved itinerary" });
+    await expect(download).toHaveAttribute("aria-disabled", "true");
+    await expect(download).toHaveAccessibleDescription(
+      /Inspect the saved itinerary to resolve the unconfirmed save/
+    );
+  }
+};
+
+export const DownloadsOnlyTheRefreshedItinerary: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = savedTimeline(
+        "2099-06-10T09:00+02:00",
+        "2099-06-10T09:30+02:00"
+      );
+      saved.checkState = "NOT_YET_CHECKED";
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await canvas.findByRole("listitem", { name: "Museum" });
+    const header = within(
+      canvas.getByRole("region", { name: "Trip overview" })
+    );
+    const download = header.getByRole("button", { name: "Download itinerary" });
+    const days = within(
+      header.getByRole("navigation", { name: "Itinerary day navigation" })
+    );
+    await expect(
+      days.queryByRole("button", { name: "Download itinerary" })
+    ).not.toBeInTheDocument();
+
+    const filenames = fn();
+    const click = spyOn(
+      HTMLAnchorElement.prototype,
+      "click"
+    ).mockImplementation(function (this: HTMLAnchorElement) {
+      filenames(this.download);
+    });
+    const urls = spyOn(URL, "createObjectURL");
+    const fetches = spyOn(window, "fetch");
+    try {
+      server.get(itineraryUrl, () => new MirageResponse(503), { timing: 0 });
+      await user.click(download);
+      await canvas.findByText(/The itinerary couldn't be refreshed/);
+      await expect(filenames).not.toHaveBeenCalled();
+      await expect(
+        overlay(canvasElement).queryByText("Download requested")
+      ).not.toBeInTheDocument();
+
+      const refreshed = savedTimeline(
+        "2099-06-10T10:00+02:00",
+        "2099-06-10T10:30+02:00"
+      );
+      const [day] = refreshed.days;
+      const [entry] = day.entries;
+      entry.name = "Refreshed Museum";
+      entry.warnings = ["PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE"];
+      refreshed.checkState = "CHANGED_SINCE_LAST_CHECK";
+      refreshed.changeNotices = [
+        { subject: entry.name, date: day.date, reasons: ["START_CHANGED"] }
+      ];
+      server.get(itineraryUrl, () => refreshed, { timing: 0 });
+      await user.click(download);
+      const requested =
+        await overlay(canvasElement).findByText("Download requested");
+      await waitFor(() => expect(requested).toBeVisible());
+      await expect(filenames.mock.calls).toEqual([
+        [expect.stringMatching(/^Italy \d{4}-\d\d-\d\d \d{4}\.docx$/)]
+      ]);
+      const [file] = urls.mock.calls
+        .map(([value]) => value)
+        .filter((value) => value instanceof Blob);
+      const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
+      const xml = strFromU8(files["word/document.xml"]);
+      await expect(xml).toContain("Refreshed Museum");
+      await expect(xml).not.toContain(">Museum<");
+      await expect(
+        await findCheckSign(canvasElement, "Changed since last check")
+      ).toBeVisible();
+      const read = expect.objectContaining({
+        url: expect.stringMatching(
+          /^http:\/\/localhost:8080\/trips\/1\/itinerary(?:\?.*)?$/
+        ),
+        method: "GET"
+      });
+      await expect(fetches.mock.calls).toEqual([[read], [read]]);
+    } finally {
+      fetches.mockRestore();
+      urls.mockRestore();
+      click.mockRestore();
+    }
   }
 };
 
@@ -8000,7 +8190,8 @@ export const ReloadingSavedPlanningAlsoRefreshesUnscheduledAttractions: Story =
           place: "Monaco",
           attractionGroup: "PRIMARY",
           mustVisit: false,
-          category: "POINT_OF_INTEREST_AND_LANDMARK"
+          category: "POINT_OF_INTEREST_AND_LANDMARK",
+          infoFrom: "Lonely Planet"
         } as const;
         const saved = itineraryFixture("2099-06-10", "2099-06-24", [
           { ...casino, mustVisit: true }
@@ -8121,6 +8312,7 @@ const savedCasinoEntry = {
   attractionId: 0,
   name: "Casino of Monte-Carlo",
   category: "POINT_OF_INTEREST_AND_LANDMARK",
+  infoFrom: "Lonely Planet",
   attractionGroup: "PRIMARY",
   mustVisit: true,
   fixedStart: true,
@@ -8486,6 +8678,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
         attractionId: 6,
         name: "Unscheduled Museum",
         place: "Monaco",
+        infoFrom: "Lonely Planet",
         attractionGroup: "PRIMARY",
         mustVisit: false,
         category: "ART_MUSEUM"
@@ -8495,6 +8688,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
         attractionId: 0,
         name: "Casino of Monte-Carlo",
         category: "POINT_OF_INTEREST_AND_LANDMARK",
+        infoFrom: "Lonely Planet",
         attractionGroup: "PRIMARY",
         mustVisit: true,
         fixedStart: false,
@@ -8510,6 +8704,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
         attractionId: 5,
         name: "Garden",
         category: "PARK",
+        infoFrom: "Lonely Planet",
         attractionGroup: "PRIMARY",
         mustVisit: true,
         fixedStart: false,
@@ -8600,6 +8795,7 @@ const planStatusUnscheduled: GetItineraryResponse["unscheduledAttractions"] = [
     attractionGroup: "SECONDARY",
     mustVisit: false,
     category: "HISTORIC_SITE",
+    infoFrom: "Lonely Planet",
     visitDuration: "45m"
   }
 ];
@@ -8638,6 +8834,7 @@ export const AddsADishToLunchWithoutSchedulingAnotherStop: Story = {
         attractionId: 7,
         name: "Ravioli",
         category: "FOOD",
+        infoFrom: "Lonely Planet",
         attractionGroup: "PRIMARY",
         mustVisit: true,
         place: "Rome"
@@ -8801,6 +8998,7 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
         cityId: 12,
         attractionGroup: "PRIMARY",
         category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet",
         mustVisit: true,
         fixedStart: true,
         warnings: [],
@@ -8821,6 +9019,7 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
         name: "Spanish Steps",
         attractionGroup: "PRIMARY",
         category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet",
         mustVisit: true,
         tripNote: "Use the steps by the fountain.",
         visitDuration: "5-15m"
@@ -9007,6 +9206,7 @@ function groupedCompositionTimeline(): ItineraryFixture {
       name: "Courtyard",
       attractionGroup: "PRIMARY",
       category: "HISTORIC_SITE",
+      infoFrom: "Lonely Planet",
       mustVisit: false,
       contributionMinutes: 10,
       warnings: []
@@ -9028,6 +9228,7 @@ function groupedContributionTimeline(): ItineraryFixture {
       name: "Museum",
       attractionGroup: "PRIMARY",
       category: "HISTORIC_SITE",
+      infoFrom: "Lonely Planet",
       mustVisit: false,
       fixedStart: true,
       visitDuration: "45m",
@@ -9043,6 +9244,7 @@ function groupedContributionTimeline(): ItineraryFixture {
           name: "Luna Cafe",
           attractionGroup: "SECONDARY",
           category: "EATERY",
+          infoFrom: "Lonely Planet",
           mustVisit: false,
           contributionMinutes: 5,
           visitDuration: "2-5m",
@@ -9054,6 +9256,7 @@ function groupedContributionTimeline(): ItineraryFixture {
           name: "Courtyard",
           attractionGroup: "PRIMARY",
           category: "HISTORIC_SITE",
+          infoFrom: "Lonely Planet",
           mustVisit: false,
           contributionMinutes: 15,
           visitDuration: "15m",
@@ -9067,6 +9270,7 @@ function groupedContributionTimeline(): ItineraryFixture {
       name: "Garden",
       attractionGroup: "SECONDARY",
       category: "PARK",
+      infoFrom: "Lonely Planet",
       mustVisit: false,
       fixedStart: true,
       visitDuration: "30m",
@@ -9925,6 +10129,7 @@ export const PlanUpdatesStatusAfterSchedulingAndRefresh: Story = {
             attractionId: 42,
             name: "Market steps",
             category: "HISTORIC_SITE",
+            infoFrom: "Lonely Planet",
             attractionGroup: "SECONDARY",
             mustVisit: false,
             fixedStart: false,
@@ -10862,6 +11067,7 @@ function prepareRemovesHostAndMember(
               attractionId: member.attractionId,
               name: member.attractionName,
               category: "PARK",
+              infoFrom: "Lonely Planet",
               attractionGroup: "PRIMARY",
               mustVisit: false,
               contributionMinutes: 5,

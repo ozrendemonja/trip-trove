@@ -149,18 +149,26 @@ const itinerary: GetItineraryResponse = {
 };
 
 const readDocument = async (
-  savedItinerary = itinerary
-): Promise<{ filename: string; xml: string; styles: string }> => {
+  savedItinerary = itinerary,
+  savedTrip = trip
+): Promise<{
+  filename: string;
+  xml: string;
+  styles: string;
+  part: (path: string) => string;
+}> => {
   const { filename, blob } = await buildItineraryDocument(
     savedItinerary,
-    trip,
+    savedTrip,
     exportedAt
   );
   const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const part = (path: string): string => strFromU8(files[path]);
   return {
     filename,
-    xml: strFromU8(files["word/document.xml"]),
-    styles: strFromU8(files["word/styles.xml"])
+    xml: part("word/document.xml"),
+    styles: part("word/styles.xml"),
+    part
   };
 };
 
@@ -955,5 +963,118 @@ test.each([
     expect(xml.match(/<w:pageBreakBefore\/>/g) ?? []).toHaveLength(
       dates.length - 1
     );
+  }
+);
+
+test("keeps markup and field codes typed into names and notes as plain text", async () => {
+  const markup =
+    '</w:t></w:r><w:fldSimple w:instr="HYPERLINK https://example.com"><w:r><w:t>klik</w:t></w:r></w:fldSimple>';
+  const field = '{ INCLUDETEXT "tajna.docx" } & ]]>';
+  const { xml, part } = await readDocument(
+    {
+      ...itinerary,
+      days: [
+        {
+          id: 1,
+          date: "2027-05-13",
+          note: field,
+          entries: [
+            { ...square, name: `Trg ${markup}`, tripNote: field },
+            { ...meal, note: markup }
+          ],
+          statistics: emptyDayStatistics
+        }
+      ],
+      unscheduledAttractions: [
+        {
+          attractionId: 20,
+          name: "Livraria Lello",
+          category: "HISTORIC_SITE",
+          infoFrom: "Ana",
+          place: markup,
+          attractionGroup: "PRIMARY",
+          mustVisit: false
+        }
+      ]
+    },
+    { name: 'Portugal <w:altChunk r:id="rId1"/>' }
+  );
+
+  expect(xml).toContain(
+    "Trg &lt;/w:t&gt;&lt;/w:r&gt;&lt;w:fldSimple w:instr=&quot;HYPERLINK https://example.com&quot;&gt;"
+  );
+  expect(xml).toContain("{ INCLUDETEXT &quot;tajna.docx&quot; } &amp; ]]&gt;");
+  expect(xml).not.toMatch(/<w:(fldSimple|hyperlink|instrText|altChunk)\b/);
+  expect(part("docProps/core.xml")).toContain(
+    "<dc:title>Portugal &lt;w:altChunk r:id=&quot;rId1&quot;/&gt;</dc:title>"
+  );
+  expect(part("word/_rels/document.xml.rels")).not.toContain("External");
+  expect(
+    Array.from(
+      xml.matchAll(/<w:sdt>[\s\S]*?<w:id w:val="(\d+)"/g),
+      ([, id]) => id
+    )
+  ).toEqual(["1", "2", "3", "4", "5"]);
+});
+
+test("drops the two characters XML cannot hold, so Word can open the file", async () => {
+  const { xml, part } = await readDocument(
+    {
+      ...itinerary,
+      days: [
+        {
+          id: 1,
+          date: "2027-05-13",
+          note: "Dogovor\uFFFE ujutru",
+          entries: [{ ...meal, name: "Ručak\uFFFF", note: "Terasa\uFFFE" }],
+          statistics: emptyDayStatistics
+        }
+      ],
+      unscheduledAttractions: []
+    },
+    { name: "Portu\uFFFEgal" }
+  );
+
+  const core = part("docProps/core.xml");
+  expect(xml + core).not.toMatch(/[\uFFFE\uFFFF]/);
+  expect(xml).toMatch(
+    /13\. maj · Portugal[\s\S]*Dogovor ujutru[\s\S]*Ručak[\s\S]*Terasa/
+  );
+  expect(core).toContain("<dc:title>Portugal</dc:title>");
+});
+
+test.each([
+  {
+    nameHas: "path and reserved characters",
+    tripName: 'Pariz/Lion: "jug"?',
+    filename: "Pariz Lion jug 2026-12-01 1015.docx"
+  },
+  {
+    nameHas: "leading dots and invisible controls",
+    tripName: "..Rim\u202E\u0007",
+    filename: "Rim 2026-12-01 1015.docx"
+  },
+  {
+    nameHas: "Cyrillic and an emoji",
+    tripName: "Ђурђевдан у Београду 🧳",
+    filename: "Ђурђевдан у Београду 🧳 2026-12-01 1015.docx"
+  },
+  {
+    nameHas: "more than 80 characters",
+    tripName: "A".repeat(100),
+    filename: `${"A".repeat(80)} 2026-12-01 1015.docx`
+  },
+  {
+    nameHas: "only reserved characters",
+    tripName: '<>:"',
+    filename: "Putovanje 2026-12-01 1015.docx"
+  }
+])(
+  "suggests a portable file name when the trip name has $nameHas",
+  async ({ tripName, filename }) => {
+    const { filename: suggested } = await readDocument(itinerary, {
+      name: tripName
+    });
+    expect(suggested).toBe(filename);
   }
 );

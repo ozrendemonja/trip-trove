@@ -1,0 +1,35 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0029-rename-stay-check-in-out-times
+      author: trip-trove
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE itinerary_stay RENAME COLUMN hotel_check_in_from TO check_in_from;
+              ALTER TABLE itinerary_stay RENAME COLUMN hotel_check_out_by TO check_out_by;
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE OR REPLACE FUNCTION itinerary_check_context(trip_id BIGINT, itinerary_zone TEXT, checked_at TIMESTAMPTZ,
+                                                                  dates_changed BOOLEAN)
+              RETURNS TEXT LANGUAGE sql STABLE AS $$
+                SELECT CASE
+                    WHEN zones IS NOT NULL OR stays IS NOT NULL OR dates_changed THEN encode(sha256(convert_to(context
+                        || COALESCE(':zones:' || zones::text, '')
+                        || COALESCE(':stays:' || stays::text, '')
+                        || CASE WHEN dates_changed THEN ':dates-changed' ELSE '' END, 'UTF8')), 'hex')
+                    ELSE context END
+                FROM itinerary_check_context(trip_id, itinerary_zone, checked_at) AS context
+                CROSS JOIN LATERAL (
+                    SELECT jsonb_agg(jsonb_build_array(entry.id, entry.transport_destination_zone,
+                        entry.transfer_destination_zone) ORDER BY entry.id) AS zones
+                    FROM itinerary_entry entry
+                    WHERE entry.trip_id = $1 AND (entry.transport_destination_zone IS NOT NULL
+                        OR entry.transfer_destination_zone IS NOT NULL)
+                ) choices
+                CROSS JOIN LATERAL (
+                    SELECT jsonb_agg(jsonb_build_array(stay.id, stay.name, stay.check_in_from,
+                        stay.check_out_by, stay.note) ORDER BY stay.id) AS stays
+                    FROM itinerary_stay stay WHERE stay.trip_id = $1
+                ) bookings
+              $$;

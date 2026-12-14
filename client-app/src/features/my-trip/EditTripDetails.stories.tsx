@@ -210,7 +210,9 @@ export const NamesTheOvernightBlockerAndDoesNotOfferToSave: Story = {
         (): TripRangeImpactResponse => ({
           currentFromDate: "2026-06-10",
           currentToDate: "2026-06-24",
-          shiftBlocked: false,
+          intent: "KEEP_DATES",
+          intentRequired: false,
+          movedDays: [],
           blockers: [
             {
               date: "2026-06-24",
@@ -244,7 +246,188 @@ export const NamesTheOvernightBlockerAndDoesNotOfferToSave: Story = {
   }
 };
 
-export const ExplainsWhyAShiftWithRetainedContentCannotBeSaved: Story = {
+export const ExplainsWhyANonexistentClockBlocksTheShift: Story = {
+  ...ReviewsTripDatesBeforeSaving,
+  args: {
+    ...ReviewsTripDatesBeforeSaving.args,
+    trip: { ...sampleTrip, startDate: "2027-03-27", endDate: "2027-03-27" }
+  },
+  parameters: {
+    configurePlanningServer: (server: ReturnType<typeof makeServer>) => {
+      server.get(
+        "http://localhost:8080/trips/1/range/impact",
+        (): TripRangeImpactResponse => ({
+          currentFromDate: "2027-03-27",
+          currentToDate: "2027-03-27",
+          intent: "SHIFT",
+          intentRequired: false,
+          movedDays: [],
+          blockers: [
+            {
+              date: "2027-03-28",
+              kind: "CLOCK_GAP",
+              content: "Concert",
+              clock: "02:30",
+              timeZone: "Europe/Belgrade"
+            }
+          ]
+        }),
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
+    const modal = await findOpenDialog(body);
+    fireEvent.change(modal.getByLabelText("Start date"), {
+      target: { value: "2027-03-28" }
+    });
+    fireEvent.change(modal.getByLabelText("End date"), {
+      target: { value: "2027-03-28" }
+    });
+    await user.click(modal.getByRole("button", { name: "Review dates" }));
+
+    const blocker = await modal.findByText(
+      /Concert at 02:30 does not occur in Europe\/Belgrade/
+    );
+    await waitFor(() => expect(blocker).toBeVisible());
+    await expect(
+      modal.getByRole("button", { name: "Confirm dates" })
+    ).toBeDisabled();
+  }
+};
+
+export const ChoosesTheMixedIntentAndRepeatedClockBeforeConfirming: Story = {
+  ...ReviewsTripDatesBeforeSaving,
+  args: {
+    ...ReviewsTripDatesBeforeSaving.args,
+    trip: { ...sampleTrip, startDate: "2027-10-30", endDate: "2027-10-30" }
+  },
+  parameters: {
+    configurePlanningServer: (server: ReturnType<typeof makeServer>) => {
+      const requestUrl = "http://localhost:8080/trips/1/range";
+      const impact: TripRangeImpactResponse = {
+        currentFromDate: "2027-10-30",
+        currentToDate: "2027-10-30",
+        intentRequired: true,
+        movedDays: [],
+        blockers: []
+      };
+      const entry = {
+        entryId: 7,
+        name: "Concert",
+        timeZone: "Europe/Belgrade",
+        previousStart: "2027-10-30T02:30+02:00",
+        previousEnd: "2027-10-30T03:30+02:00",
+        startOffsets: ["+02:00", "+01:00"]
+      };
+      const day = {
+        fromDate: "2027-10-30",
+        toDate: "2027-10-31",
+        note: "Collect the tickets",
+        entries: [entry]
+      };
+      const responses = new Map<string, TripRangeImpactResponse>([
+        [":", impact],
+        ["SHIFT:", { ...impact, intent: "SHIFT", movedDays: [day] }],
+        [
+          "SHIFT:7",
+          {
+            ...impact,
+            intent: "SHIFT",
+            confirmation: "a".repeat(64),
+            movedDays: [
+              {
+                ...day,
+                entries: [
+                  {
+                    ...entry,
+                    start: "2027-10-31T02:30+01:00",
+                    end: "2027-10-31T03:30+01:00"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      ]);
+      server.get(
+        `${requestUrl}/impact`,
+        (_schema, request) =>
+          responses.get(
+            `${request.queryParams.intent ?? ""}:${request.queryParams.secondOccurrences ?? ""}`
+          ) ?? new MirageResponse(400),
+        { timing: 0 }
+      );
+      server.put(
+        requestUrl,
+        (_schema, request) => {
+          dateRequests.push(JSON.parse(request.requestBody));
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
+    const modal = await findOpenDialog(body);
+    fireEvent.change(modal.getByLabelText("Start date"), {
+      target: { value: "2027-10-31" }
+    });
+    fireEvent.change(modal.getByLabelText("End date"), {
+      target: { value: "2027-11-02" }
+    });
+    await user.click(modal.getByRole("button", { name: "Review dates" }));
+
+    const shift = await modal.findByRole("radio", {
+      name: "Shift the itinerary"
+    });
+    await expect(shift).not.toBeChecked();
+    await expect(
+      modal.getByRole("radio", { name: "Keep calendar dates" })
+    ).not.toBeChecked();
+    await expect(
+      modal.getByRole("button", { name: "Confirm dates" })
+    ).toBeDisabled();
+    await user.click(shift);
+
+    const second = await modal.findByRole("radio", {
+      name: "Second occurrence (UTC+01:00)"
+    });
+    await expect(second).not.toBeChecked();
+    await expect(modal.getByText(/Collect the tickets/)).toBeVisible();
+    await expect(
+      modal.getByText(/Monday, Nov 1, 2027 to Tuesday, Nov 2, 2027/)
+    ).toBeVisible();
+    await expect(
+      modal.getByRole("button", { name: "Confirm dates" })
+    ).toBeDisabled();
+    await expect(dateRequests).toEqual([]);
+    await user.click(second);
+
+    const confirm = await modal.findByRole("button", { name: "Confirm dates" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await expect(modal.getByText(/Concert: .*03:30 UTC\+01:00/)).toBeVisible();
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(body.queryByRole("dialog")).not.toBeInTheDocument()
+    );
+    await expect(dateRequests).toEqual([
+      {
+        fromDate: "2027-10-31",
+        toDate: "2027-11-02",
+        intent: "SHIFT",
+        secondOccurrences: [7],
+        confirmation: "a".repeat(64)
+      }
+    ]);
+  }
+};
+
+export const NamesTheDayOfAnUnchangedOvernightArrival: Story = {
   ...ReviewsTripDatesBeforeSaving,
   parameters: {
     configurePlanningServer: (server: ReturnType<typeof makeServer>) => {
@@ -253,8 +436,28 @@ export const ExplainsWhyAShiftWithRetainedContentCannotBeSaved: Story = {
         (): TripRangeImpactResponse => ({
           currentFromDate: "2026-06-10",
           currentToDate: "2026-06-24",
-          shiftBlocked: true,
-          blockers: [{ date: "2026-06-12", kind: "ENTRY", content: "Concert" }]
+          intent: "SHIFT",
+          intentRequired: false,
+          movedDays: [
+            {
+              fromDate: "2026-06-10",
+              toDate: "2026-06-11",
+              entries: [
+                {
+                  entryId: 7,
+                  name: "Night train",
+                  timeZone: "Europe/Rome",
+                  previousStart: "2026-06-10T23:00+02:00",
+                  previousEnd: "2026-06-11T02:00+02:00",
+                  start: "2026-06-11T23:00+02:00",
+                  end: "2026-06-12T02:00+02:00",
+                  startOffsets: []
+                }
+              ]
+            }
+          ],
+          blockers: [],
+          confirmation: "c".repeat(64)
         }),
         { timing: 0 }
       );
@@ -270,26 +473,35 @@ export const ExplainsWhyAShiftWithRetainedContentCannotBeSaved: Story = {
     fireEvent.change(modal.getByLabelText("End date"), {
       target: { value: "2026-06-25" }
     });
+
     await user.click(modal.getByRole("button", { name: "Review dates" }));
 
     await expect(
       await modal.findByText(
-        "Shifting dates is only available for an empty itinerary."
+        /Night train: .*02:00 \(Thursday, Jun 11, 2026\).*02:00 \(Friday, Jun 12, 2026\)/
       )
     ).toBeVisible();
-    await expect(
-      modal.getByText(/Friday, Jun 12, 2026: Entry: Concert/)
-    ).toBeVisible();
-    await expect(
-      modal.getByRole("button", { name: "Confirm dates" })
-    ).toBeDisabled();
+    await expect(dateRequests).toEqual([]);
   }
 };
 
-export const InspectsSavedDatesAfterAnUnconfirmedSave: Story = {
+export const InspectsSavedDatesAfterAnUnconfirmedShift: Story = {
   ...ReviewsTripDatesBeforeSaving,
   parameters: {
     configurePlanningServer: (server: ReturnType<typeof makeServer>) => {
+      server.get(
+        "http://localhost:8080/trips/1/range/impact",
+        (): TripRangeImpactResponse => ({
+          currentFromDate: "2026-06-10",
+          currentToDate: "2026-06-24",
+          intent: "SHIFT",
+          intentRequired: false,
+          movedDays: [],
+          blockers: [],
+          confirmation: "b".repeat(64)
+        }),
+        { timing: 0 }
+      );
       server.put(
         "http://localhost:8080/trips/1/range",
         (_schema, request) => {
@@ -303,7 +515,7 @@ export const InspectsSavedDatesAfterAnUnconfirmedSave: Story = {
         () => ({
           tripId: 1,
           tripName: "Italy",
-          fromDate: "2026-06-10",
+          fromDate: "2026-06-11",
           toDate: "2026-06-25"
         }),
         { timing: 0 }
@@ -314,6 +526,9 @@ export const InspectsSavedDatesAfterAnUnconfirmedSave: Story = {
     const body = within(canvasElement.ownerDocument.body);
     const user = userEvent.setup({ pointerEventsCheck: 0, delay: null });
     const modal = await findOpenDialog(body);
+    fireEvent.change(modal.getByLabelText("Start date"), {
+      target: { value: "2026-06-11" }
+    });
     fireEvent.change(modal.getByLabelText("End date"), {
       target: { value: "2026-06-25" }
     });
@@ -336,7 +551,11 @@ export const InspectsSavedDatesAfterAnUnconfirmedSave: Story = {
     ).toBeVisible();
     await expect(modal.getByText(/Thursday, Jun 25, 2026/)).toBeVisible();
     await expect(dateRequests).toEqual([
-      { fromDate: "2026-06-10", toDate: "2026-06-25" }
+      {
+        fromDate: "2026-06-11",
+        toDate: "2026-06-25",
+        confirmation: "b".repeat(64)
+      }
     ]);
     await expect(args.onUpdateClick).not.toHaveBeenCalled();
     await user.click(modal.getByRole("button", { name: "Done" }));
@@ -385,10 +604,10 @@ export const KeepsDetailsAfterFailedDateSaveWithoutResendingTheSavedName: Story 
       await user.clear(modal.getByLabelText("Trip name"));
       await user.type(modal.getByLabelText("Trip name"), "Italy summer");
       fireEvent.change(modal.getByLabelText("Start date"), {
-        target: { value: "2099-07-10" }
+        target: { value: "2026-06-08" }
       });
       fireEvent.change(modal.getByLabelText("End date"), {
-        target: { value: "2099-07-20" }
+        target: { value: "2026-06-25" }
       });
       await user.click(modal.getByRole("button", { name: "Review dates" }));
       await user.click(
@@ -402,13 +621,13 @@ export const KeepsDetailsAfterFailedDateSaveWithoutResendingTheSavedName: Story 
         "Italy summer"
       );
       await expect(modal.getByLabelText("Start date")).toHaveValue(
-        "2099-07-10"
+        "2026-06-08"
       );
-      await expect(modal.getByLabelText("End date")).toHaveValue("2099-07-20");
+      await expect(modal.getByLabelText("End date")).toHaveValue("2026-06-25");
       await expect(args.onUpdateClick).not.toHaveBeenCalled();
 
       fireEvent.change(modal.getByLabelText("End date"), {
-        target: { value: "2099-07-21" }
+        target: { value: "2026-06-26" }
       });
       await user.click(modal.getByRole("button", { name: "Review dates" }));
       await user.click(
@@ -419,8 +638,8 @@ export const KeepsDetailsAfterFailedDateSaveWithoutResendingTheSavedName: Story 
       );
       await expect(nameRequests).toEqual([{ tripName: "Italy summer" }]);
       await expect(dateRequests).toEqual([
-        { fromDate: "2099-07-10", toDate: "2099-07-20" },
-        { fromDate: "2099-07-10", toDate: "2099-07-21" }
+        { fromDate: "2026-06-08", toDate: "2026-06-25" },
+        { fromDate: "2026-06-08", toDate: "2026-06-26" }
       ]);
       await expect(args.onUpdateClick).toHaveBeenCalledTimes(1);
     }

@@ -42,17 +42,15 @@ export const dayWarningRows = (day: Day): WarningRow[] =>
           : entry.name,
       warning
     })),
-    ...(isAttractionEntry(entry)
-      ? (entry.groupedAttractions?.flatMap((member) =>
-          member.warnings.map((warning) => ({
-            entryId: entry.entryId,
-            attractionId: member.attractionId,
-            date: day.date,
-            subject: member.name,
-            warning
-          }))
-        ) ?? [])
-      : [])
+    ...(entry.groupedAttractions?.flatMap((member) =>
+      member.warnings.map((warning) => ({
+        entryId: entry.entryId,
+        attractionId: member.attractionId,
+        date: day.date,
+        subject: member.name,
+        warning
+      }))
+    ) ?? [])
   ]);
 
 export const entryWarningLabels: Record<EntryWarning, string> = {

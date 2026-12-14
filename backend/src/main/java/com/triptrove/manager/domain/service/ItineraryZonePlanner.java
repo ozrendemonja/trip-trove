@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.*;
 
@@ -34,16 +35,14 @@ final class ItineraryZonePlanner {
 
     static ItineraryZoneTimeline timeline(String initial, List<ItineraryTimingEditSummary> itinerary,
                                            Map<ItineraryEntry, ItineraryTransfer> transfers) {
-        return ItineraryZoneTimeline.of(initial, itinerary.stream().flatMap(
-                row -> ItineraryZoneTimeline.transitionsOf(row.timing(),
-                        transfers.getOrDefault(row.entry(), row.entry().getOutgoingTransfer()))));
+        var main = itinerary.stream().filter(row -> row.alternativeId() == null).toList();
+        return ItineraryZoneTimeline.fromMainPath(initial, main, row -> row.entry().getId(),
+                ItineraryTimingEditSummary::timing, row -> transfers.getOrDefault(row.entry(), row.entry().getOutgoingTransfer()));
     }
 
     static void validateInheritedZones(List<ItineraryTimingEditSummary> itinerary,
                                        Map<ItineraryEntry, ItineraryTiming> proposed, String initial) {
-        var timeline = ItineraryZoneTimeline.of(initial, itinerary.stream().flatMap(row ->
-                ItineraryZoneTimeline.transitionsOf(proposed.getOrDefault(row.entry(), row.timing()),
-                        row.entry().getOutgoingTransfer())));
+        var timeline = timeline(initial, withTimings(itinerary, proposed));
         if (timeline.transitions().isEmpty()) {
             return;
         }
@@ -81,12 +80,23 @@ final class ItineraryZonePlanner {
         return transfer != null && transfer.destinationZone() != null;
     }
 
+    static void requireNoAlternativeZoneChoice(Long alternativeId, String destinationZone) {
+        if (alternativeId != null && destinationZone != null) {
+            throw ItineraryAlternativePeriod.zoneConflict();
+        }
+    }
+
     static Map<ItineraryEntry, ItineraryTransfer> withoutTransfers(List<ItineraryTimingEditSummary> itinerary,
             List<ItineraryTransferRemovalSummary> removed) {
+        var sourceIds = Set.copyOf(removed.stream().map(removal -> removal.transfer().fromEntryId()).toList());
+        return withoutTransfersFrom(itinerary, sourceIds);
+    }
+
+    static Map<ItineraryEntry, ItineraryTransfer> withoutTransfersFrom(List<ItineraryTimingEditSummary> itinerary,
+            Set<Long> sourceIds) {
         var overrides = new HashMap<ItineraryEntry, ItineraryTransfer>();
-        var ids = Set.copyOf(removed.stream().map(removal -> removal.transfer().fromEntryId()).toList());
         itinerary.stream().map(ItineraryTimingEditSummary::entry)
-                .filter(entry -> ids.contains(entry.getId()))
+                .filter(entry -> sourceIds.contains(entry.getId()))
                 .forEach(entry -> overrides.put(entry, null));
         return overrides;
     }
@@ -97,7 +107,7 @@ final class ItineraryZonePlanner {
             ItineraryZoneReview review, String operation) {
         var timings = new LinkedHashMap<ItineraryEntry, ItineraryTiming>();
         try {
-            mapTimings(proposed, timingOverrides, transfers, ItineraryTiming.requireNamedZone(initial), review, timings);
+            mapRoute(proposed, timingOverrides, transfers, initial, review, timings);
         } catch (BaseApiException conflict) {
             switch (conflict.getErrorCode()) {
                 case ITINERARY_CLOCK_GAP, ITINERARY_END_OUTSIDE_TRIP, ITINERARY_ENTRY_OVERLAP, ITINERARY_START_DATE_CHANGE -> {
@@ -117,6 +127,55 @@ final class ItineraryZonePlanner {
         return timings;
     }
 
+    static void mapRoute(List<ItineraryTimingEditSummary> proposed, Map<ItineraryEntry, ItineraryTiming> timingOverrides,
+                         Map<ItineraryEntry, ItineraryTransfer> transfers, String initial, ItineraryZoneReview review,
+                         Map<ItineraryEntry, ItineraryTiming> timings) {
+        var main = proposed.stream().filter(row -> row.alternativeId() == null).toList();
+        mapTimings(main, timingOverrides, transfers, ItineraryTiming.requireNamedZone(initial), review, timings);
+        var alternatives = proposed.stream().filter(row -> row.alternativeId() != null)
+                .collect(Collectors.groupingBy(ItineraryTimingEditSummary::alternativeId, LinkedHashMap::new,
+                        Collectors.toList()));
+        ItineraryZoneTimeline inherited = null;
+        if (!alternatives.isEmpty()) {
+            inherited = timeline(initial, withTimings(main, timings), transfers);
+            for (var path : alternatives.values()) {
+                var first = path.getFirst();
+                var start = timingOverrides.getOrDefault(first.entry(), first.timing()).start().toInstant();
+                mapTimings(path, timingOverrides, transfers, inherited.at(start), review, timings);
+            }
+        }
+        validateStayZones(proposed, timings);
+        if (inherited != null) {
+            ItineraryAlternativePlanner.requireValid(proposed, timings, inherited);
+        }
+    }
+
+    static List<ItineraryTimingEditSummary> withTimings(List<ItineraryTimingEditSummary> rows,
+                                                       Map<ItineraryEntry, ItineraryTiming> timings) {
+        return rows.stream().map(row -> row.withTiming(timings.getOrDefault(row.entry(), row.timing()))).toList();
+    }
+
+    static void validateStayZones(List<ItineraryTimingEditSummary> proposed, Map<ItineraryEntry, ItineraryTiming> timings) {
+        var zonesByStay = new HashMap<Long, String>();
+        for (var row : proposed) {
+            var stayId = row.entry().getStayId();
+            if (stayId != null) {
+                var zone = timings.getOrDefault(row.entry(), row.timing()).zone();
+                var previous = zonesByStay.putIfAbsent(stayId, zone);
+                if (previous != null) {
+                    validateStayZone(row.name(), previous, zone);
+                }
+            }
+        }
+    }
+
+    static void validateStayZone(String name, String checkInZone, String checkOutZone) {
+        if (!checkInZone.equals(checkOutZone)) {
+            throw new BaseApiException("The stay endpoints inherit different zones", ITINERARY_ENTRY_OVERLAP,
+                    ItineraryTimingIssue.STAY_ZONE, name);
+        }
+    }
+
     private static void mapTimings(List<ItineraryTimingEditSummary> proposed,
             Map<ItineraryEntry, ItineraryTiming> timingOverrides, Map<ItineraryEntry, ItineraryTransfer> transfers,
             ZoneId zone, ItineraryZoneReview review, Map<ItineraryEntry, ItineraryTiming> timings) {
@@ -132,7 +191,7 @@ final class ItineraryZonePlanner {
             timings.put(entry, timing);
             if (earliest != null && timing.start().toInstant().isBefore(earliest)) {
                 if (entry.isFixedStart() || timingOverrides.containsKey(entry)
-                        || entry.getId() == null || !timing.date().equals(lastTiming.date())) {
+                        || entry.getId() == null || (row.alternativeId() == null && !timing.date().equals(lastTiming.date()))) {
                     if (incoming != null && incoming.minutes() > 0) {
                         throw new BaseApiException("The retained transfer conflicts with the zone proposal",
                                 ITINERARY_ENTRY_OVERLAP, ItineraryTimingIssue.TRANSFER,
@@ -185,16 +244,17 @@ final class ItineraryZonePlanner {
         if (candidates.size() == 1) {
             return candidates.getFirst();
         }
-        var offset = review.offsetFor(row.entry().getId());
+        var choiceKey = ItineraryZoneReview.timeChoiceKey(row.entry());
+        var offset = review.offsetFor(choiceKey);
         if (offset == null) {
-            throw ItineraryZoneStartChoices.required(row.entry().getId(), row.name(), candidates);
+            throw ItineraryZoneStartChoices.required(choiceKey, previewName(row), candidates);
         }
         return candidates.stream().filter(candidate -> candidate.hasStartOffset(offset)).findFirst()
                 .orElseThrow(() -> new BaseApiException("Offset does not resolve a proposed zone correction",
                         ITINERARY_START_OFFSET_NOT_AVAILABLE, offset));
     }
 
-    private static List<ItineraryZonePreview.EntryChange> preview(List<ItineraryTimingEditSummary> original,
+    static List<ItineraryZonePreview.EntryChange> preview(List<ItineraryTimingEditSummary> original,
             List<ItineraryTimingEditSummary> proposed, Map<ItineraryEntry, ItineraryTiming> timings,
             Map<ItineraryEntry, ItineraryTransfer> transfers) {
         var changes = new ArrayList<ItineraryZonePreview.EntryChange>();
@@ -209,7 +269,7 @@ final class ItineraryZonePlanner {
             var beforeTransfer = before == null ? null : entry.getOutgoingTransfer();
             var afterTransfer = transfers.getOrDefault(entry, entry.getOutgoingTransfer());
             if (!Objects.equals(before, after) || !Objects.equals(beforeTransfer, afterTransfer)) {
-                changes.add(new ItineraryZonePreview.EntryChange(entry.getId(), row.name(),
+                changes.add(new ItineraryZonePreview.EntryChange(entry.getId(), previewName(row),
                         before == null ? null : MappedTiming.from(before), MappedTiming.from(after),
                         before == null ? null : MappedTransfer.from(before, beforeTransfer),
                         MappedTransfer.from(after, afterTransfer)));
@@ -218,11 +278,19 @@ final class ItineraryZonePlanner {
         var retainedEntries = Set.copyOf(proposed.stream().map(ItineraryTimingEditSummary::entry).toList());
         for (var removed : original) {
             if (!retainedEntries.contains(removed.entry())) {
-                changes.add(new ItineraryZonePreview.EntryChange(removed.entry().getId(), removed.name(),
+                changes.add(new ItineraryZonePreview.EntryChange(removed.entry().getId(), previewName(removed),
                         MappedTiming.from(removed.timing()), null,
                         MappedTransfer.from(removed.timing(), removed.entry().getOutgoingTransfer()), null));
             }
         }
         return List.copyOf(changes);
+    }
+
+    static String previewName(ItineraryTimingEditSummary row) {
+        var typedItem = row.entry().getTypedItem();
+        if (typedItem != null && typedItem.kind().isStayEndpoint()) {
+            return (typedItem.kind() == ItineraryItemKind.CHECK_IN ? "Check-in: " : "Check-out: ") + row.name();
+        }
+        return row.name();
     }
 }

@@ -30,6 +30,9 @@ public class Itinerary {
     @Column(name = "dates_changed_since_check", nullable = false)
     private boolean datesChangedSinceCheck;
 
+    @Column(name = "day_moves_since_check", nullable = false)
+    private long dayMovesSinceCheck;
+
     @OneToMany(mappedBy = "itinerary", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ItineraryDay> days = new ArrayList<>();
 
@@ -51,6 +54,17 @@ public class Itinerary {
     public void changeDateRange(LocalDate from, LocalDate to) {
         resizeEmptyDays(from, to);
         datesChangedSinceCheck = lastCheckedAt != null;
+    }
+
+    public void shiftDays(long offset) {
+        days.forEach(day -> day.shiftDate(offset));
+    }
+
+    public void recordDayShift(TripRangeImpactDetails impact) {
+        if (lastCheckedAt != null) {
+            var notices = impact.movedDayNotices();
+            days.forEach(day -> day.recordShift(impact.dayOffset(), notices.get(day.getDate())));
+        }
     }
 
     private void resizeEmptyDays(LocalDate from, LocalDate to) {

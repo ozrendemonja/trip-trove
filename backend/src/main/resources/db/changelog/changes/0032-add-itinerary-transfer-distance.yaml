@@ -1,0 +1,26 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0032-add-itinerary-transfer-distance
+      author: trip-trove
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE itinerary_entry
+                ADD COLUMN transfer_distance_km NUMERIC(12, 3),
+                ADD CONSTRAINT itinerary_transfer_distance_check CHECK (
+                  transfer_distance_km IS NULL OR (transfer_to_entry_id IS NOT NULL AND transfer_distance_km >= 0)
+                );
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE FUNCTION itinerary_transfer_distance_check_context(trip_id BIGINT, itinerary_zone TEXT,
+                    checked_at TIMESTAMPTZ, dates_changed BOOLEAN)
+              RETURNS TEXT LANGUAGE sql STABLE AS $$
+                SELECT CASE WHEN distances IS NULL THEN context
+                  ELSE encode(sha256(convert_to(context || ':transfer-distances:' || distances::text, 'UTF8')), 'hex') END
+                FROM itinerary_boundary_check_context($1, $2, $3, $4) AS context
+                CROSS JOIN LATERAL (
+                  SELECT jsonb_agg(jsonb_build_array(entry.id, entry.transfer_distance_km) ORDER BY entry.id) AS distances
+                  FROM itinerary_entry entry WHERE entry.trip_id = $1 AND entry.transfer_distance_km IS NOT NULL
+                ) entered_distances
+              $$;

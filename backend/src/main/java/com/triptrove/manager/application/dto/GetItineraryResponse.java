@@ -3,6 +3,9 @@ package com.triptrove.manager.application.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.triptrove.manager.domain.model.ItineraryAlternativeSummary;
+import com.triptrove.manager.domain.model.ItineraryBoundaryRemovalPreview;
+import com.triptrove.manager.domain.model.ItineraryDayStatisticsSummary;
 import com.triptrove.manager.domain.model.ItineraryDetails;
 import com.triptrove.manager.domain.model.ItineraryGroupedAttractionSummary;
 import com.triptrove.manager.domain.model.TypedItineraryEntrySummary;
@@ -26,7 +29,36 @@ public record GetItineraryResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Pending grouped changes to check.")
         List<ChangeNotice> changeNotices,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Context to send back when confirming a check.")
-        String checkContext) {
+        String checkContext,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Alternative> alternatives) {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Alternative(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long alternativeId,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String periodStart,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String periodEnd,
+            Split split,
+            Long reunionEntryId,
+            ItineraryBoundaryTransferDTO incomingTransfer,
+            ItineraryBoundaryTransferDTO outgoingTransfer,
+            @Schema(description = "Approval to include after disclosing both boundary transfers when the last member leaves.")
+            String boundaryRemovalApproval) {
+        public record Split(
+                @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long entryId,
+                @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ItineraryAlternativeSummary.Split.Position position) {
+        }
+
+        private static Alternative from(ItineraryAlternativeSummary alternative) {
+            var split = alternative.split();
+            var boundaries = ItineraryBoundaryRemovalPreview.forPath(alternative.alternativeId(),
+                    alternative.incomingTransfer(), alternative.outgoingTransfer());
+            return new Alternative(alternative.alternativeId(), alternative.period().start().toString(),
+                    alternative.period().end().toString(), split == null ? null : new Split(split.entryId(), split.position()),
+                    alternative.reunionEntryId(), ItineraryBoundaryTransferDTO.from(alternative.incomingTransfer()),
+                    ItineraryBoundaryTransferDTO.from(alternative.outgoingTransfer()),
+                    ItineraryBoundaryRemovalPreview.approvalFor(boundaries));
+        }
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ChangeNotice(
             @Schema(description = "Entry referenced by the change; absent for removed entries and day-level changes.")
@@ -76,10 +108,14 @@ public record GetItineraryResponse(
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) LocalDate date,
             @Schema(description = "Untimed, plain-text day note, if recorded.") String note,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
-                    description = "Entries are returned in visit order, even when start times match.")
-            List<Entry> entries) {
-        private static Day from(ItineraryDetails.Day day) {
-            return new Day(day.id(), day.date(), day.note(), day.entries().stream().map(Entry::from).toList());
+                    description = "Main path first, then each alternative. Entries on each path are in visit order.")
+            List<Entry> entries,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ItineraryDayStatisticsResponse statistics,
+            @Schema(description = "A move awaiting the next successful itinerary check.")
+            ItineraryMovedDayResponse move) {
+        private static Day from(ItineraryDetails.Day day, ItineraryDayStatisticsSummary statistics) {
+            return new Day(day.id(), day.date(), day.note(), day.entries().stream().map(Entry::from).toList(),
+                    ItineraryDayStatisticsResponse.from(statistics), ItineraryMovedDayResponse.from(day.move()));
         }
     }
 
@@ -122,7 +158,10 @@ public record GetItineraryResponse(
             @Schema(description = "Grouped attractions in their saved order, sharing this entry's interval.")
             List<GroupedAttraction> groupedAttractions,
             Integer cityId,
-            Long mainAttractionId) implements Entry {
+            Long mainAttractionId,
+            @Schema(description = "Absent for main-path entries.") Long alternativeId,
+            @Schema(description = "Present only on the attraction that originated this alternative.") Boolean alternativeOriginator)
+            implements Entry {
         @JsonInclude(JsonInclude.Include.NON_NULL)
         public record GroupedAttraction(
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long attractionId,
@@ -138,7 +177,7 @@ public record GetItineraryResponse(
                 String visitDuration,
                 String tripNote,
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryDetails.EntryWarning> warnings) {
-            private static GroupedAttraction from(ItineraryGroupedAttractionSummary attraction) {
+            static GroupedAttraction from(ItineraryGroupedAttractionSummary attraction) {
                 return new GroupedAttraction(attraction.attractionId(), attraction.name(),
                         TripAttractionGroupDTO.valueOf(attraction.attractionGroup().name()), attraction.mustVisit(),
                         AttractionCategoryResponse.from(attraction.category()), attraction.infoFrom(),
@@ -155,7 +194,8 @@ public record GetItineraryResponse(
                     entry.tripNote(),
                     entry.outgoingTransfer() == null ? null : ItineraryTransferDTO.from(entry.outgoingTransfer()),
                     entry.warnings(), entry.groupedAttractions().stream().map(GroupedAttraction::from).toList(),
-                    entry.cityId(), entry.mainAttractionId());
+                    entry.cityId(), entry.mainAttractionId(), entry.alternativeId(),
+                    entry.alternativeOriginator() ? true : null);
         }
     }
 
@@ -185,10 +225,12 @@ public record GetItineraryResponse(
     }
 
     public static GetItineraryResponse from(ItineraryDetails itinerary) {
-        var days = itinerary.days().stream().map(Day::from).toList();
+        var statistics = ItineraryDayStatisticsSummary.forDays(itinerary.days());
+        var days = itinerary.days().stream().map(day -> Day.from(day, statistics.get(day.date()))).toList();
         var unscheduled = itinerary.unscheduledAttractions().stream().map(UnscheduledAttraction::from).toList();
         var notices = itinerary.changeNotices().stream().map(ChangeNotice::from).toList();
         return new GetItineraryResponse(itinerary.tripId(), itinerary.timeZone(), itinerary.lastCheckedAt(), days,
-                unscheduled, itinerary.checkState(), notices, itinerary.checkContext());
+                unscheduled, itinerary.checkState(), notices, itinerary.checkContext(),
+                itinerary.alternatives().stream().map(Alternative::from).toList());
     }
 }

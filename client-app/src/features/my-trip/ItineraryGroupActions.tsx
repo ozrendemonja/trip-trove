@@ -25,7 +25,14 @@ import {
 } from "./ItineraryTransfer";
 import type { GroupMemberEdit } from "./infra/ItinerarySchedulingApi";
 import { isLocalClock, readPlannedMinutes } from "./itineraryClocks";
-import { isAttractionEntry } from "./itineraryEntries";
+import {
+  destinationPathsOnDay,
+  entriesOnRoute,
+  canMoveMemberTo,
+  isGroupHost,
+  isMealEntry,
+  isIfPassingBy
+} from "./itineraryEntries";
 import {
   editKind,
   type ItineraryTimingEditing
@@ -38,7 +45,12 @@ export type GroupMemberChoice = {
   item: GroupMemberItem;
   trigger?: HTMLButtonElement;
 } & (
-  | { action: "extract-group-member"; date?: string; beforeEntryId?: number }
+  | {
+      action: "extract-group-member";
+      date?: string;
+      beforeEntryId?: number;
+      alternativeId?: number;
+    }
   | { action: "move-group-member"; destinationEntryId?: number }
   | { action: "edit-group-member-contribution" }
   | { action: "remove-group-member" }
@@ -118,6 +130,9 @@ export function GroupMemberDialog({
   const [beforeEntryId, setBeforeEntryId] = useState(
     extracting ? choice.beforeEntryId : undefined
   );
+  const [alternativeId, setAlternativeId] = useState(
+    extracting ? choice.alternativeId : undefined
+  );
   const [startTime, setStartTime] = useState("");
   const [destinationEntryId, setDestinationEntryId] = useState(
     moving ? choice.destinationEntryId : undefined
@@ -125,21 +140,37 @@ export function GroupMemberDialog({
   const [reviewedTransfers, setReviewedTransfers] =
     useState<ItineraryTransferRemovalResponse[]>();
   const [errorMessage, setErrorMessage] = useState<string>();
-  const day = days.find((item) => item.date === date);
+  const selectedDay = days.find((item) => item.date === date);
+  const paths = selectedDay
+    ? destinationPathsOnDay(selectedDay, days).filter(
+        (path) => path.alternativeId === undefined || isIfPassingBy(member)
+      )
+    : [];
+  const day = paths.find((path) => path.alternativeId === alternativeId);
   const index =
     beforeEntryId === undefined
       ? day?.entries.length
       : day?.entries.findIndex((entry) => entry.entryId === beforeEntryId);
-  const gap =
-    day && index !== undefined
-      ? transferBetweenEntries(day.entries[index - 1], day.entries[index])
-      : undefined;
+  const gap = (() => {
+    if (!day || index === undefined) return;
+    const route = entriesOnRoute(days, day);
+    const previous =
+      day.entries[index - 1] ??
+      route.findLast((entry) => entry.timing.start.slice(0, 10) < date);
+    const next =
+      day.entries[index] ??
+      route.find((entry) => entry.timing.start.slice(0, 10) > date);
+    return transferBetweenEntries(previous, next);
+  })();
   const transfers = reviewedTransfers ?? (gap ? [gap] : []);
   const destinations = moving
     ? days.flatMap((item) =>
         item.entries
-          .filter(isAttractionEntry)
-          .filter((entry) => entry.entryId !== entryId)
+          .filter(isGroupHost)
+          .filter(
+            (entry) =>
+              entry.entryId !== entryId && canMoveMemberTo(host, entry, member)
+          )
           .map((entry) => ({ entry, date: item.date }))
       )
     : [];
@@ -190,6 +221,7 @@ export function GroupMemberDialog({
         request: {
           date,
           beforeEntryId,
+          alternativeId,
           startTime: needsStart ? clock : undefined,
           transfersToRemoveAtInsertionPoint: transfers.length
             ? transfers.map(({ transfer }) => transfer)
@@ -233,6 +265,11 @@ export function GroupMemberDialog({
                 The host keeps its own allocation, start and lock. Correct the
                 source separately in the attraction&apos;s facts.
               </p>
+            ) : isMealEntry(host) ? (
+              <p>
+                {host.name} keeps its start and planned length. The trip note
+                stays with {name}.
+              </p>
             ) : (
               <p>
                 {host.name}&apos;s planned length will be reduced by{" "}
@@ -246,7 +283,7 @@ export function GroupMemberDialog({
                 unlocked.
               </p>
             )}
-            {moving && destination && (
+            {moving && destination && !isMealEntry(destination.entry) && (
               <p>
                 {destination.entry.name}&apos;s planned length will increase by{" "}
                 {contributionMinutes} min.
@@ -298,6 +335,7 @@ export function GroupMemberDialog({
                       disabled={!!pending}
                       onChange={(_event, { value }) => {
                         setDate(value);
+                        setAlternativeId(undefined);
                         setBeforeEntryId(undefined);
                         setStartTime("");
                         changeProposal();
@@ -310,6 +348,29 @@ export function GroupMemberDialog({
                       ))}
                     </Select>
                   </Field>
+                  {paths.length > 1 && (
+                    <Field label="Path">
+                      <Select
+                        value={alternativeId ?? ""}
+                        disabled={!!pending}
+                        onChange={(_event, { value }) => {
+                          setAlternativeId(value ? Number(value) : undefined);
+                          setBeforeEntryId(undefined);
+                          setStartTime("");
+                          changeProposal();
+                        }}
+                      >
+                        {paths.map((path) => (
+                          <option
+                            key={path.alternativeId ?? "main"}
+                            value={path.alternativeId ?? ""}
+                          >
+                            {path.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  )}
                   {!needsStart && (
                     <Field label="Position">
                       <Select
@@ -320,7 +381,11 @@ export function GroupMemberDialog({
                           changeProposal();
                         }}
                       >
-                        <option value="">End of day</option>
+                        <option value="">
+                          {alternativeId === undefined
+                            ? "End of day"
+                            : "Last on this day"}
+                        </option>
                         {day?.entries.map((entry) => (
                           <option key={entry.entryId} value={entry.entryId}>
                             Before {entry.name}

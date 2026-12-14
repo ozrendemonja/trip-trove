@@ -16,6 +16,7 @@ import type { ZoneReviewAction } from "./infra/PlanningApi";
 import { ItineraryTimeZoneInput } from "./ItineraryEntryDraft";
 import { clockOffset, localClock } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
+import { TransfersToRemoveList } from "./ItineraryTransfer";
 import type { ItineraryTimingEditing } from "./useItineraryTimingEdit";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
@@ -51,6 +52,102 @@ function TransferInterval({
   );
 }
 
+export function PlanChanges({ entries }: { entries?: Change[] }): ReactElement {
+  return (
+    <ul>
+      {entries?.map((change) => (
+        <li key={change.entryId ?? change.name}>
+          <Text weight="semibold">{change.name}</Text>
+          <div>
+            Before: <Interval timing={change.before} />
+          </div>
+          {change.beforeTransfer && (
+            <div>
+              <TransferInterval transfer={change.beforeTransfer} />
+            </div>
+          )}
+          <div>
+            After: <Interval timing={change.after} />
+          </div>
+          {(change.beforeTransfer || change.afterTransfer) && (
+            <div>
+              <TransferInterval transfer={change.afterTransfer} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function StayReviewDialog({
+  preview,
+  decide
+}: {
+  preview: Extract<ZoneReviewAction, { kind: "stay" }>["preview"];
+  decide: (decision?: string) => void;
+}): ReactElement {
+  const removing = preview.action === "REMOVE";
+  const notes = [
+    { label: "Stay note", note: preview.removedNotes?.stay },
+    { label: "Check-in entry note", note: preview.removedNotes?.checkIn },
+    { label: "Check-out entry note", note: preview.removedNotes?.checkOut }
+  ].filter(({ note }) => note);
+  return (
+    <Dialog open onOpenChange={(_event, { open }) => !open && decide()}>
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle>
+            {removing
+              ? `Remove stay at ${preview.name}?`
+              : "Review stay changes"}
+          </DialogTitle>
+          <DialogContent>
+            <Text block>
+              {removing
+                ? "Both check-in and check-out will be removed."
+                : `${preview.name}: ${preview.nights} ${preview.nights === 1 ? "night" : "nights"} from ${formatItineraryDate(preview.arrivalDate)}.`}{" "}
+              This does not change your booking.
+            </Text>
+            {notes.length > 0 && (
+              <>
+                <p>These notes will be deleted:</p>
+                <ul>
+                  {notes.map(({ label, note }) => (
+                    <li key={label}>
+                      {label}: {note}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {(preview.transfersToRemove.length > 0 ||
+              !!preview.boundaryTransfersToRemove?.length) && (
+              <>
+                <p>These transfers will be removed:</p>
+                <TransfersToRemoveList
+                  transfers={preview.transfersToRemove}
+                  boundaryTransfers={preview.boundaryTransfersToRemove}
+                />
+              </>
+            )}
+            <PlanChanges entries={preview.entries} />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => decide()}>Cancel</Button>
+            <Button
+              appearance="primary"
+              onClick={() => decide(preview.approval)}
+            >
+              {removing ? "Remove stay" : "Confirm changes"}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
 export function ItineraryZoneReviewDialog({
   action,
   decide
@@ -58,6 +155,42 @@ export function ItineraryZoneReviewDialog({
   action: ZoneReviewAction;
   decide: (decision?: string) => void;
 }): ReactElement {
+  if (action.kind === "stay")
+    return <StayReviewDialog preview={action.preview} decide={decide} />;
+  if (action.kind === "alternative") {
+    const { name, timing, transfersToRemove } = action.preview;
+    return (
+      <Dialog open onOpenChange={(_event, { open }) => !open && decide()}>
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Add alternative path?</DialogTitle>
+            <DialogContent>
+              <Text block>
+                {name}: {localClock(timing.start)} to {localClock(timing.end)}.
+                Take this alternative instead of the overlapping main-path
+                activities.
+              </Text>
+              {transfersToRemove.length > 0 && (
+                <>
+                  <p>These transfers will be removed:</p>
+                  <TransfersToRemoveList transfers={transfersToRemove} />
+                </>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => decide()}>Cancel</Button>
+              <Button
+                appearance="primary"
+                onClick={() => decide("create-alternative")}
+              >
+                Add alternative
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+    );
+  }
   const preview = action.kind !== "choice" ? action.preview : undefined;
   const choices = action.kind === "choice" ? action.choices : undefined;
   const differentPositions =
@@ -88,29 +221,7 @@ export function ItineraryZoneReviewDialog({
                     {preview.initialZone}
                   </p>
                 )}
-                <ul>
-                  {preview.entries?.map((change) => (
-                    <li key={change.entryId ?? change.name}>
-                      <Text weight="semibold">{change.name}</Text>
-                      <div>
-                        Before: <Interval timing={change.before} />
-                      </div>
-                      {change.beforeTransfer && (
-                        <div>
-                          <TransferInterval transfer={change.beforeTransfer} />
-                        </div>
-                      )}
-                      <div>
-                        After: <Interval timing={change.after} />
-                      </div>
-                      {(change.beforeTransfer || change.afterTransfer) && (
-                        <div>
-                          <TransferInterval transfer={change.afterTransfer} />
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <PlanChanges entries={preview.entries} />
               </>
             )}
             {choices && (

@@ -211,7 +211,13 @@ export const loadTripRangeImpact = async (
 ): Promise<TripRangeImpactResponse> => {
   const { data, error } = await getTripRangeImpact({
     path: { id: tripId },
-    query: { fromDate: range.fromDate, toDate: range.toDate },
+    query: {
+      fromDate: range.fromDate,
+      toDate: range.toDate,
+      intent: range.intent,
+      firstOccurrences: range.firstOccurrences,
+      secondOccurrences: range.secondOccurrences
+    },
     headers: { "x-api-version": "1" },
     cache: "no-store",
     signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
@@ -223,7 +229,12 @@ export const loadTripRangeImpact = async (
       { cause: error }
     );
   }
-  if (!Array.isArray(data.blockers)) {
+  if (
+    !Array.isArray(data.blockers) ||
+    !Array.isArray(data.movedDays) ||
+    typeof data.intentRequired !== "boolean" ||
+    (!data.intentRequired && !data.intent)
+  ) {
     throw new Error(
       "The server returned an invalid date preview. Review the dates again."
     );
@@ -346,14 +357,14 @@ export const updateTripAttraction = async (
   rating: Rating,
   reviewNote?: string
 ): Promise<void> => {
-  const { error } = await client.post({
+  const { response, error } = await client.post({
     url: `/trips/${tripId}/attractions/${attractionId}/review`,
     body: { rating, reviewNote },
     headers: { "x-api-version": "1", "Content-Type": "application/json" }
   });
 
-  if (error) {
-    throw new Error("Error while reviewing trip attraction");
+  if (!response?.ok) {
+    throw new Error("Error while reviewing trip attraction", { cause: error });
   }
 };
 
@@ -361,13 +372,13 @@ export const clearTripAttractionReview = async (
   tripId: number,
   attractionId: number
 ): Promise<void> => {
-  const { error } = await client.delete({
+  const { response, error } = await client.delete({
     url: `/trips/${tripId}/attractions/${attractionId}/review`,
     headers: { "x-api-version": "1" }
   });
 
-  if (error) {
-    throw new Error("Error while clearing attraction review");
+  if (!response?.ok) {
+    throw new Error("Error while clearing attraction review", { cause: error });
   }
 };
 
@@ -376,14 +387,14 @@ export const updateTripAttractionWouldVisitAgain = async (
   attractionId: number,
   wouldVisitAgain: boolean
 ): Promise<void> => {
-  const { error } = await client.put({
+  const { response, error } = await client.put({
     url: `/trips/${tripId}/attractions/${attractionId}/would-visit-again`,
     body: { wouldVisitAgain },
     headers: { "x-api-version": "1", "Content-Type": "application/json" }
   });
 
-  if (error) {
-    console.error("Error while updating would visit again", error);
+  if (!response?.ok) {
+    throw new Error("Error while updating would visit again", { cause: error });
   }
 };
 

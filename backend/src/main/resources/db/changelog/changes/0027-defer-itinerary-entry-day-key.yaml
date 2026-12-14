@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0027-defer-itinerary-entry-day-key
+      author: trip-trove
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE itinerary_entry ALTER CONSTRAINT itinerary_entry_trip_id_date_fkey
+                  DEFERRABLE INITIALLY DEFERRED;

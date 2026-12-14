@@ -1,151 +1,124 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+
+const cardFor = (page: Page, name: string): Locator =>
+  page
+    .locator(".attraction-item")
+    .filter({ has: page.getByRole("link", { name }) });
 
 test.beforeEach(async ({ page }) => {
   await page.goto(
     "http://localhost:6006/iframe.html?id=features-ai-table-components-board--review-mode"
   );
-
-  await expect(page.getByText("Eiffel Tower")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Review", exact: true })
+  ).toHaveAttribute("aria-current", "step");
 });
 
-test("Show board in Review mode with Review button active", async ({
+test("Attractions outside the Excluded column offer a rating and start unrated", async ({
   page
 }) => {
-  await expect(page.getByRole("button", { name: /Review/i })).toHaveAttribute(
-    "aria-current",
-    "step"
+  const tower = cardFor(page, "Eiffel Tower");
+  await expect(tower.getByRole("radio")).toHaveCount(5);
+  await expect(tower.getByRole("radio", { checked: true })).toHaveCount(0);
+  await expect(tower.getByRole("status")).toHaveText(
+    "If you went, how was it?"
   );
+
+  const excluded = cardFor(page, "La Défense Grande Arche");
+  await expect(excluded).toBeVisible();
+  await expect(excluded.getByRole("radiogroup")).toHaveCount(0);
   await expect(page).toHaveScreenshot();
 });
 
-test("Review button is visible when tripId is provided", async ({ page }) => {
-  await expect(page.getByRole("button", { name: /Review/i })).toBeVisible();
-  await expect(page).toHaveScreenshot();
-});
-
-test("Show review form with rating buttons and note input for each attraction", async ({
+test("Meaning and actions fit a 274px card without moving it during preview", async ({
   page
 }) => {
-  await expect(
-    page.getByRole("button", { name: "Disliked" }).first()
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Below Average" }).first()
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Average" }).first()
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Very Good" }).first()
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Excellent" }).first()
-  ).toBeVisible();
-  await expect(page).toHaveScreenshot();
+  await page.setViewportSize({ width: 1019, height: 900 });
+  const tower = cardFor(page, "Eiffel Tower");
+  const stars = tower.getByRole("radiogroup", { name: "Rating" });
+  const meaning = tower.getByRole("status");
+  const before = await tower.boundingBox();
+  expect(before?.width).toBeCloseTo(274, 0);
+
+  const meanings = [
+    { name: "Disliked", text: "I didn't like it. Skip it." },
+    { name: "Below Average", text: "It fell short. Not worth the time." },
+    { name: "Average", text: "It was fine. Worth it if passing by." },
+    { name: "Very Good", text: "I really enjoyed it. Worth seeing." },
+    { name: "Excellent", text: "A highlight of the trip. A must see." }
+  ];
+  for (const { name, text } of meanings) {
+    await stars.getByRole("radio", { name, exact: true }).hover();
+    await expect(meaning).toContainText(text);
+    expect(await tower.boundingBox()).toEqual(before);
+  }
+  await expect(stars.getByRole("radio", { checked: true })).toHaveCount(0);
+  const rightOfStars = await stars.evaluate(
+    (element) => element.getBoundingClientRect().right
+  );
+  const meaningLeft = await meaning.evaluate(
+    (element) => element.getBoundingClientRect().left
+  );
+  expect(meaningLeft).toBeGreaterThan(rightOfStars);
+  const starRows = await stars
+    .getByRole("radio")
+    .evaluateAll((radios) => [
+      ...new Set(radios.map((radio) => radio.getBoundingClientRect().top))
+    ]);
+  expect(starRows).toHaveLength(1);
+
+  const excellent = stars.getByRole("radio", { name: "Excellent" });
+  await excellent.click();
+  await expect(excellent).toBeChecked();
+  await expect(tower).toHaveClass(/in-trip/);
+  const actions = await tower
+    .getByRole("button", {
+      name: /^(Worth a revisit|\+ Review note|Clear rating)$/
+    })
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { left, right, top, height } = button.getBoundingClientRect();
+        return { left, right, top, centerY: Math.round(top + height / 2) };
+      })
+    );
+  expect(actions).toHaveLength(3);
+  const [revisit, note, clear] = actions;
+  expect(revisit.centerY).toBe(note.centerY);
+  expect(clear.centerY).toBe(note.centerY);
+  expect(revisit.right).toBeLessThan(note.left);
+  expect(note.right).toBeLessThan(clear.left);
+  const meaningBottom = await meaning.evaluate(
+    (element) => element.getBoundingClientRect().bottom
+  );
+  expect(revisit.top).toBeGreaterThan(meaningBottom);
+  const cardRight = await tower.evaluate(
+    (element) => element.getBoundingClientRect().right
+  );
+  expect(clear.right).toBeLessThan(cardRight);
+  await expect(tower).toHaveScreenshot();
 });
 
-test("Show Add to trip button in review form", async ({ page }) => {
-  await expect(
-    page.getByRole("button", { name: /Add to trip/i }).first()
-  ).toBeVisible();
-  await expect(page).toHaveScreenshot();
-});
-
-test("Select a rating in review form", async ({ page }) => {
-  await page.getByRole("button", { name: "Excellent" }).first().click();
-
-  await expect(
-    page.getByRole("button", { name: "Excellent" }).first()
-  ).toHaveAttribute("aria-pressed", "true");
-  await expect(page).toHaveScreenshot();
-});
-
-test("Attach attraction to trip when Add to trip is clicked", async ({
-  page
-}) => {
-  await page.getByRole("button", { name: "Excellent" }).first().click();
-  await page
-    .getByRole("button", { name: /Add to trip/i })
-    .first()
-    .click();
-
-  await expect(page.getByText("Excellent").first()).toBeVisible();
-  await expect(page.getByLabel("Remove from trip").first()).toBeVisible();
-  await expect(page).toHaveScreenshot();
-});
-
-test("Attach attraction with a note", async ({ page }) => {
-  await page.getByRole("button", { name: "Very Good" }).first().click();
-  await page
-    .getByPlaceholder("Trip note (optional, max 512 chars)")
-    .first()
-    .fill("Amazing view from the top");
-  await page
-    .getByRole("button", { name: /Add to trip/i })
-    .first()
-    .click();
-
-  await expect(page.getByText("Very Good").first()).toBeVisible();
-  await expect(page.getByText("Amazing view from the top")).toBeVisible();
-  await expect(page).toHaveScreenshot();
-});
-
-test("Detach attraction from trip when Remove button is clicked", async ({
-  page
-}) => {
-  await page.getByRole("button", { name: "Excellent" }).first().click();
-  await page
-    .getByRole("button", { name: /Add to trip/i })
-    .first()
-    .click();
-
-  await expect(page.getByLabel("Remove from trip").first()).toBeVisible();
-
-  const attraction = page.locator(".attraction-item", {
-    hasText: "Eiffel Tower"
-  });
-  await attraction.getByLabel("Remove from trip").click();
-
-  await expect(
-    attraction.getByRole("button", { name: /Add to trip/i })
-  ).toBeVisible();
-  await expect(page).toHaveScreenshot();
-});
-
-test("Record every rating emoji when attaching attractions", async ({
-  page
-}) => {
+test("One tap records each of the five ratings", async ({ page }) => {
   const ratings = [
-    { attraction: "Eiffel Tower", rating: "Disliked", badge: "😞 Disliked" },
-    {
-      attraction: "Louvre Museum",
-      rating: "Below Average",
-      badge: "😕 Below Average"
-    },
-    { attraction: "Tower of London", rating: "Average", badge: "😐 Average" },
-    {
-      attraction: "Borough Market",
-      rating: "Very Good",
-      badge: "😊 Very Good"
-    },
-    {
-      attraction: "Seine River Cruise",
-      rating: "Excellent",
-      badge: "🤩 Excellent"
-    }
+    { attraction: "Eiffel Tower", rating: "Disliked" },
+    { attraction: "Louvre Museum", rating: "Below Average" },
+    { attraction: "Tower of London", rating: "Average" },
+    { attraction: "Borough Market", rating: "Very Good" },
+    { attraction: "Seine River Cruise", rating: "Excellent" }
   ];
 
   for (const { attraction, rating } of ratings) {
-    const item = page.locator(".attraction-item", { hasText: attraction });
-    await item.getByRole("button", { name: rating, exact: true }).click();
-    await item.getByRole("button", { name: /Add to trip/i }).click();
+    const star = cardFor(page, attraction).getByRole("radio", {
+      name: rating,
+      exact: true
+    });
+    await star.click();
+    await expect(star).toBeChecked();
   }
-
-  for (const { attraction, badge } of ratings) {
-    await expect(
-      page.locator(".attraction-item", { hasText: attraction }).getByText(badge)
-    ).toBeVisible();
+  for (const { attraction, rating } of ratings) {
+    await expect(cardFor(page, attraction).getByRole("status")).toContainText(
+      rating
+    );
   }
-
   await expect(page).toHaveScreenshot({ fullPage: true });
 });

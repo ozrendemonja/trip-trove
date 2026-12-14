@@ -2,12 +2,25 @@ import { strFromU8, unzipSync } from "fflate";
 import type {
   AttractionEntry,
   GetItineraryResponse,
+  ItineraryDayStatisticsResponse,
   TypedItineraryEntryResponse
 } from "../../../clients/manager";
 import { buildItineraryDocument } from "../itineraryDocument";
 
 const trip = { name: "Portugal" };
 const exportedAt = new Date(2026, 11, 1, 10, 15);
+
+const emptyDayStatistics: ItineraryDayStatisticsResponse = {
+  sightseeingMinutes: 0,
+  walkingMinutes: 0,
+  walkingDistanceKm: 0,
+  walkingDistanceEstimated: false,
+  rideMinutes: 0,
+  mealMinutes: 0,
+  freeMinutes: 0,
+  attractionTypes: [],
+  meals: []
+};
 
 const square: AttractionEntry = {
   entryId: 1,
@@ -99,12 +112,18 @@ const itinerary: GetItineraryResponse = {
     }
   ],
   days: [
-    { id: 2, date: "2027-05-14", entries: [] },
+    {
+      id: 2,
+      date: "2027-05-14",
+      entries: [],
+      statistics: emptyDayStatistics
+    },
     {
       id: 1,
       date: "2027-05-13",
       note: "Dogovor ujutru",
-      entries: [square, meal]
+      entries: [square, meal],
+      statistics: emptyDayStatistics
     }
   ],
   unscheduledAttractions: [
@@ -345,9 +364,24 @@ test.each([
     const { xml } = await readDocument({
       ...itinerary,
       days: [
-        { id: 1, date: "2027-05-13", entries: [other, transport] },
-        { id: 2, date: "2027-05-14", entries: [] },
-        { id: 3, date: "2027-05-15", entries: [] }
+        {
+          id: 1,
+          date: "2027-05-13",
+          entries: [other, transport],
+          statistics: emptyDayStatistics
+        },
+        {
+          id: 2,
+          date: "2027-05-14",
+          entries: [],
+          statistics: emptyDayStatistics
+        },
+        {
+          id: 3,
+          date: "2027-05-15",
+          entries: [],
+          statistics: emptyDayStatistics
+        }
       ]
     });
     const lines = paragraphs(xml);
@@ -398,7 +432,12 @@ test.each([
   async ({ dates, heading }) => {
     const { xml } = await readDocument({
       ...itinerary,
-      days: dates.map((date, index) => ({ id: index + 1, date, entries: [] })),
+      days: dates.map((date, index) => ({
+        id: index + 1,
+        date,
+        entries: [],
+        statistics: emptyDayStatistics
+      })),
       unscheduledAttractions: []
     });
     expect(xml).toContain(`${heading} · Napravljeno`);

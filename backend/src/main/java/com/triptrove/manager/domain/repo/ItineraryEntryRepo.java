@@ -65,13 +65,24 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryTimingEditSummary(
-                entry, COALESCE(attraction.name, entry.itemDisplayName), item.visitTime, trip.from, trip.to, itinerary.timeZone,
-                COALESCE(members.lastPosition, 0), COALESCE(members.totalContribution, 0L))
+                entry, COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
+                item.visitTime, trip.from, trip.to, itinerary.timeZone,
+                COALESCE(members.lastPosition, 0), COALESCE(members.totalContribution, 0L),
+                CASE WHEN (entry.attractionId IS NULL OR (item.attractionGroup = SECONDARY AND NOT item.mustVisit))
+                    AND NOT EXISTS (
+                        SELECT 1 FROM ItineraryGroupedAttraction grouped
+                        JOIN TripAttraction groupedItem ON groupedItem.trip.id = grouped.tripId
+                            AND groupedItem.attraction.id = grouped.attractionId
+                        WHERE grouped.hostEntryId = entry.id
+                            AND (groupedItem.attractionGroup <> SECONDARY OR groupedItem.mustVisit)
+                    ) THEN true ELSE false END, alternative)
             FROM ItineraryEntry entry
             JOIN Itinerary itinerary ON itinerary.tripId = entry.tripId
             JOIN Trip trip ON trip.id = entry.tripId
             LEFT JOIN TripAttraction item ON item.trip = trip AND item.attraction.id = entry.attractionId
             LEFT JOIN item.attraction attraction
+            LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
+            LEFT JOIN ItineraryAlternative alternative ON alternative.id = entry.alternativeId
             LEFT JOIN (
                 SELECT member.hostEntryId AS hostId, MAX(member.position) AS lastPosition,
                     SUM(member.contributionMinutes) AS totalContribution
@@ -79,22 +90,30 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
                 GROUP BY member.hostEntryId
             ) members ON members.hostId = entry.id
             WHERE entry.tripId = :tripId
-            ORDER BY entry.timing.date, entry.position
+            ORDER BY entry.timing.date, entry.alternativeId NULLS FIRST, entry.position
             """)
     List<ItineraryTimingEditSummary> findTimingEditSummariesByTripId(Long tripId);
 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryRemovalSummary(
-                entry, COALESCE(attraction.name, entry.itemDisplayName), itinerary.lastCheckedAt, incoming,
-                COALESCE(fromAttraction.name, incoming.itemDisplayName), COALESCE(toAttraction.name, destination.itemDisplayName),
-                EXISTS (SELECT 1 FROM ItineraryGroupedAttraction member WHERE member.hostEntryId = entry.id))
+                entry, COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name), itinerary.lastCheckedAt, incoming,
+                COALESCE(fromAttraction.name, incoming.itemDisplayName, fromStay.booking.name),
+                COALESCE(toAttraction.name, destination.itemDisplayName, toStay.booking.name),
+                EXISTS (SELECT 1 FROM ItineraryGroupedAttraction member WHERE member.hostEntryId = entry.id),
+                stay, emptiedAlternative)
             FROM ItineraryEntry entry
             JOIN Itinerary itinerary ON itinerary.tripId = entry.tripId
             LEFT JOIN Attraction attraction ON attraction.id = entry.attractionId
+            LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             LEFT JOIN ItineraryEntry incoming ON incoming.outgoingTransfer.toEntryId = entry.id
             LEFT JOIN Attraction fromAttraction ON fromAttraction.id = incoming.attractionId
+            LEFT JOIN ItineraryStay fromStay ON fromStay.id = incoming.stayId
             LEFT JOIN ItineraryEntry destination ON destination.id = entry.outgoingTransfer.toEntryId
             LEFT JOIN Attraction toAttraction ON toAttraction.id = destination.attractionId
+            LEFT JOIN ItineraryStay toStay ON toStay.id = destination.stayId
+            LEFT JOIN ItineraryAlternative emptiedAlternative ON emptiedAlternative.id = entry.alternativeId
+                AND NOT EXISTS (SELECT 1 FROM ItineraryEntry retained
+                    WHERE retained.tripId = entry.tripId AND retained.alternativeId = entry.alternativeId AND retained.id <> entry.id)
             WHERE entry.tripId = :tripId AND entry.id = :entryId
             """)
     Optional<ItineraryRemovalSummary> findRemovalSummaryByTripIdAndEntryId(Long tripId, Long entryId);
@@ -103,14 +122,15 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
     @Query("""
             UPDATE ItineraryEntry entry SET entry.position = entry.position + :offset
             WHERE entry.tripId = :tripId AND entry.timing.date = :date AND entry.position >= :fromPosition
+                AND entry.alternativeId IS NOT DISTINCT FROM :alternativeId
             """)
-    void shiftPositionsFrom(Long tripId, LocalDate date, int fromPosition, int offset);
+    void shiftPositionsFrom(Long tripId, LocalDate date, Long alternativeId, int fromPosition, int offset);
 
     @Modifying
     @Query(value = """
             UPDATE itinerary_entry SET transfer_to_entry_id = NULL, transfer_mode = NULL,
                 transfer_minutes = NULL, transfer_note = NULL, transfer_destination_zone = NULL,
-                transfer_changed_since_check = true
+                transfer_distance_km = NULL, transfer_changed_since_check = true
             WHERE trip_id = :tripId AND id = :fromEntryId AND transfer_to_entry_id = :toEntryId
             """, nativeQuery = true)
     int disconnectTransfer(long tripId, long fromEntryId, long toEntryId);

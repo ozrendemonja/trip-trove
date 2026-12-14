@@ -18,9 +18,9 @@ public interface TripService {
 
     void updateTripName(Long id, String newName);
 
-    TripRangeImpactSummary getTripRangeImpact(Long id, LocalDate fromTrip, LocalDate toTrip);
+    TripRangeImpactDetails getTripRangeImpact(Long id, TripRangeChange change);
 
-    void updateTripRange(Long id, LocalDate fromTrip, LocalDate toTrip);
+    void updateTripRange(Long id, TripRangeChange change);
 
     void deleteTrip(Long id);
 

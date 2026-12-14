@@ -1,0 +1,11 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0035-retain-moved-itinerary-days
+      author: trip-trove
+      changes:
+        - addColumn:
+            tableName: itinerary_day
+            columns:
+              - column:
+                  name: move_notice
+                  type: jsonb

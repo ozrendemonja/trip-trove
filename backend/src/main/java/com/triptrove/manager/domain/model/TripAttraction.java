@@ -92,6 +92,10 @@ public class TripAttraction {
         this.status = TripAttractionStatus.PLANNED;
     }
 
+    public static boolean isIfPassingBy(TripAttractionGroup group, boolean mustVisit) {
+        return group == TripAttractionGroup.SECONDARY && !mustVisit;
+    }
+
     public static boolean isEligibleForScheduling(TripAttractionGroup group, LocalDateTime permanentlyClosedAt) {
         return (group == PRIMARY || group == SECONDARY) && permanentlyClosedAt == null;
     }

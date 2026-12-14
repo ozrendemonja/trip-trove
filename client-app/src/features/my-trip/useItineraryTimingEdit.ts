@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type {
   GetItineraryResponse,
   ItineraryItemFields,
+  ItineraryStayFields,
   TransportItemFields,
   TypedItineraryEntryResponse
 } from "../../clients/manager";
@@ -10,8 +11,10 @@ import {
   saveEntryEdit,
   saveItineraryInitialZone,
   saveItemAddition,
+  saveStay,
   type AddItemEdit,
-  type EntryEdit
+  type EntryEdit,
+  type StayEdit
 } from "./infra/ItinerarySchedulingApi";
 import {
   PLANNING_REQUEST_TIMEOUT_MS,
@@ -20,9 +23,15 @@ import {
   saveWithZoneReview
 } from "./infra/PlanningApi";
 import {
+  boundaryTransfer,
+  entriesOnPath,
   isAttractionEntry,
+  isStayEndpoint,
   locateAttraction,
-  type ItineraryEntry
+  scheduledAttractionIds,
+  stayEndpoints,
+  type ItineraryEntry,
+  type StayEndpoint
 } from "./itineraryEntries";
 import type { PlanningWorkspace } from "./useTripPlanningWorkspace";
 import {
@@ -49,7 +58,7 @@ type EditTarget =
   | { entryId: number; edit: EntryEdit }
   | {
       entryId?: undefined;
-      edit: AddItemEdit | InitialZoneEdit | VisitDurationEdit;
+      edit: AddItemEdit | InitialZoneEdit | VisitDurationEdit | StayEdit;
     };
 
 type PendingEdit = EditTarget & {
@@ -106,6 +115,10 @@ export interface ItineraryTimingEditing {
     edit: AddItemEdit,
     onReload: PendingEdit["onReload"]
   ) => Promise<EntryEditError | undefined>;
+  saveStay: (
+    edit: StayEdit,
+    onReload: PendingEdit["onReload"]
+  ) => Promise<EntryEditError | undefined>;
   correctInitialZone: (
     timeZone: string,
     onReload: PendingEdit["onReload"]
@@ -122,6 +135,91 @@ export interface ItineraryTimingEditing {
 
 const sameClock = (a: string, b: string): boolean =>
   a.padEnd(8, ":00") === b.padEnd(8, ":00");
+
+function stayMatches(
+  endpoint: StayEndpoint,
+  fields: ItineraryStayFields
+): boolean {
+  const { stay, name } = endpoint;
+  const matchesClock = (saved?: string, requested?: string): boolean =>
+    saved && requested ? sameClock(saved, requested) : saved === requested;
+  return (
+    name === fields.name &&
+    stay.arrivalDate === fields.arrivalDate &&
+    stay.nights === fields.nights &&
+    stay.note === fields.note &&
+    matchesClock(stay.checkInFrom, fields.checkInFrom) &&
+    matchesClock(stay.checkOutBy, fields.checkOutBy)
+  );
+}
+
+function stayEditIsReflected(
+  saved: GetItineraryResponse,
+  edit: StayEdit
+): boolean {
+  const successor = (endpoint: StayEndpoint): number | undefined => {
+    const day = saved.days.find(
+      ({ date }) => date === endpoint.timing.start.slice(0, 10)
+    );
+    const entries = entriesOnPath(day?.entries ?? [], endpoint.alternativeId);
+    const index = entries.indexOf(endpoint);
+    return index >= 0 ? entries[index + 1]?.entryId : undefined;
+  };
+  if (edit.action === "edit-stay") {
+    const endpoints = stayEndpoints(saved.days, edit.stayId);
+    const {
+      stay,
+      checkInNote,
+      checkOutNote,
+      checkInPosition,
+      checkOutPosition
+    } = edit.request;
+    return (
+      !!endpoints &&
+      stayMatches(endpoints.checkIn, stay) &&
+      endpoints.checkIn.note === checkInNote &&
+      endpoints.checkOut.note === checkOutNote &&
+      (!checkInPosition ||
+        successor(endpoints.checkIn) === checkInPosition.beforeEntryId) &&
+      (!checkOutPosition ||
+        successor(endpoints.checkOut) === checkOutPosition.beforeEntryId)
+    );
+  }
+  const {
+    stay,
+    beforeEntryId,
+    checkInStart,
+    checkOutStart,
+    timeZone,
+    alternativeId
+  } = edit.request;
+  const day = saved.days.find(({ date }) => date === stay.arrivalDate);
+  return (
+    day?.entries.some((entry) => {
+      if (
+        !isStayEndpoint(entry) ||
+        entry.kind !== "CHECK_IN" ||
+        edit.previousStayIds.has(entry.stay.stayId) ||
+        !stayMatches(entry, stay)
+      )
+        return false;
+      const endpoints = stayEndpoints(saved.days, entry.stay.stayId);
+      return (
+        !!endpoints &&
+        entry.alternativeId === alternativeId &&
+        successor(entry) === beforeEntryId &&
+        (!checkInStart ||
+          sameClock(localClock(entry.timing.start), checkInStart)) &&
+        (!checkOutStart ||
+          sameClock(
+            localClock(endpoints.checkOut.timing.start),
+            checkOutStart
+          )) &&
+        (!timeZone || saved.timeZone === timeZone)
+      );
+    }) ?? false
+  );
+}
 
 function itemMatches(
   entry: ItineraryEntry | undefined,
@@ -170,6 +268,22 @@ function editIsReflected(
   const entry = day?.entries.find((item) => item.entryId === entryId);
   if ("action" in edit) {
     if (edit.action === "initial-zone") return edit.timeZone === saved.timeZone;
+    if (edit.action === "alternative-transfer") {
+      const path = saved.alternatives?.find(
+        ({ alternativeId }) => alternativeId === edit.alternativeId
+      );
+      if (!path) return false;
+      const actual = boundaryTransfer(path, edit.direction);
+      const requested = edit.transfer;
+      return requested === undefined
+        ? actual === undefined
+        : actual?.mode === requested.mode &&
+            actual.minutes === requested.minutes &&
+            actual.distanceKm === requested.distanceKm &&
+            actual.note === requested.note;
+    }
+    if (edit.action === "add-stay" || edit.action === "edit-stay")
+      return stayEditIsReflected(saved, edit);
     if (edit.action === "visit-duration") {
       const target = locateAttraction(saved, edit.attractionId);
       return (
@@ -178,13 +292,26 @@ function editIsReflected(
     }
     if (edit.action === "add-item") {
       const { request, previousEntryIds } = edit;
-      const entries =
+      const dayEntries =
         saved.days.find((item) => item.date === request.date)?.entries ?? [];
+      const after = dayEntries.find(
+        ({ entryId }) => entryId === request.afterEntryId
+      );
+      const before = dayEntries.find(
+        ({ entryId }) => entryId === request.beforeEntryId
+      );
+      if (request.afterEntryId !== undefined && !after) return false;
+      if (request.beforeEntryId !== undefined && !before) return false;
+      const entries = entriesOnPath(
+        dayEntries,
+        before?.alternativeId ?? after?.alternativeId
+      );
       const predecessor = entries.findIndex(
         ({ entryId }) => entryId === request.afterEntryId
       );
       if (request.afterEntryId !== undefined && predecessor < 0) return false;
-      const added = entries[predecessor + 1];
+      const added =
+        entries[before ? entries.indexOf(before) - 1 : predecessor + 1];
       const fields = request.transport ?? request.item;
       return (
         fields !== undefined &&
@@ -198,10 +325,9 @@ function editIsReflected(
       );
     }
     if (edit.action === "edit-item") return itemMatches(entry, edit.request);
-    const attraction = entry && isAttractionEntry(entry) ? entry : undefined;
     if (edit.action === "edit-group-member-contribution") {
       return (
-        attraction?.groupedAttractions?.some(
+        entry?.groupedAttractions?.some(
           (member) =>
             member.attractionId === edit.attractionId &&
             member.contributionMinutes === edit.request.contributionMinutes
@@ -209,7 +335,7 @@ function editIsReflected(
       );
     }
     if (edit.action === "reorder-group") {
-      const members = attraction?.groupedAttractions;
+      const members = entry?.groupedAttractions;
       const { attractionIds } = edit.request;
       return (
         members?.length === attractionIds.length &&
@@ -220,7 +346,7 @@ function editIsReflected(
     }
     if (edit.action === "join") {
       return (
-        attraction?.groupedAttractions?.some(
+        entry?.groupedAttractions?.some(
           (member) => member.attractionId === edit.request.attractionId
         ) === true
       );
@@ -229,7 +355,6 @@ function editIsReflected(
       return saved.days.some(({ entries }) =>
         entries.some(
           (host) =>
-            isAttractionEntry(host) &&
             host.entryId === edit.destinationEntryId &&
             host.groupedAttractions?.some(
               (member) => member.attractionId === edit.attractionId
@@ -238,9 +363,11 @@ function editIsReflected(
       );
     }
     if (edit.action === "extract-group-member") {
-      const { date, beforeEntryId, startTime } = edit.request;
-      const entries =
-        saved.days.find((item) => item.date === date)?.entries ?? [];
+      const { date, beforeEntryId, startTime, alternativeId } = edit.request;
+      const entries = entriesOnPath(
+        saved.days.find((item) => item.date === date)?.entries ?? [],
+        alternativeId
+      );
       const index = entries.findIndex(
         (item) =>
           isAttractionEntry(item) && item.attractionId === edit.attractionId
@@ -255,13 +382,8 @@ function editIsReflected(
     }
     if (edit.action === "remove-group-member") {
       return !saved.days.some(({ entries }) =>
-        entries.some(
-          (host) =>
-            isAttractionEntry(host) &&
-            (host.attractionId === edit.attractionId ||
-              host.groupedAttractions?.some(
-                (member) => member.attractionId === edit.attractionId
-              ))
+        entries.some((host) =>
+          scheduledAttractionIds(host).includes(edit.attractionId)
         )
       );
     }
@@ -273,14 +395,17 @@ function editIsReflected(
         transfer?.toEntryId === edit.toEntryId &&
         transfer.mode === edit.transfer.mode &&
         transfer.minutes === edit.transfer.minutes &&
+        transfer.distanceKm === edit.transfer.distanceKm &&
         transfer.note === edit.transfer.note &&
         transfer.destinationZone === edit.transfer.destinationZone
       );
     }
     if (!day || !entry || day.date !== edit.position.date) return false;
-    const index = day.entries.indexOf(entry);
+    const entries = entriesOnPath(day.entries, edit.position.alternativeId);
+    const index = entries.indexOf(entry);
     return (
-      day.entries[index + 1]?.entryId ===
+      index >= 0 &&
+      entries[index + 1]?.entryId ===
         (edit.position.beforeEntryId ?? undefined) &&
       (edit.position.startOffset === undefined ||
         edit.position.startOffset === clockOffset(entry.timing.start))
@@ -430,6 +555,11 @@ export function useItineraryTimingEdit(
               review
             );
           }
+          if (
+            proposal.edit.action === "add-stay" ||
+            proposal.edit.action === "edit-stay"
+          )
+            return saveStay(tripId, proposal.edit, review);
           return saveItemAddition(tripId, proposal.edit.request, review);
         }, workspace.reviewZone);
         if (!committed) {
@@ -474,6 +604,7 @@ export function useItineraryTimingEdit(
     setClockInput,
     save: (entryId, edit, onReload) => submit({ entryId, edit }, onReload),
     addItem: (edit, onReload) => submit({ edit }, onReload),
+    saveStay: (edit, onReload) => submit({ edit }, onReload),
     correctInitialZone: (timeZone, onReload) =>
       submit({ edit: { action: "initial-zone", timeZone } }, onReload),
     saveVisitDuration: (attractionId, duration, onReload) =>

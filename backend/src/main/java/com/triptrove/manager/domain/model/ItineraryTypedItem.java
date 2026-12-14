@@ -17,12 +17,19 @@ public record ItineraryTypedItem(
     }
 
     public ItineraryTypedItem {
-        if (kind == ItineraryItemKind.TRANSPORT) {
+        if (kind == null) {
+            throw new IllegalArgumentException("A typed item requires a kind");
+        }
+        if (kind.isStayEndpoint()) {
+            if (name != null || transport != null) {
+                throw new IllegalArgumentException("A stay endpoint has neither its own name nor a transport route");
+            }
+        } else if (kind == ItineraryItemKind.TRANSPORT) {
             if (transport == null || name != null) {
                 throw new IllegalArgumentException("A transport item needs a route instead of a separate name");
             }
         } else {
-            if (kind == null || transport != null || name == null || name.isBlank() || name.length() > 255) {
+            if (transport != null || name == null || name.isBlank() || name.length() > 255) {
                 throw new IllegalArgumentException("A named item needs a kind and a name of at most 255 characters");
             }
             name = name.strip();

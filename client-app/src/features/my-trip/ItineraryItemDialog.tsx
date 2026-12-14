@@ -58,6 +58,7 @@ import {
   timelineClockLabels
 } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
+import { entriesOnPath } from "./itineraryEntries";
 import {
   editKind,
   type ItineraryTimingEditing
@@ -65,9 +66,12 @@ import {
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
 type Day = GetItineraryResponse["days"][number];
-type Kind = TypedItineraryEntryResponse["kind"];
+type Kind = Exclude<
+  TypedItineraryEntryResponse["kind"],
+  "CHECK_IN" | "CHECK_OUT"
+>;
 export type ItineraryItemMenuChoice = (
-  kind: Kind,
+  kind: Kind | "STAY",
   trigger: HTMLButtonElement | null
 ) => void;
 
@@ -78,8 +82,9 @@ export type ItemChoice = { trigger: HTMLButtonElement | null } & (
       date: string;
       dayLabel: string;
       afterEntryId?: number;
+      beforeEntryId?: number;
     }
-  | { action: "edit-item"; item: TypedItineraryEntryResponse }
+  | { action: "edit-item"; item: TypedItineraryEntryResponse & { kind: Kind } }
 );
 
 const mealChoices = [
@@ -94,7 +99,7 @@ const itemLabels = {
   TRANSPORT: "transport"
 } satisfies Record<Kind, string>;
 
-const useEditorStyles = makeStyles({
+export const useItineraryDialogStyles = makeStyles({
   surface: {
     display: "flex",
     flexDirection: "column",
@@ -137,7 +142,7 @@ function SavedTiming({
 }: {
   item: TypedItineraryEntryResponse;
 }): ReactElement {
-  const classes = useEditorStyles();
+  const classes = useItineraryDialogStyles();
   const { start, end } = timelineClockLabels(
     item.timing,
     item.transport?.destinationZone
@@ -212,6 +217,12 @@ export function ItineraryItemMenu({
           </MenuItem>
           <MenuItem
             disabled={blocked}
+            onClick={() => onChoose("STAY", trigger.current)}
+          >
+            Stay...
+          </MenuItem>
+          <MenuItem
+            disabled={blocked}
             onClick={() => onChoose("OTHER", trigger.current)}
           >
             Other item...
@@ -245,7 +256,7 @@ export function ItineraryItemDialog({
   onSaved: (message: string) => void;
 }): ReactElement {
   const classes = useClasses();
-  const editor = useEditorStyles();
+  const editor = useItineraryDialogStyles();
   const headingId = useId();
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -254,12 +265,33 @@ export function ItineraryItemDialog({
   const kind = choice.action === "add-item" ? choice.kind : choice.item.kind;
   const isTransport = kind === "TRANSPORT";
   const day = days.find(({ date }) => date === addition?.date);
-  const previous = day?.entries.find(
-    ({ entryId }) => entryId === addition?.afterEntryId
+  const afterAnchor = days
+    .flatMap(({ entries }) => entries)
+    .find(({ entryId }) => entryId === addition?.afterEntryId);
+  const earlierAlternativeAnchor =
+    afterAnchor?.alternativeId !== undefined &&
+    day !== undefined &&
+    days
+      .filter(({ date }) => date < day.date)
+      .flatMap(({ entries }) =>
+        entriesOnPath(entries, afterAnchor.alternativeId)
+      )
+      .at(-1) === afterAnchor;
+  const previous =
+    afterAnchor &&
+    (earlierAlternativeAnchor ||
+      afterAnchor.timing.start.startsWith(`${day?.date}T`))
+      ? afterAnchor
+      : undefined;
+  const prepending = addition?.beforeEntryId !== undefined;
+  const next = day?.entries.find(
+    ({ entryId }) => entryId === addition?.beforeEntryId
   );
-  const positionClock = previous?.timing.end.startsWith(`${day?.date}T`)
-    ? localClock(previous.timing.end)
-    : undefined;
+  const positionClock = next
+    ? localClock(next.timing.start)
+    : previous?.timing.end.startsWith(`${day?.date}T`)
+      ? localClock(previous.timing.end)
+      : undefined;
   const initialMeal =
     addition && kind === "MEAL" && positionClock
       ? suggestedMeal(positionClock)
@@ -291,13 +323,26 @@ export function ItineraryItemDialog({
       entryId === currentItem?.entryId && editKind(edit) === choice.action
   );
   const needsClock =
-    addition !== undefined && addition.afterEntryId === undefined;
+    addition !== undefined &&
+    !prepending &&
+    (addition.afterEntryId === undefined ||
+      (earlierAlternativeAnchor && !positionClock));
   const needsZone = addition !== undefined && !timeZone;
+  const positionChanged =
+    !day ||
+    (prepending
+      ? next?.alternativeId === undefined ||
+        day.entries.find(
+          ({ alternativeId }) => alternativeId === next.alternativeId
+        ) !== next
+      : addition?.afterEntryId === undefined
+        ? day.entries.some((entry) => entry.alternativeId === undefined)
+        : !previous);
   const positionError =
     addition &&
-    (!day || (needsClock ? day.entries.length > 0 : !previous)
+    (positionChanged
       ? "The insertion position changed. Close this form and choose it again."
-      : previous && !positionClock
+      : previous && !positionClock && !needsClock
         ? "The previous entry ends on another date. Choose another position or day."
         : undefined);
   const shorter = failure?.maximumPlannedMinutes;
@@ -305,7 +350,10 @@ export function ItineraryItemDialog({
   const name = values.name.trim();
   const origin = values.origin.trim();
   const destination = values.destination.trim();
-  const canChooseDestination = permitsDestinationZone(values.mode);
+  const canChooseDestination =
+    (currentItem?.alternativeId ??
+      previous?.alternativeId ??
+      next?.alternativeId) === undefined && permitsDestinationZone(values.mode);
   const route =
     values.mode &&
     origin &&
@@ -321,7 +369,7 @@ export function ItineraryItemDialog({
             : undefined
         }
       : undefined;
-  const usingArrival = isTransport && values.deriveFromArrival;
+  const usingArrival = isTransport && !prepending && values.deriveFromArrival;
   const arrival =
     usingArrival && values.arrivalDate && isLocalClock(values.arrivalTime)
       ? { endDate: values.arrivalDate, endTime: values.arrivalTime }
@@ -359,7 +407,12 @@ export function ItineraryItemDialog({
   const save = (): void => {
     if (!valid) return;
     const shared = {
-      fixedStart: currentItem?.fixedStart ?? false,
+      fixedStart:
+        currentItem?.fixedStart ??
+        (isTransport &&
+          (values.mode === "TRAIN" ||
+            values.mode === "FLIGHT" ||
+            values.mode === "BOAT")),
       note: values.note || undefined
     };
     const fields: TransportItemFields | ItineraryItemFields | undefined =
@@ -399,6 +452,7 @@ export function ItineraryItemDialog({
             request: {
               date: addition.date,
               afterEntryId: addition.afterEntryId,
+              beforeEntryId: addition.beforeEntryId,
               startTime: needsClock ? values.startTime : undefined,
               timeZone: needsZone ? values.timeZone.trim() : undefined,
               kind,
@@ -481,7 +535,7 @@ export function ItineraryItemDialog({
         <Caption1>
           {addition.dayLabel}
           {positionClock &&
-            ` · ${isTransport ? "Departs" : "Starts"} at ${positionClock}`}
+            ` · ${prepending ? "Ends" : isTransport ? "Departs" : "Starts"} at ${positionClock}`}
         </Caption1>
       )}
       {currentItem && <SavedTiming item={currentItem} />}
@@ -579,20 +633,22 @@ export function ItineraryItemDialog({
             </Field>
           </div>
           {!anchor && destinationZoneField}
-          <Field label={anchor ? undefined : "Set timing with"}>
-            <RadioGroup
-              aria-label={anchor ? "Set timing with" : undefined}
-              layout="horizontal"
-              value={usingArrival ? "arrival" : "length"}
-              disabled={!!pending}
-              onChange={(_event, { value }) =>
-                update({ deriveFromArrival: value === "arrival" })
-              }
-            >
-              <Radio value="length" label="Planned length" />
-              <Radio value="arrival" label="Arrival date and time" />
-            </RadioGroup>
-          </Field>
+          {!prepending && (
+            <Field label={anchor ? undefined : "Set timing with"}>
+              <RadioGroup
+                aria-label={anchor ? "Set timing with" : undefined}
+                layout="horizontal"
+                value={usingArrival ? "arrival" : "length"}
+                disabled={!!pending}
+                onChange={(_event, { value }) =>
+                  update({ deriveFromArrival: value === "arrival" })
+                }
+              >
+                <Radio value="length" label="Planned length" />
+                <Radio value="arrival" label="Arrival date and time" />
+              </RadioGroup>
+            </Field>
+          )}
         </>
       ) : (
         <Field

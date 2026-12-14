@@ -771,7 +771,9 @@ export default function makeServer(options?: {
           return {
             currentFromDate,
             currentToDate,
-            shiftBlocked: false,
+            intent: "KEEP_DATES",
+            intentRequired: false,
+            movedDays: [],
             blockers: []
           } satisfies TripRangeImpactResponse;
         },

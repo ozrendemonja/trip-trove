@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0034-allow-full-itinerary-removal-labels
+      author: trip-trove
+      changes:
+        - modifyDataType:
+            tableName: itinerary_entry_removal
+            columnName: subject
+            newDataType: VARCHAR(2048)

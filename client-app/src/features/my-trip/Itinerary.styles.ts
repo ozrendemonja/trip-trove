@@ -91,7 +91,13 @@ export const useClasses = makeStyles({
     margin: 0,
     padding: 0,
     listStyleType: "none",
-    gap: tokens.spacingVerticalXS
+    gap: tokens.spacingVerticalXS,
+    "& [data-pool-insert=before]": {
+      boxShadow: `0 -3px ${tokens.colorBrandBackground}`
+    },
+    "& [data-pool-insert=after]": {
+      boxShadow: `0 3px ${tokens.colorBrandBackground}`
+    }
   },
   unscheduledCard: {
     minWidth: 0,
@@ -208,12 +214,22 @@ export const useClasses = makeStyles({
   },
   activeDropTarget: { outline: `2px solid ${tokens.colorBrandBackground}` },
   activeDropDate: { backgroundColor: tokens.colorBrandBackground },
+  dayHeader: {
+    position: "relative",
+    "@media (min-width: 601px) and (hover: hover) and (pointer: fine)": {
+      "&:not(:hover):not(:focus-within) > button:not([aria-expanded=true])": {
+        opacity: 0
+      }
+    }
+  },
+  dayMenuTrigger: {
+    position: "absolute",
+    insetInlineEnd: 0,
+    insetBlockStart: 0
+  },
   dayHeading: {
     margin: 0,
     textAlign: "center"
-  },
-  dayDivider: {
-    flexGrow: 0
   },
   dayLabel: {
     display: "flex",
@@ -268,14 +284,13 @@ export const useClasses = makeStyles({
   timeline: {
     "--clock-width": "max(48px, 5.5ch)",
     ":has([data-clock-seconds])": { "--clock-width": "8.5ch" },
-    "--rail-width": "28px",
+    "--rail-width": "max(28px, calc(14px + var(--alternative-lanes, 0px)))",
     "--rail-start": `calc(var(--clock-width) + ${tokens.spacingHorizontalS})`,
     "--body-start": `calc(var(--rail-start) + var(--rail-width) + ${tokens.spacingHorizontalS})`,
     position: "relative",
     display: "grid",
     margin: 0,
     padding: 0,
-    listStyleType: "none",
     rowGap: tokens.spacingVerticalXXS,
     "::before": {
       content: '""',
@@ -287,6 +302,24 @@ export const useClasses = makeStyles({
       width: "2px",
       backgroundColor: tokens.colorNeutralStroke2
     }
+  },
+  pathList: {
+    display: "contents",
+    listStyleType: "none"
+  },
+  alternativePath: {
+    "& > :first-child": { minHeight: "20px" },
+    "& > :last-child": { paddingBlockEnd: "18px" }
+  },
+  alternativeRails: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    pointerEvents: "none",
+    fill: "none",
+    stroke: tokens.colorNeutralStroke2,
+    strokeWidth: 2
   },
   transferLine: {
     justifySelf: "start",
@@ -414,6 +447,7 @@ export const useClasses = makeStyles({
     placeItems: "center",
     width: "16px",
     height: "20px",
+    marginInlineStart: "var(--alternative-offset, 0px)",
     backgroundColor: tokens.colorNeutralBackground1,
     color: tokens.colorNeutralForeground2,
     "& svg": { width: "16px", height: "16px" }
@@ -557,7 +591,8 @@ export const useClasses = makeStyles({
   },
   timelineConnector: {
     position: "relative",
-    paddingInlineStart: "var(--rail-start)"
+    paddingInlineStart:
+      "calc(var(--rail-start) + var(--alternative-offset, 0px))"
   },
   gapItemActions: {
     display: "flex",

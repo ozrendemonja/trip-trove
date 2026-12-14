@@ -57,7 +57,7 @@ test("Show Review step for a loaded trip", async ({ page }) => {
   await expect(page).toHaveScreenshot();
 });
 
-test("Switch to Review mode and show review forms", async ({ page }) => {
+test("Switch to Review mode from the trip header", async ({ page }) => {
   await page.getByRole("button", { name: /Review/i }).click();
 
   await expect(page.getByRole("button", { name: /Review/i })).toHaveAttribute(
@@ -184,7 +184,7 @@ test("Search modal is closed when close icon is clicked", async ({ page }) => {
   await expect(page).toHaveScreenshot();
 });
 
-test("Attach attraction in Review mode after loading attractions", async ({
+test("Rate an attraction in Review mode after loading attractions", async ({
   page
 }) => {
   await openAddAttractions(page);
@@ -199,17 +199,19 @@ test("Attach attraction in Review mode after loading attractions", async ({
     page.getByRole("button", { name: "Edit", exact: true })
   ).toHaveAttribute("aria-current", "step");
   await page.getByRole("button", { name: /Review/i }).click();
-  await page.getByRole("button", { name: "Excellent" }).first().click();
-  await page
-    .getByRole("button", { name: /Add to trip/i })
-    .first()
-    .click();
-
-  await expect(page.getByLabel("Remove from trip").first()).toBeVisible();
+  const attraction = page.locator(".attraction-item").filter({
+    has: page.getByRole("link", { name: "Casino of Monte-Carlo" })
+  });
+  const excellent = attraction.getByRole("radio", { name: "Excellent" });
+  await excellent.click();
+  await expect(excellent).toBeChecked();
+  await expect(
+    attraction.getByRole("button", { name: "Clear rating" })
+  ).toBeVisible();
   await expect(page).toHaveScreenshot();
 });
 
-test("Detach attraction in Review mode after attaching it", async ({
+test("Clear a rating in Review mode without removing the attraction", async ({
   page
 }) => {
   await openAddAttractions(page);
@@ -224,22 +226,18 @@ test("Detach attraction in Review mode after attaching it", async ({
     page.getByRole("button", { name: "Edit", exact: true })
   ).toHaveAttribute("aria-current", "step");
   await page.getByRole("button", { name: /Review/i }).click();
-  await page.getByRole("button", { name: "Excellent" }).first().click();
-  await page
-    .getByRole("button", { name: /Add to trip/i })
-    .first()
-    .click();
-
-  await expect(page.getByLabel("Remove from trip").first()).toBeVisible();
-
-  const attraction = page.locator(".attraction-item", {
-    hasText: "Casino Square"
+  const attraction = page.locator(".attraction-item").filter({
+    has: page.getByRole("link", { name: "Casino of Monte-Carlo" })
   });
-  await attraction.getByLabel("Remove from trip").click();
+  const excellent = attraction.getByRole("radio", { name: "Excellent" });
+  await excellent.click();
+  await expect(excellent).toBeChecked();
+  await attraction.getByRole("button", { name: "Clear rating" }).click();
 
-  await expect(
-    attraction.getByRole("button", { name: /Add to trip/i })
-  ).toBeVisible();
+  await expect(excellent).not.toBeChecked();
+  await expect(attraction.getByRole("status")).toHaveText(
+    "If you went, how was it?"
+  );
   await expect(page).toHaveScreenshot();
 });
 
@@ -589,6 +587,20 @@ test("Trip header stays put when a step adds the vertical scrollbar", async ({
   const header = page.getByRole("region", { name: "Trip overview" });
   const edit = header.getByRole("button", { name: "Edit", exact: true });
   const review = header.getByRole("button", { name: "Review", exact: true });
+  const attraction = page.locator(".attraction-item").filter({
+    has: page.getByRole("link", { name: "Casino of Monte-Carlo" })
+  });
+
+  // Give Review real content tall enough to scroll, independently of form height.
+  await review.click();
+  await attraction.getByRole("radio", { name: "Excellent" }).click();
+  await attraction.getByRole("button", { name: "+ Review note" }).click();
+  const note = attraction.getByRole("textbox", { name: "Review note" });
+  await note.fill("A useful observation from this visit.\n".repeat(7));
+  await note.press("Control+Enter");
+  const editNote = attraction.getByRole("button", { name: "Edit review note" });
+  await expect(editNote).toBeVisible();
+
   await edit.click();
   await expect(edit).toHaveAttribute("aria-current", "step");
   expect(
@@ -601,9 +613,7 @@ test("Trip header stays put when a step adds the vertical scrollbar", async ({
   const before = await header.boundingBox();
 
   await review.click();
-  await expect(
-    page.getByRole("button", { name: "Excellent", exact: true })
-  ).toBeVisible();
+  await expect(editNote).toBeVisible();
   expect(
     await page.evaluate(
       () =>

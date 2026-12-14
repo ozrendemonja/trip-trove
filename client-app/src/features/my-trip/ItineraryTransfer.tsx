@@ -17,6 +17,7 @@ import {
   useId
 } from "@fluentui/react-components";
 import {
+  Add16Regular,
   Airplane20Regular,
   PersonWalking20Regular,
   VehicleBus20Regular,
@@ -29,16 +30,25 @@ import {
 } from "@fluentui/react-icons";
 import { useRef, useState, type ReactElement } from "react";
 import type {
+  ItineraryBoundaryRemovalResponse,
   ItineraryTransferDto,
   ItineraryTransferRemovalResponse,
   TransportRouteDto,
-  UpdateItineraryTransferRequest
+  UpdateItineraryBoundaryTransferRequest
 } from "../../clients/manager";
 import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
 import { useClasses } from "./Itinerary.styles";
 import { ItineraryTimeZoneInput } from "./ItineraryEntryDraft";
-import type { ItineraryEntry } from "./itineraryEntries";
-import type { ItineraryTimingEditing } from "./useItineraryTimingEdit";
+import {
+  boundaryTransfer,
+  type BoundaryDirection,
+  type ItineraryAlternative,
+  type ItineraryEntry
+} from "./itineraryEntries";
+import {
+  editKind,
+  type ItineraryTimingEditing
+} from "./useItineraryTimingEdit";
 
 type Mode = ItineraryTransferDto["mode"];
 type TransportMode = TransportRouteDto["mode"];
@@ -72,12 +82,70 @@ export const permitsDestinationZone = (mode?: Mode): boolean =>
   mode !== "METRO" &&
   mode !== "TRAM";
 
-const transferLabel = ({
+export const transferLabel = ({
   mode,
   minutes,
-  destinationZone
-}: ItineraryTransferDto): string =>
-  `${modes[mode].label} · ${minutes}m${destinationZone ? ` · ${destinationZone}` : ""}`;
+  destinationZone,
+  distanceKm
+}: Pick<
+  ItineraryTransferDto,
+  "mode" | "minutes" | "destinationZone" | "distanceKm"
+>): string =>
+  `${modes[mode].label} · ${minutes}m${distanceKm === undefined ? "" : ` · ${distanceKm} km`}${destinationZone ? ` · ${destinationZone}` : ""}`;
+
+const boundaryLabel = (direction: BoundaryDirection): string =>
+  direction === "INCOMING" ? "Incoming transfer" : "Outgoing transfer";
+
+type BoundaryTarget = {
+  alternative: ItineraryAlternative;
+  direction: BoundaryDirection;
+  endpoint: ItineraryEntry;
+};
+
+export type TransferTarget =
+  { from: ItineraryEntry; to: ItineraryEntry } | BoundaryTarget;
+
+export const transferEndpoint = (target: TransferTarget): ItineraryEntry =>
+  "from" in target ? target.from : target.endpoint;
+
+export const transferEditKind = (
+  target: TransferTarget
+): "transfer" | "alternative-transfer" =>
+  "from" in target ? "transfer" : "alternative-transfer";
+
+const boundaryTitle = ({ direction, endpoint }: BoundaryTarget): string =>
+  `${boundaryLabel(direction)} ${direction === "INCOMING" ? "before" : "after"} ${endpoint.name}`;
+
+export function BoundaryTransferLine({
+  target,
+  blocked,
+  onEdit
+}: {
+  target: BoundaryTarget;
+  blocked: boolean;
+  onEdit: (trigger: HTMLButtonElement) => void;
+}): ReactElement {
+  const classes = useClasses();
+  const transfer = boundaryTransfer(target.alternative, target.direction);
+  const Icon = transfer ? modes[transfer.mode].Icon : Add16Regular;
+  const title = boundaryTitle(target);
+  const label = boundaryLabel(target.direction).toLowerCase();
+  return (
+    <Button
+      appearance="subtle"
+      size="small"
+      className={classes.transferLine}
+      icon={<Icon />}
+      aria-haspopup="dialog"
+      aria-label={`${transfer ? "Edit" : "Add"} ${title[0].toLowerCase()}${title.slice(1)}`}
+      aria-description={transfer ? transferLabel(transfer) : undefined}
+      disabledFocusable={blocked}
+      onClick={({ currentTarget }) => onEdit(currentTarget)}
+    >
+      {transfer ? transferLabel(transfer) : `Add ${label}`}
+    </Button>
+  );
+}
 
 export function transfersForEntryRemoval(
   entries: ItineraryEntry[],
@@ -135,26 +203,37 @@ export function TransferLine({
 }
 
 export function TransferEditor({
-  from,
-  to,
+  target,
   editing,
   onClose,
   onSaved
 }: {
-  from: ItineraryEntry;
-  to: ItineraryEntry;
+  target: TransferTarget;
   editing: ItineraryTimingEditing;
   onClose: () => void;
   onSaved: (message: string) => void;
 }): ReactElement {
   const classes = useClasses();
-  const title = `Transfer from ${from.name} to ${to.name}`;
-  const existing = from.outgoingTransfer;
+  const boundary = "alternative" in target ? target : undefined;
+  const endpoint = transferEndpoint(target);
+  const title =
+    "from" in target
+      ? `Transfer from ${target.from.name} to ${target.to.name}`
+      : boundaryTitle(target);
+  const existing =
+    "from" in target
+      ? target.from.outgoingTransfer
+      : boundaryTransfer(target.alternative, target.direction);
   const [mode, setMode] = useState<Mode | undefined>(existing?.mode);
   const [minutes, setMinutes] = useState(existing?.minutes.toString() ?? "");
   const [note, setNote] = useState(existing?.note ?? "");
+  const [distance, setDistance] = useState(
+    existing?.distanceKm?.toString() ?? ""
+  );
   const [destinationZone, setDestinationZone] = useState(
-    existing?.destinationZone ?? ""
+    "from" in target
+      ? (target.from.outgoingTransfer?.destinationZone ?? "")
+      : ""
   );
   const formId = useId("transfer-form");
   const form = useRef<HTMLFormElement>(null);
@@ -164,23 +243,43 @@ export function TransferEditor({
   const message =
     rejections.find(
       ({ entryId, edit }) =>
-        entryId === from.entryId &&
-        "action" in edit &&
-        edit.action === "transfer"
+        entryId === endpoint.entryId &&
+        editKind(edit) === transferEditKind(target)
     )?.message ?? saveError;
   const minutesValid =
     /^\d+$/.test(minutes) && Number(minutes) <= 2_147_483_647;
-  const valid = !!mode && minutesValid && note.length <= 512;
+  const distanceValid = !distance || /^\d{1,9}(\.\d{1,3})?$/.test(distance);
+  const valid = !!mode && minutesValid && note.length <= 512 && distanceValid;
   const canChooseDestination =
-    permitsDestinationZone(mode) && minutesValid && Number(minutes) > 0;
+    !boundary &&
+    endpoint.alternativeId === undefined &&
+    permitsDestinationZone(mode) &&
+    minutesValid &&
+    Number(minutes) > 0;
   useSaveShortcut(() => form.current?.requestSubmit(), !pending);
 
-  const save = (transfer?: UpdateItineraryTransferRequest): void => {
+  const save = (transfer?: UpdateItineraryBoundaryTransferRequest): void => {
     setSaveError(undefined);
     void editing
       .save(
-        from.entryId,
-        { action: "transfer", toEntryId: to.entryId, transfer },
+        endpoint.entryId,
+        "from" in target
+          ? {
+              action: "transfer",
+              toEntryId: target.to.entryId,
+              transfer: transfer && {
+                ...transfer,
+                destinationZone: canChooseDestination
+                  ? destinationZone.trim() || undefined
+                  : undefined
+              }
+            }
+          : {
+              action: "alternative-transfer",
+              alternativeId: target.alternative.alternativeId,
+              direction: target.direction,
+              transfer
+            },
         (_saved, _recovery, applied) => {
           if (!applied) return;
           onSaved(`${title} ${transfer ? "saved" : "removed"}.`);
@@ -210,9 +309,7 @@ export function TransferEditor({
                   mode,
                   minutes: Number(minutes),
                   note: note || undefined,
-                  destinationZone: canChooseDestination
-                    ? destinationZone.trim() || undefined
-                    : undefined
+                  distanceKm: distance ? Number(distance) : undefined
                 });
               }}
             >
@@ -246,6 +343,21 @@ export function TransferEditor({
                   value={minutes}
                   disabled={!!pending}
                   onChange={(_event, { value }) => setMinutes(value)}
+                />
+              </Field>
+              <Field
+                label="Distance (km)"
+                validationMessage={
+                  !distanceValid
+                    ? "Enter a non-negative distance with up to three decimal places."
+                    : undefined
+                }
+              >
+                <Input
+                  inputMode="decimal"
+                  value={distance}
+                  disabled={!!pending}
+                  onChange={(_event, { value }) => setDistance(value)}
                 />
               </Field>
               {canChooseDestination && (
@@ -321,9 +433,11 @@ export function TransferEditor({
 }
 
 export function TransfersToRemoveList({
-  transfers
+  transfers,
+  boundaryTransfers = []
 }: {
   transfers: ItineraryTransferRemovalResponse[];
+  boundaryTransfers?: ItineraryBoundaryRemovalResponse["transfers"];
 }): ReactElement {
   return (
     <ul aria-label="Transfers to remove">
@@ -334,23 +448,33 @@ export function TransfersToRemoveList({
           {transfer.note && <Caption1 block>{transfer.note}</Caption1>}
         </li>
       ))}
+      {boundaryTransfers.map(({ alternativeId, direction, transfer }) => (
+        <li key={`${alternativeId}:${direction}`}>
+          <Text weight="semibold">{boundaryLabel(direction)}</Text>
+          <Caption1 block>{transferLabel(transfer)}</Caption1>
+          {transfer.note && <Caption1 block>{transfer.note}</Caption1>}
+        </li>
+      ))}
     </ul>
   );
 }
 
 export function TransfersToRemoveDialog({
   transfers,
+  boundaryTransfers,
   scheduling,
   blocked,
   onCancel,
   onConfirm
 }: {
   transfers: ItineraryTransferRemovalResponse[];
+  boundaryTransfers?: ItineraryBoundaryRemovalResponse["transfers"];
   scheduling?: boolean;
   blocked: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }): ReactElement {
+  const removesTransfers = transfers.length > 0 || !!boundaryTransfers?.length;
   return (
     <Dialog
       open
@@ -360,15 +484,18 @@ export function TransfersToRemoveDialog({
       <DialogSurface>
         <DialogBody>
           <DialogTitle>
-            {transfers.length
+            {removesTransfers
               ? "Remove disconnected transfers?"
               : "Review the changed transfer consequences"}
           </DialogTitle>
           <DialogContent>
-            {transfers.length ? (
+            {removesTransfers ? (
               <>
                 <p>This change would remove the following transfers:</p>
-                <TransfersToRemoveList transfers={transfers} />
+                <TransfersToRemoveList
+                  transfers={transfers}
+                  boundaryTransfers={boundaryTransfers}
+                />
               </>
             ) : (
               <p>No transfers would be removed now.</p>

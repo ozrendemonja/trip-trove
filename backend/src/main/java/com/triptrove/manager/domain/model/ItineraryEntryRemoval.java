@@ -21,7 +21,7 @@ public class ItineraryEntryRemoval {
     @Column(nullable = false)
     private LocalDate date;
 
-    @Column(nullable = false, length = 513)
+    @Column(nullable = false, length = Attraction.NAME_MAX_LENGTH)
     private String subject;
 
     @Column(name = "following_starts_pushed", nullable = false)

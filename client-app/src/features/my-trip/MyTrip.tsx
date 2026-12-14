@@ -1,4 +1,5 @@
 import {
+  Badge,
   Button,
   Dialog,
   DialogActions,
@@ -30,6 +31,7 @@ import {
   useParams,
   type BlockerFunction
 } from "react-router";
+import type { UpdateTripRangeRequest } from "../../clients/manager";
 import Navigation from "../../shared/navigation/Navigation";
 import {
   fetchTripById,
@@ -72,6 +74,7 @@ import { entryTargetId } from "./TimelineEntry";
 import { ItineraryCheckControls } from "./ItineraryCheckControls";
 import { ItineraryDownload } from "./ItineraryDownload";
 import { ItineraryZoneReviewDialog } from "./ItineraryZoneDialogs";
+import EditTripDetails from "./EditTripDetails";
 import { useItineraryCheck } from "./useItineraryCheck";
 import type { PlanningFeedback } from "./useTripPlanningSave";
 import {
@@ -104,6 +107,17 @@ const unavailableCheckReason = (
     return "Inspect the saved note before checking the itinerary.";
   if (itinerary.dayNotes.draft)
     return "Finish or cancel editing the note before checking the itinerary.";
+  if (itinerary.dayMove.recovery)
+    return "Inspect the saved day plans before checking the itinerary.";
+  if (itinerary.dayMove.activity || itinerary.dayMove.review)
+    return "Finish or cancel the day move before checking the itinerary.";
+  if (itinerary.dayContentsRemoval.recovery)
+    return "Inspect the saved day plans before checking the itinerary.";
+  if (
+    itinerary.dayContentsRemoval.activity ||
+    itinerary.dayContentsRemoval.review
+  )
+    return "Finish or cancel removing the day plans before checking the itinerary.";
   if (planningBlocked)
     return "Finish or resolve the pending planning change first.";
   if (itinerary.loading) return "Wait for the saved itinerary to load.";
@@ -129,7 +143,13 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     useTripPlanningWorkspace(planningGuard);
   const [trip, setTrip] = useState<Trip & { hasItineraryContent: boolean }>();
   const [boardSave, setBoardSave] = useState<PlanningFeedback>();
+  const [dateEditorTrigger, setDateEditorTrigger] =
+    useState<HTMLButtonElement>();
+  const [unconfirmedDates, setUnconfirmedDates] =
+    useState<UpdateTripRangeRequest>();
   const planningBlocked =
+    !!dateEditorTrigger ||
+    !!unconfirmedDates ||
     boardSave?.state === "saving" ||
     (boardSave?.state === "error" &&
       (!!boardSave.unconfirmed ||
@@ -335,6 +355,15 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
   const pendingTimingEdit = itinerary.timingEditing.pending;
   const noteDraft = itinerary.dayNotes.draft;
   const { refresh: refreshItinerary, checkForUpdates } = itinerary;
+  const remainingAttractions = useMemo(
+    () =>
+      new Set(
+        itinerary.saved?.unscheduledAttractions.map(
+          ({ attractionId }) => attractionId
+        )
+      ),
+    [itinerary.saved]
+  );
   const check = useItineraryCheck(
     currentTripId,
     itinerary.saved?.checkContext,
@@ -349,6 +378,16 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
   const refreshAfterBoardRemoval = useCallback(() => {
     void refreshItinerary();
   }, [refreshItinerary]);
+  const closeDateEditor = (): void => {
+    setDateEditorTrigger(undefined);
+    requestAnimationFrame(() => {
+      if (dateEditorTrigger?.isConnected) dateEditorTrigger.focus();
+    });
+  };
+  const reflectSavedTripDates = (updated: Trip): void => {
+    setTrip((current) => current && { ...current, ...updated });
+    void refreshItinerary();
+  };
   const headerTrip = trip && {
     ...trip,
     startDate: itinerary.days[0]?.date ?? trip.startDate,
@@ -385,13 +424,18 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     !!entryDraft?.activity ||
     !!check.activity ||
     !!pendingTimingEdit?.activity ||
-    !!noteDraft?.activity;
+    !!noteDraft?.activity ||
+    itinerary.dayMove.activity ||
+    itinerary.dayContentsRemoval.activity;
   const unconfirmed =
     !!boardSave?.unconfirmed ||
     !!entryDraft?.unconfirmed ||
     check.unconfirmed ||
     pendingTimingEdit?.recovery === "unconfirmed" ||
-    noteDraft?.recovery === "unconfirmed";
+    noteDraft?.recovery === "unconfirmed" ||
+    !!itinerary.dayMove.recovery ||
+    !!itinerary.dayContentsRemoval.recovery ||
+    !!unconfirmedDates;
   const hasPrepareChanges =
     boardMode === "prepare" && (prepareDraft.count > 0 || !!prepareDraft.error);
   const rejected =
@@ -404,6 +448,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     hasPrepareChanges ||
     hasDrafts ||
     rejected ||
+    !!dateEditorTrigger ||
     itinerary.timingEditing.hasClockInputs ||
     !!entryDraft ||
     !!noteDraft;
@@ -516,7 +561,12 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
 
   const renderScheduledStatus = (attractionId: number): React.ReactNode => {
     const target = itinerary.scheduledEntries.get(attractionId);
-    if (!target) return null;
+    if (!target)
+      return remainingAttractions.has(attractionId) ? (
+        <Badge appearance="outline" color="informative">
+          Still to schedule
+        </Badge>
+      ) : null;
     return (
       <Link
         inline
@@ -544,6 +594,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     itinerary.timingEditing.discardDrafts();
     if (entryDraft) itinerary.scheduling.cancel();
     itinerary.dayNotes.cancel();
+    if (dateEditorTrigger) closeDateEditor();
     if (boardSave?.state === "error" || hasPrepareChanges) {
       boardRef.current?.discard();
     }
@@ -611,6 +662,15 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
                       refresh={() => refreshItinerary({ protectDrafts: true })}
                     />
                   )}
+                  {unconfirmedDates && !dateEditorTrigger && (
+                    <Button
+                      onClick={({ currentTarget }) =>
+                        setDateEditorTrigger(currentTarget)
+                      }
+                    >
+                      Inspect saved trip dates
+                    </Button>
+                  )}
                   {boardMode === "prepare" && (
                     <SearchAttractionsModal
                       text="Trip Planner"
@@ -660,6 +720,11 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
                   staleMessage="Scheduled status may be out of date."
                 />
               ))}
+            {planOpen && itinerary.saved && (
+              <Text as="p" weight="semibold">
+                {`${itinerary.scheduledEntries.size} scheduled \u00b7 ${remainingAttractions.size} still to schedule`}
+              </Text>
+            )}
             <Board
               key={tripId}
               ref={boardRef}
@@ -686,10 +751,15 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
               <ItineraryContent
                 itinerary={itinerary}
                 boardPlaceOrder={boardPlaceOrder}
+                onReorderPool={(id, anchorId, side) =>
+                  boardRef.current?.reorderWithinColumn(id, anchorId, side) ??
+                  Promise.resolve(false)
+                }
                 prepareBlocked={planningBlocked || check.locked}
                 onEditTripData={(attractionId) =>
                   void changeMode("edit", { attractionId })
                 }
+                onEditTripDates={setDateEditorTrigger}
                 onPrepare={() => {
                   if (planningBlocked || check.locked || pendingTimingEdit)
                     return;
@@ -703,6 +773,17 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
           <Spinner label="Loading trip" />
         )}
       </main>
+      {dateEditorTrigger && headerTrip && (
+        <EditTripDetails
+          trip={headerTrip}
+          isOpen
+          unconfirmedDates={unconfirmedDates}
+          onDateSaveStateChange={setUnconfirmedDates}
+          onSavedDatesInspected={reflectSavedTripDates}
+          onDismiss={closeDateEditor}
+          onUpdateClick={reflectSavedTripDates}
+        />
+      )}
       {zoneReview && <ItineraryZoneReviewDialog {...zoneReview} />}
       <Dialog
         open={

@@ -17,7 +17,13 @@ import type {
 import { useClasses } from "./Itinerary.styles";
 import { clockOffset, localClock } from "./itineraryClocks";
 import {
+  canMoveMemberTo,
+  entriesOnPath,
   isAttractionEntry,
+  isGroupHost,
+  isMealEntry,
+  type GroupHost,
+  type DayPath,
   type ItineraryAttraction,
   type ItineraryEntry
 } from "./itineraryEntries";
@@ -30,9 +36,17 @@ export type GroupedAttraction = NonNullable<
 
 export type GroupMemberItem = {
   kind: "member";
-  host: AttractionEntry;
+  host: GroupHost;
   member: GroupedAttraction;
 };
+
+export const canDropMember = (
+  item: GroupMemberItem,
+  host?: GroupHost
+): boolean =>
+  host
+    ? canMoveMemberTo(item.host, host, item.member)
+    : !isMealEntry(item.host);
 
 export type DraggedItineraryItem =
   | { kind: "pool"; attraction: Attraction }
@@ -186,7 +200,7 @@ export function useItineraryCard({
           return;
         }
         didDrag.current = true;
-        dataTransfer.effectAllowed = item.kind === "pool" ? "copy" : "move";
+        dataTransfer.effectAllowed = item.kind === "pool" ? "copyMove" : "move";
         dataTransfer.setData(
           "application/x-trip-trove-itinerary",
           subject.name
@@ -229,7 +243,7 @@ export function useItineraryCard({
 export function groupedDropTarget(
   event: DragEvent<HTMLElement>,
   day: Day
-): { host: AttractionEntry; memberIndex?: number } | undefined {
+): { host: GroupHost; memberIndex?: number } | undefined {
   if (!(event.target instanceof Element)) return;
   const hostTarget = event.target.closest<HTMLElement>(
     "[data-itinerary-group-host]"
@@ -237,7 +251,7 @@ export function groupedDropTarget(
   const host = day.entries.find(
     (entry) => entry.entryId === Number(hostTarget?.dataset.itineraryGroupHost)
   );
-  if (!host || !isAttractionEntry(host)) return;
+  if (!host || !isGroupHost(host)) return;
   const memberTarget = event.target.closest<HTMLElement>(
     "[data-itinerary-group-member-index]"
   );
@@ -249,7 +263,7 @@ export function groupedDropTarget(
   };
 }
 
-export function dropSlot(event: DragEvent<HTMLElement>, day: Day): number {
+export function dropSlot(event: DragEvent<HTMLElement>, day: DayPath): number {
   const target = event.target;
   if (target instanceof Element) {
     const slot = target.closest<HTMLElement>("[data-itinerary-slot]");
@@ -264,7 +278,7 @@ export function dropSlot(event: DragEvent<HTMLElement>, day: Day): number {
   }
   // The column header and whitespace between rows also have a position.
   const entries = event.currentTarget.querySelectorAll<HTMLElement>(
-    "[data-itinerary-entry-index]"
+    "[data-itinerary-path='main'] [data-itinerary-entry-index]"
   );
   for (const entry of entries) {
     const { top, height } = entry.getBoundingClientRect();
@@ -276,16 +290,19 @@ export function dropSlot(event: DragEvent<HTMLElement>, day: Day): number {
 
 export function gapSuggestion(
   days: readonly Day[],
-  day: Day,
+  day: DayPath,
   slot: number
 ): Pick<ScheduleAttractionRequest, "startTime" | "startOffset"> {
   const previous =
     day.entries[slot - 1] ??
     days
       .findLast(
-        (candidate) => candidate.date < day.date && candidate.entries.length
+        (candidate) =>
+          candidate.date < day.date &&
+          entriesOnPath(candidate.entries, day.alternativeId).length
       )
-      ?.entries.at(-1);
+      ?.entries.filter((entry) => entry.alternativeId === day.alternativeId)
+      .at(-1);
   if (!previous?.timing.end.startsWith(`${day.date}T`)) return {};
   const { end, repeatedEnd } = previous.timing;
   const hasJourneyZones = days.some(({ entries }) =>

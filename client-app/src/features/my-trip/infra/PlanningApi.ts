@@ -26,6 +26,11 @@ export class BoardRemovalReviewError extends PlanningSaveError {}
 
 export type ZoneReviewAction =
   | { kind: "preview"; preview: NonNullable<ErrorResponse["zonePreview"]> }
+  | { kind: "stay"; preview: NonNullable<ErrorResponse["stayPreview"]> }
+  | {
+      kind: "alternative";
+      preview: NonNullable<ErrorResponse["alternativePreview"]>;
+    }
   | {
       kind: "blocked";
       preview: NonNullable<ErrorResponse["zonePreview"]>;
@@ -36,6 +41,14 @@ export type ZoneReviewAction =
 export type RequestZoneReview = (
   action: ZoneReviewAction
 ) => Promise<string | undefined>;
+
+export const itineraryZoneReviewHeader = (
+  approval: string,
+  offsets: Iterable<readonly [number, string]>
+): string | undefined =>
+  [approval, ...Array.from(offsets, ([id, offset]) => `${id}=${offset}`)].join(
+    ";"
+  ) || undefined;
 
 export class ZoneReviewRequired extends PlanningSaveError {
   constructor(
@@ -66,6 +79,25 @@ export function requireZoneReview(
     );
   }
   if (response?.status !== 409) return;
+  if (error.alternativePreview) {
+    const preview = error.alternativePreview;
+    if (!preview.timing?.start || !preview.timing.end) {
+      throw new PlanningSaveError(
+        "The alternative preview is incomplete. Try again.",
+        false
+      );
+    }
+    throw new ZoneReviewRequired(
+      { kind: "alternative", preview },
+      error.errorMessage ?? "Review the proposed alternative path."
+    );
+  }
+  if (error.stayPreview) {
+    throw new ZoneReviewRequired(
+      { kind: "stay", preview: error.stayPreview },
+      error.errorMessage ?? "Review the proposed stay changes."
+    );
+  }
   if (error.zonePreview) {
     if (!error.zonePreview.approval || !error.zonePreview.entries) {
       throw new PlanningSaveError(
@@ -104,18 +136,18 @@ export async function saveWithZoneReview(
   let approval = "";
   const offsets = new Map<number, string>();
   while (true) {
-    const header = [
-      approval,
-      ...Array.from(offsets, ([entryId, offset]) => `${entryId}=${offset}`)
-    ].join(";");
     try {
-      await submit(header || undefined);
+      await submit(itineraryZoneReviewHeader(approval, offsets));
       return true;
     } catch (error) {
       if (!(error instanceof ZoneReviewRequired) || !requestReview) throw error;
       const decision = await requestReview(error.action);
       if (decision === undefined) return false;
-      if (error.action.kind === "preview") {
+      if (
+        error.action.kind === "preview" ||
+        error.action.kind === "stay" ||
+        error.action.kind === "alternative"
+      ) {
         approval = decision;
       } else if (error.action.kind === "choice") {
         offsets.set(error.action.choices.entryId ?? 0, decision);
@@ -137,7 +169,7 @@ const requestFor = (
       return {
         method: "PUT",
         url: `${trip}/range`,
-        body: { fromDate: change.fromDate, toDate: change.toDate }
+        body: change.range
       };
     case "attach":
       return {

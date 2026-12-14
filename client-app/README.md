@@ -9,6 +9,9 @@ To lock an entry's start, hover over the entry or tab to **Lock** under its
 clocks. A locked start shows **Fixed**; select it to unlock. On touchscreens
 **Lock** stays visible. For any entry, **Actions > Edit timing...** also lets
 you change its planned length.
+New train, flight and boat items start **Fixed** so a longer visit cannot
+silently push back a scheduled departure. Other modes start unlocked.
+Editing an existing journey preserves its lock.
 
 Click an attraction's name to see its facts or edit its suggested **Visit
 duration** (for example, `1h 30m-2h`). Saving updates that trip's board too;
@@ -31,8 +34,23 @@ remaining attractions; collapsing it does not change the trip.
 Drag a card onto a day or between two entries; a line marks where it will land.
 To add a card without dragging, hover over it or tab to its **+** and choose a
 day. On touchscreens the **+** stays visible.
+Within the same city and board group, drag a card above or below another
+card, or use **+ > Move up/down in this city**. The order is shared with
+Edit and Plan. To take a scheduled attraction off a day without removing it
+from the trip, drag it back into **Unscheduled** and confirm the removal.
 Grouped attractions sit on a smaller line under **In this entry**. Hover over
 a grouped attraction or tab to it to reveal its actions. On touchscreens the
 menu button stays visible. Removing a member that returns to the unscheduled
 list opens its city and puts focus back on that attraction.
 To move a scheduled entry without dragging, use **Actions > Move to day...**.
+
+Name a **Meal** after the restaurant if you like. Use **Add food or drink**
+on the meal, or drag a dish or drink onto it. These attractions share the
+meal's time: no separate clock, duration or Brief stop is needed. Returning
+one to **Unscheduled** does not shorten the meal. Food and Drink have no
+working-hours or visit-duration fields on the Edit board; Eatery and
+Beverage Spot keep both. Standalone scheduling still works as before.
+
+**Plan** shows how many attractions are scheduled and how many still need a
+place. Look for **Still to schedule** on an eligible card, or select
+**Scheduled · Day N** to jump to its entry, including the meal hosting a dish.

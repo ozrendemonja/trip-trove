@@ -45,7 +45,7 @@ public record ItineraryZonePreview(String approval, String previousInitialZone, 
         }
     }
 
-    private static String fingerprint(Object... values) {
+    static String fingerprint(Object... values) {
         try {
             var digest = MessageDigest.getInstance("SHA-256");
             for (var value : values) {

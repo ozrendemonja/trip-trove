@@ -1,6 +1,7 @@
 package com.triptrove.manager.domain.repo;
 
 import com.triptrove.manager.domain.model.AttractionCategory;
+import com.triptrove.manager.domain.model.ItineraryBoundaryTransfer;
 import com.triptrove.manager.domain.model.ItineraryDetails.AttractionEntrySummary;
 import com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary;
 import com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary.GroupedSourceChangeSummary;
@@ -10,6 +11,10 @@ import com.triptrove.manager.domain.model.ItineraryDetails.EntryWarning;
 import com.triptrove.manager.domain.model.ItineraryDetails.UnscheduledAttractionSummary;
 import com.triptrove.manager.domain.model.ItineraryEntryRemoval;
 import com.triptrove.manager.domain.model.ItineraryGroupedAttractionSummary;
+import com.triptrove.manager.domain.model.ItineraryItemKind;
+import com.triptrove.manager.domain.model.ItineraryMovedDayDetails;
+import com.triptrove.manager.domain.model.ItineraryStayBooking;
+import com.triptrove.manager.domain.model.ItineraryStayDetails;
 import com.triptrove.manager.domain.model.ItineraryTiming;
 import com.triptrove.manager.domain.model.ItineraryTransfer;
 import com.triptrove.manager.domain.model.ItineraryTransferSummary;
@@ -30,7 +35,7 @@ import java.util.List;
 import static com.triptrove.manager.domain.model.ItineraryDetails.ChangeNoticeSummary.Reason.*;
 
 public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastCheckedAt,
-                                   Long itineraryDayId, LocalDate itineraryDate, String dayNote,
+                                   Long itineraryDayId, LocalDate itineraryDate, String dayNote, ItineraryMovedDayDetails dayMove,
                                    Long attractionId, String attractionName, String cityName, String regionName, String countryName,
                                    Integer cityId, Long mainAttractionId,
                                    TripAttractionGroup boardColumn, Boolean mustVisit, AttractionCategory category,
@@ -48,7 +53,11 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                                    Long hostEntryId, Integer memberPosition, Integer contributionMinutes,
                                    Boolean memberIncludedInLastCheck, Boolean memberJoinedSinceLastCheck,
                                    WatchedSourceSnapshot memberWatchedSourceBaseline, ItineraryTypedItem typedItem,
-                                   Boolean itemChangedSinceCheck, boolean datesChangedSinceCheck, String checkContext) {
+                                   Boolean itemChangedSinceCheck, boolean datesChangedSinceCheck, boolean dayContentsMovedSinceCheck,
+                                   String checkContext,
+                                   Long stayId, ItineraryStayBooking booking, LocalDate arrivalDate, LocalDate checkOutDate,
+                                   Long alternativeId, Boolean alternativeOriginator,
+                                   ItineraryBoundaryTransfer incomingBoundary, ItineraryBoundaryTransfer outgoingBoundary) {
     boolean hasBoardAttraction() {
         return attractionId != null;
     }
@@ -75,34 +84,38 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
         }
         var transfer = entryTransfer == null ? null : new ItineraryTransferSummary(entryId, entryTransfer);
         var missingTransfer = nextEntryId != null && entryTransfer == null;
+        var groupedAttractions = members.stream()
+                .map(member -> member.toGroupedAttractionSummary(typedItem == null ? member.contributionMinutes : null)).toList();
         if (typedItem != null) {
+            var stay = stayId == null ? null : ItineraryStayDetails.between(stayId, arrivalDate, checkOutDate, booking);
             return new TypedItineraryEntrySummary(entryId, typedItem, entryFixedStart, entryTiming, transfer,
-                    missingTransfer ? List.of(EntryWarning.MISSING_TRANSFER) : List.of());
+                    missingTransfer ? List.of(EntryWarning.MISSING_TRANSFER) : List.of(), groupedAttractions, stay, alternativeId);
         }
-        var groupedAttractions = members.stream().map(ItineraryAndBoardRow::toGroupedAttractionSummary).toList();
         var hostMinutes = entryTiming.plannedMinutes()
                 - groupedAttractions.stream().mapToInt(ItineraryGroupedAttractionSummary::contributionMinutes).sum();
         return new AttractionEntrySummary(entryId, attractionId, attractionName, boardColumn, mustVisit,
                 category, infoFrom, entryPosition, entryFixedStart, entryTiming, workingHours, visitDuration, tripNote,
                 transfer, warnings(hostMinutes, missingTransfer), groupedAttractions,
-                cityId, mainAttractionId);
+                cityId, mainAttractionId, alternativeId, Boolean.TRUE.equals(alternativeOriginator));
     }
 
-    private ItineraryGroupedAttractionSummary toGroupedAttractionSummary() {
+    private ItineraryGroupedAttractionSummary toGroupedAttractionSummary(Integer allocatedMinutes) {
         return new ItineraryGroupedAttractionSummary(attractionId, attractionName, boardColumn, mustVisit, category,
-                infoFrom, contributionMinutes, workingHours, visitDuration, tripNote, warnings(contributionMinutes, false));
+                infoFrom, contributionMinutes, workingHours, visitDuration, tripNote, warnings(allocatedMinutes, false));
     }
 
-    private List<EntryWarning> warnings(int allocatedMinutes, boolean missingTransfer) {
+    private List<EntryWarning> warnings(Integer allocatedMinutes, boolean missingTransfer) {
         var warnings = new ArrayList<EntryWarning>(3);
         if (permanentlyClosedAt != null) {
             warnings.add(EntryWarning.PERMANENTLY_CLOSED);
         }
-        var sourceRange = VisitDuration.parse(visitDuration);
-        if (sourceRange.isEmpty()) {
-            warnings.add(EntryWarning.UNUSABLE_SOURCE_DURATION);
-        } else if (!sourceRange.get().contains(allocatedMinutes)) {
-            warnings.add(EntryWarning.PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE);
+        if (allocatedMinutes != null) {
+            var sourceRange = VisitDuration.parse(visitDuration);
+            if (sourceRange.isEmpty()) {
+                warnings.add(EntryWarning.UNUSABLE_SOURCE_DURATION);
+            } else if (!sourceRange.get().contains(allocatedMinutes)) {
+                warnings.add(EntryWarning.PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE);
+            }
         }
         if (missingTransfer) {
             warnings.add(EntryWarning.MISSING_TRANSFER);
@@ -119,8 +132,15 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
         }
         var memberChanges = members.stream().map(ItineraryAndBoardRow::toGroupedSourceChange)
                 .filter(change -> !change.sourceChanges().isEmpty()).toList();
-        return new ChangeNoticeSummary(entryId, typedItem == null ? attractionName : typedItem.displayName(), entryDate,
+        return new ChangeNoticeSummary(entryId, entryName(), entryDate,
                 hasBeenChecked ? entryChangeReasons(members) : List.of(), sourceBaseline, sourceChanges, memberChanges);
+    }
+
+    private String entryName() {
+        if (booking != null) {
+            return (typedItem.kind() == ItineraryItemKind.CHECK_IN ? "Check-in: " : "Check-out: ") + booking.name();
+        }
+        return typedItem == null ? attractionName : typedItem.displayName();
     }
 
     private GroupedSourceChangeSummary toGroupedSourceChange() {

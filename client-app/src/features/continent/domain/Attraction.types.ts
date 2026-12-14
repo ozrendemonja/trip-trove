@@ -77,6 +77,9 @@ export enum AttractionType {
   STABLE = "STABLE"
 }
 
+export const isFoodOrDrink = (category: string): boolean =>
+  category === CategoryType.FOOD || category === CategoryType.DRINK;
+
 export enum AttractionVisitStatus {
   NOT_VISITED = "NOT_VISITED",
   VISITED_WANT_RETURN = "VISITED_WANT_RETURN",

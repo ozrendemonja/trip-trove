@@ -1,5 +1,8 @@
 import { Meta, StoryObj } from "@storybook/react";
-import { expect, within } from "storybook/test";
+import { Response as MirageResponse } from "miragejs";
+import type { ResponseData } from "pretender";
+import { expect, waitFor, within } from "storybook/test";
+import makeServer from "../../../ServerSetup";
 import Board from "./Board";
 import type { TouristDestination } from "./Board.types";
 import {
@@ -8,47 +11,215 @@ import {
   makeAttraction,
   reviewBoard,
   setupUser,
-  styleDecorator,
-  withServer
+  styleDecorator
 } from "./Board.helpers";
+
+let server: ReturnType<typeof makeServer>;
+const reviewUrl = "http://localhost:8080/trips/1/attractions/1/review";
+const revisitUrl =
+  "http://localhost:8080/trips/1/attractions/1/would-visit-again";
 
 const meta: Meta<typeof Board> = {
   title: "features/AI-table/components/Board/ReviewEdge",
   component: Board,
   render: (args) => <BoardWithHeader {...args} />,
   args: { mode: "edit" },
-  decorators: [styleDecorator, withServer]
+  decorators: [styleDecorator],
+  beforeEach: () => {
+    server = makeServer();
+    return () => server.shutdown();
+  }
 };
 export default meta;
 
 type Story = StoryObj<typeof Board>;
 
-export const ReviewModeSavesNoteWithSurroundingSpaces: Story = {
+export const ReviewModeQueuesReratingBehindNoteSave: Story = {
   args: {
     initialCities: reviewBoard([makeAttraction(1, "Casino Square")]),
+    initialReviewData: {
+      1: { rating: "AVERAGE", reviewNote: "", wouldVisitAgain: true }
+    },
     tripId: 1,
     mode: "review"
   },
   play: async ({ canvasElement }) => {
+    const noteResponse = Promise.withResolvers<ResponseData>();
+    const ratingResponse = Promise.withResolvers<ResponseData>();
+    const responses = [noteResponse.promise, ratingResponse.promise];
+    const bodies: unknown[] = [];
+    server.pretender.post(
+      reviewUrl,
+      (request) => {
+        bodies.push(JSON.parse(request.requestBody));
+        return responses.shift() ?? [500, {}, ""];
+      },
+      false
+    );
+
     const user = setupUser();
     const item = within(findAttractionCard(canvasElement, "Casino Square"));
+    const excellent = item.getByRole("radio", { name: "Excellent" });
+    const success: ResponseData = [204, {}, ""];
 
-    await user.click(item.getByRole("button", { name: "Average" }));
-    await user.type(
-      item.getByPlaceholderText(/Trip note/),
-      "  Windy but worth it  "
+    try {
+      await user.click(item.getByRole("button", { name: "+ Review note" }));
+      await user.type(
+        item.getByRole("textbox", { name: "Review note" }),
+        "Loved the harbour views"
+      );
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      await waitFor(() => expect(bodies).toHaveLength(1));
+
+      await user.click(excellent);
+      await expect(bodies).toEqual([
+        { rating: "AVERAGE", reviewNote: "Loved the harbour views" }
+      ]);
+      await expect(excellent).toBeChecked();
+
+      noteResponse.resolve(success);
+      await waitFor(() =>
+        expect(bodies).toEqual([
+          { rating: "AVERAGE", reviewNote: "Loved the harbour views" },
+          { rating: "EXCELLENT", reviewNote: "Loved the harbour views" }
+        ])
+      );
+      await expect(excellent).toBeChecked();
+      await expect(item.getByText("Loved the harbour views")).toBeVisible();
+      await expect(
+        item.getByRole("button", { name: "Worth a revisit" })
+      ).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      noteResponse.resolve(success);
+      ratingResponse.resolve(success);
+    }
+  }
+};
+
+export const ReviewModeRestoresSavedReviewAndDropsQueuedEdits: Story = {
+  args: {
+    initialCities: reviewBoard([makeAttraction(1, "Casino Square")]),
+    initialReviewData: {
+      1: {
+        rating: "AVERAGE",
+        reviewNote: "Loved the harbour views",
+        wouldVisitAgain: true
+      }
+    },
+    tripId: 1,
+    mode: "review"
+  },
+  play: async ({ canvasElement }) => {
+    const response = Promise.withResolvers<ResponseData>();
+    const edits: unknown[] = [];
+    server.pretender.post(
+      reviewUrl,
+      (request) => {
+        edits.push(JSON.parse(request.requestBody));
+        return response.promise;
+      },
+      false
     );
-    await user.click(item.getByRole("button", { name: "+ Add to trip" }));
+    server.put(revisitUrl, (_schema, request) => {
+      edits.push(JSON.parse(request.requestBody));
+      return new MirageResponse(204);
+    });
 
-    // The review is saved and the note is shown alongside the rating.
-    await item.findByRole("button", { name: "Remove from trip" });
-    await item.findByText("Windy but worth it");
+    const user = setupUser();
+    const item = within(findAttractionCard(canvasElement, "Casino Square"));
+    const excellent = item.getByRole("radio", { name: "Excellent" });
+    const revisit = item.getByRole("button", { name: "Worth a revisit" });
+    try {
+      await user.click(excellent);
+      await waitFor(() => expect(edits).toHaveLength(1));
+      await user.click(revisit);
+      await expect(revisit).toHaveAttribute("aria-pressed", "false");
+      await expect(edits).toEqual([
+        { rating: "EXCELLENT", reviewNote: "Loved the harbour views" }
+      ]);
+    } finally {
+      response.resolve([500, {}, ""]);
+    }
+
+    await expect(await item.findByRole("alert")).toHaveTextContent(
+      "The rating couldn't be saved."
+    );
+    await expect(excellent).not.toBeChecked();
+    await expect(item.getByRole("radio", { name: "Average" })).toBeChecked();
+    await expect(item.getByText("Loved the harbour views")).toBeVisible();
+    await expect(revisit).toHaveAttribute("aria-pressed", "true");
+    await expect(edits).toHaveLength(1);
+
+    await user.click(revisit);
+    await waitFor(() => expect(edits[1]).toEqual({ wouldVisitAgain: false }));
+    await expect(item.queryByRole("alert")).not.toBeInTheDocument();
+  }
+};
+
+export const ReviewModeReportsRejectedNoteRevisitAndClear: Story = {
+  args: {
+    initialCities: reviewBoard([makeAttraction(1, "Casino Square")]),
+    initialReviewData: {
+      1: {
+        rating: "AVERAGE",
+        reviewNote: "Loved the harbour views",
+        wouldVisitAgain: true
+      }
+    },
+    tripId: 1,
+    mode: "review"
+  },
+  play: async ({ canvasElement }) => {
+    const reject = (): MirageResponse => new MirageResponse(500);
+    server.post(reviewUrl, reject, { timing: 0 });
+    server.put(revisitUrl, reject, { timing: 0 });
+    server.delete(reviewUrl, reject, { timing: 0 });
+
+    const user = setupUser();
+    const item = within(findAttractionCard(canvasElement, "Casino Square"));
+    await user.click(item.getByRole("button", { name: "Edit review note" }));
+    const note = item.getByRole("textbox", { name: "Review note" });
+    await user.clear(note);
+    await user.type(note, "Not saved");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() =>
+      expect(item.getByRole("alert")).toHaveTextContent(
+        "The review note couldn't be saved."
+      )
+    );
+    await expect(item.getByText("Loved the harbour views")).toBeVisible();
+    await expect(item.queryByText("Not saved")).not.toBeInTheDocument();
+
+    await user.click(item.getByRole("button", { name: "Worth a revisit" }));
+    await waitFor(() =>
+      expect(item.getByRole("alert")).toHaveTextContent(
+        "\u201cWorth a revisit\u201d couldn't be saved."
+      )
+    );
+    await expect(
+      item.getByRole("button", { name: "Worth a revisit" })
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(item.getByRole("button", { name: "Clear rating" }));
+    await waitFor(() =>
+      expect(item.getByRole("alert")).toHaveTextContent(
+        "The rating couldn't be cleared."
+      )
+    );
+    await expect(item.getByRole("radio", { name: "Average" })).toBeChecked();
+    await expect(item.getByText("Loved the harbour views")).toBeVisible();
+    await expect(
+      item.getByRole("button", { name: "Worth a revisit" })
+    ).toHaveAttribute("aria-pressed", "true");
   }
 };
 
 export const ReviewModeCapsNoteAt512Chars: Story = {
   args: {
     initialCities: reviewBoard([makeAttraction(1, "Casino Square")]),
+    initialReviewData: {
+      1: { rating: "AVERAGE", reviewNote: "", wouldVisitAgain: false }
+    },
     tripId: 1,
     mode: "review"
   },
@@ -56,8 +227,8 @@ export const ReviewModeCapsNoteAt512Chars: Story = {
     const user = setupUser();
     const item = within(findAttractionCard(canvasElement, "Casino Square"));
 
-    const field = item.getByPlaceholderText(/Trip note/);
-    await user.click(field);
+    await user.click(item.getByRole("button", { name: "+ Review note" }));
+    const field = item.getByRole("textbox", { name: "Review note" });
     await user.paste("a".repeat(600));
 
     await expect(field).toHaveValue("a".repeat(512));
@@ -83,93 +254,31 @@ const excludedReviewBoard: TouristDestination[] = [
   }
 ];
 
-export const ReviewModeHidesFormForExcludedAttraction: Story = {
+export const ReviewModeHidesReviewForExcludedAttraction: Story = {
   args: {
     initialCities: excludedReviewBoard,
+    initialReviewData: {
+      2: { rating: "AVERAGE", reviewNote: "Old review", wouldVisitAgain: true }
+    },
     tripId: 1,
     mode: "review"
   },
   play: async ({ canvasElement }) => {
+    const excluded = within(
+      findAttractionCard(canvasElement, "Skip This Place")
+    );
     await expect(
-      within(findAttractionCard(canvasElement, "Skip This Place")).queryByRole(
-        "button",
-        { name: "+ Add to trip" }
-      )
+      excluded.queryByRole("radiogroup", { name: "Rating" })
+    ).not.toBeInTheDocument();
+    await expect(excluded.queryByText("Old review")).not.toBeInTheDocument();
+    await expect(
+      excluded.queryByRole("button", { name: "Worth a revisit" })
     ).not.toBeInTheDocument();
     await expect(
       within(findAttractionCard(canvasElement, "Casino Square")).getByRole(
-        "button",
-        { name: "+ Add to trip" }
+        "radiogroup",
+        { name: "Rating" }
       )
-    ).toBeInTheDocument();
-  }
-};
-
-export const ReviewModeDefaultsToWouldVisitAgainPromptAfterAdding: Story = {
-  args: {
-    initialCities: reviewBoard([makeAttraction(1, "Casino Square")]),
-    tripId: 1,
-    mode: "review"
-  },
-  play: async ({ canvasElement }) => {
-    const user = setupUser();
-    const item = within(findAttractionCard(canvasElement, "Casino Square"));
-
-    await user.click(item.getByRole("button", { name: "Average" }));
-    await user.click(item.getByRole("button", { name: "+ Add to trip" }));
-
-    await expect(
-      await item.findByRole("button", { name: "Would visit again?" })
-    ).toBeInTheDocument();
-    await expect(
-      item.queryByText("\uD83D\uDD01 Would visit again")
-    ).not.toBeInTheDocument();
-  }
-};
-
-export const ReviewModeFlagsAttractionAsWouldVisitAgain: Story = {
-  args: {
-    initialCities: reviewBoard([makeAttraction(1, "Casino Square")]),
-    tripId: 1,
-    mode: "review"
-  },
-  play: async ({ canvasElement }) => {
-    const user = setupUser();
-    const item = within(findAttractionCard(canvasElement, "Casino Square"));
-
-    await user.click(item.getByRole("button", { name: "Average" }));
-    await user.click(item.getByRole("button", { name: "+ Add to trip" }));
-
-    const toggle = await item.findByRole("button", {
-      name: "Would visit again?"
-    });
-    await user.click(toggle);
-
-    await expect(
-      await item.findByText("\uD83D\uDD01 Would visit again")
-    ).toBeInTheDocument();
-  }
-};
-
-export const ReviewModeRemovingReviewResetsFormToDefaults: Story = {
-  args: {
-    initialCities: reviewBoard([makeAttraction(1, "Casino Square")]),
-    tripId: 1,
-    mode: "review"
-  },
-  play: async ({ canvasElement }) => {
-    const user = setupUser();
-    const item = within(findAttractionCard(canvasElement, "Casino Square"));
-
-    await user.click(item.getByRole("button", { name: "Excellent" }));
-    await user.type(item.getByPlaceholderText(/Trip note/), "Unforgettable");
-    await user.click(item.getByRole("button", { name: "+ Add to trip" }));
-    await item.findByText("\uD83E\uDD29 Excellent");
-
-    await user.click(item.getByRole("button", { name: "Remove from trip" }));
-
-    const field = await item.findByPlaceholderText(/Trip note/);
-    await expect(field).toHaveValue("");
-    await expect(item.queryByText("Unforgettable")).not.toBeInTheDocument();
+    ).toBeVisible();
   }
 };

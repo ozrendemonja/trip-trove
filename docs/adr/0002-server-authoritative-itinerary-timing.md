@@ -38,8 +38,11 @@ preserve that order even when two entries start at the same instant.
 
 Scheduling one attraction on a day (ticket 07) is one write request after the
 start is chosen. A free earlier proposed interval is inserted chronologically
-without changing saved clocks. An overlap is rejected, not moved. The server
-either saves the result in one transaction and returns `204 No Content`, or
+without changing saved clocks. An ordinary overlap is rejected, not moved.
+An overlapping main-path start for an If passing by attraction proposes a
+new alternative at that clock; it only applies after approval of the path
+and any transfer removals. The server either saves the result in one
+transaction and returns `204 No Content`, or
 returns an error without saving. A successful response includes a `Location`
 header pointing to `/trips/{id}/itinerary`. The client reads the updated itinerary
 with GET.
@@ -70,10 +73,11 @@ A clock-only end edit uses the displayed end date; changing the end date
 requires typing it explicitly or changing the planned length. Manual clocks
 use the first occurrence in a repeat. Propagation uses elapsed time and
 preserves the calculated instant, including the second occurrence. Neither
-the edited entry's lock nor the path order is changed. An edit can push
-unlocked entries on its own day only; it cannot overlap entries on another
-day. Success returns `204` with a `Location` for GET; rejection leaves all
-timings unchanged.
+the edited entry's lock nor the path order is changed. Main-path propagation
+stays within its day and may not overlap an entry on another main-path day.
+On an alternative, propagation can reach a later date on that path without
+changing any entry's local start date. Success returns `204` with a `Location`
+for GET; rejection leaves all timings unchanged.
 
 Scheduling by dragging into a gap keeps the same focused draft and
 chosen-clock contract. Position-based recalculation for moving an existing
@@ -82,17 +86,40 @@ transfer's elapsed minutes to the preceding end before checking the next
 start. Only push unlocked starts as needed. If a retained transfer cannot
 fit around fixed starts or bounds, reject the action.
 
-Transfers belong to ordered pairs of neighbouring entries on the same day.
+Internal transfers belong to ordered pairs of neighbouring entries.
+Main-path neighbours must be on the same day; neighbours on one alternative
+can span dates. Alternative boundary transfers belong to the alternative
+rather than to an ordered pair.
 Losing that relationship requires confirming those specific removals within
 the composition change. A pool addition that disconnects a transfer without
 a zone choice keeps the submitted clock and the saved clocks of existing entries.
+
+When shifting the whole itinerary, map each day and its entries by the
+calendar difference between trip starts. Resolve saved local starts in their
+inherited zones on the mapped dates, including unlocked starts. Confirm
+repeated-clock occurrences explicitly and reject nonexistent clocks.
+Recalculate ends by elapsed length, in the arrival zone for a journey.
+Use free time before pushing unlocked starts. A conflict with a lock, a
+mapped date or the trip bounds blocks the entire change.
 
 Journey zone changes extend the original single-zone decision without letting
 clients choose a private zone for a day or attraction. The server maps the
 affected timings from their saved local starts and elapsed lengths and returns
 a read-only proposal. Confirmation saves it in one transaction only while
 its effects still match; a blocker or cancellation saves nothing.
+Moving or swapping an itinerary day's contents maps their timings from saved
+local starts in the new journey order without changing the trip dates.
+`POST /trips/{id}/itinerary/days/{date}/move` applies an unambiguous move or swap
+and returns `204` with a `Location` for GET. A move that needs a decision
+returns a conflict with the day move proposal. Use `reviewOnly` to resolve the
+preview with selected repeated-clock offsets without writing; confirm with
+those offsets and the current confirmation token. The token covers the saved
+timings, notes, path relationships and resulting effects. A blocked or stale
+proposal writes nothing. An unchanged overnight entry can push unlocked
+starts arriving on its next day, but an overnight entry being moved cannot
+push another day's plans.
 
 If a save is unconfirmed, load and inspect the itinerary before deliberately
 submitting again, as in
-[the single-editor decision](./0001-trip-planning-actions.md).
+[the single-editor decision](./0001-trip-planning-actions.md). Do not
+automatically repeat the day move: repeating a swap would reverse it.

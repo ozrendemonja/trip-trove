@@ -16,6 +16,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
@@ -234,17 +235,16 @@ class ItineraryMigrationTest {
 
             migrate(source);
 
-            assertThat(jdbc.queryForObject("""
-                    SELECT count(*) FROM information_schema.columns
-                    WHERE table_schema = 'public' AND table_name = 'itinerary_entry'
-                        AND column_name = 'transfer_distance_km'
-                    """, Integer.class)).isZero();
+            assertThat(jdbc.queryForList("""
+                    SELECT transfer_distance_km FROM itinerary_entry ORDER BY path_position
+                    """, BigDecimal.class)).containsExactly(null, null);
             assertThat(jdbc.queryForList("""
                     SELECT (to_jsonb(entry) - ARRAY['transfer_to_entry_id', 'transfer_mode', 'transfer_minutes',
-                        'transfer_note', 'transfer_changed_since_check', 'group_changed_since_check',
+                        'transfer_note', 'transfer_distance_km', 'transfer_changed_since_check', 'group_changed_since_check',
                         'item_kind', 'item_name', 'item_note', 'item_changed_since_check',
                         'transport_mode', 'transport_origin', 'transport_destination',
-                        'transport_destination_zone', 'transfer_destination_zone'])::text
+                        'transport_destination_zone', 'transfer_destination_zone', 'stay_id',
+                        'alternative_id', 'alternative_originator'])::text
                     FROM itinerary_entry entry ORDER BY path_position
                     """, String.class)).containsExactlyElementsOf(entriesBeforeMigration);
             assertThat(jdbc.queryForList("SELECT group_changed_since_check FROM itinerary_entry", Boolean.class))
@@ -254,8 +254,18 @@ class ItineraryMigrationTest {
                     WHERE item_kind IS NOT NULL OR item_name IS NOT NULL OR item_note IS NOT NULL OR item_changed_since_check
                         OR transport_mode IS NOT NULL OR transport_origin IS NOT NULL OR transport_destination IS NOT NULL
                         OR transport_destination_zone IS NOT NULL OR transfer_destination_zone IS NOT NULL
+                        OR stay_id IS NOT NULL OR alternative_id IS NOT NULL OR alternative_originator
                     """, Integer.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM itinerary_stay", Integer.class)).isZero();
             assertThat(jdbc.queryForObject(checkContextQuery, String.class)).isEqualTo(initialCheckContext);
+            assertThat(jdbc.queryForObject("""
+                    SELECT itinerary_alternative_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check)
+                    FROM itinerary WHERE trip_id = 1
+                    """, String.class)).isEqualTo(initialCheckContext);
+            assertThat(jdbc.queryForObject("""
+                    SELECT itinerary_transfer_distance_check_context(trip_id, time_zone, last_checked_at, dates_changed_since_check)
+                    FROM itinerary WHERE trip_id = 1
+                    """, String.class)).isEqualTo(initialCheckContext);
 
             jdbc.update("""
                     UPDATE itinerary_entry departure SET transfer_to_entry_id = arrival.id,

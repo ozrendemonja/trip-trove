@@ -27,6 +27,10 @@ public class ItineraryEntry {
     @Getter
     private ItineraryTypedItem typedItem;
 
+    @Column(name = "stay_id", updatable = false)
+    @Getter
+    private Long stayId;
+
     @Formula("coalesce(item_name, transport_origin || ' \u2192 ' || transport_destination)")
     private String itemDisplayName;
 
@@ -35,6 +39,14 @@ public class ItineraryEntry {
 
     @Column(name = "path_position", nullable = false)
     private int position;
+
+    @Column(name = "alternative_id")
+    @Getter
+    private Long alternativeId;
+
+    @Column(name = "alternative_originator", nullable = false)
+    @Getter
+    private boolean alternativeOriginator;
 
     @Embedded
     @Getter
@@ -109,6 +121,17 @@ public class ItineraryEntry {
         return entry;
     }
 
+    public boolean isMeal() {
+        return typedItem != null && typedItem.kind() == ItineraryItemKind.MEAL;
+    }
+
+    public void linkToNewStay(long stayId) {
+        if (id != null || this.stayId != null || typedItem == null || !typedItem.kind().isStayEndpoint()) {
+            throw new IllegalStateException("Only a new stay endpoint can be linked to a stay");
+        }
+        this.stayId = stayId;
+    }
+
     public void changeFixedStart(boolean fixed) {
         if (fixedStart != fixed) {
             fixedStart = fixed;
@@ -122,15 +145,23 @@ public class ItineraryEntry {
         }
         if (!typedItem.equals(replacement)) {
             typedItem = replacement;
-            itemChangedSinceCheck = true;
+            markItemChanged();
         }
+    }
+
+    public void markItemChanged() {
+        itemChangedSinceCheck = true;
     }
 
     public void changeOutgoingTransfer(ItineraryTransfer replacement) {
         if (!Objects.equals(outgoingTransfer, replacement)) {
             outgoingTransfer = replacement;
-            transferChangedSinceCheck = true;
+            markTransferChanged();
         }
+    }
+
+    public void markTransferChanged() {
+        transferChangedSinceCheck = true;
     }
 
     public void markGroupChanged() {
@@ -152,6 +183,23 @@ public class ItineraryEntry {
 
     public void setPathPosition(int position) {
         this.position = position;
+    }
+
+    public void startAlternative(long alternativeId) {
+        if (this.alternativeId != null || attractionId == null) {
+            throw new IllegalStateException("Only a main-path attraction can originate an alternative");
+        }
+        changePath(alternativeId);
+        position = 1;
+        alternativeOriginator = true;
+    }
+
+    public void changePath(Long alternativeId) {
+        if (!Objects.equals(this.alternativeId, alternativeId)) {
+            this.alternativeId = alternativeId;
+            alternativeOriginator = false;
+            movedSinceCheck |= id != null;
+        }
     }
 
     public void changeTiming(ItineraryTiming replacement) {

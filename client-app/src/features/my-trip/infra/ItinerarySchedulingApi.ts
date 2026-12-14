@@ -1,12 +1,16 @@
 import {
   addItineraryItem,
+  addItineraryStay,
   extractGroupedAttraction,
   joinItineraryAttraction,
   moveGroupedAttraction,
+  moveItineraryDay,
   moveItineraryEntry,
   removeGroupedAttraction,
+  removeItineraryDayContents,
   removeItineraryEntry,
   removeItineraryTransfer,
+  removeItineraryBoundaryTransfer,
   reorderGroupedAttractions,
   scheduleAttraction,
   updateGroupedAttractionContribution,
@@ -15,16 +19,21 @@ import {
   updateItineraryEntryFixedStart,
   updateItineraryEntryPlannedLength,
   updateItineraryEntryStart,
+  updateItineraryBoundaryTransfer,
   updateItineraryItem,
+  updateItineraryStay,
   updateItineraryTimeZone,
   updateItineraryTransfer,
   updateItineraryTransport,
   type AddItineraryItemRequest,
+  type CreateItineraryStayRequest,
   type ErrorResponse,
   type ExtractGroupedAttractionRequest,
   type ItineraryItemFields,
   type JoinItineraryAttractionRequest,
+  type MoveItineraryDayRequest,
   type MoveItineraryEntryRequest,
+  type RemoveItineraryDayContentsRequest,
   type RemoveItineraryEntryRequest,
   type ReorderGroupedAttractionsRequest,
   type ScheduleAttractionRequest,
@@ -34,8 +43,11 @@ import {
   type UpdateItineraryEntryFixedStartRequest,
   type UpdateItineraryEntryPlannedLengthRequest,
   type UpdateItineraryEntryStartRequest,
+  type UpdateItineraryBoundaryTransferRequest,
+  type UpdateItineraryStayRequest,
   type UpdateItineraryTransferRequest
 } from "../../../clients/manager";
+import type { BoundaryDirection } from "../itineraryEntries";
 import {
   isUnconfirmedSave,
   PLANNING_REQUEST_TIMEOUT_MS,
@@ -48,6 +60,55 @@ const reviewedHeaders = (review?: string): Record<string, string> => ({
   ...itineraryHeaders,
   ...(review ? { "x-itinerary-zone-review": review } : {})
 });
+
+export async function saveDayMove(
+  tripId: number,
+  date: string,
+  request: MoveItineraryDayRequest
+): Promise<
+  | { preview: NonNullable<ErrorResponse["dayMovePreview"]>; message: string }
+  | undefined
+> {
+  const { response, error } = await moveItineraryDay({
+    path: { tripId, date },
+    body: request,
+    headers: itineraryHeaders,
+    signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
+  });
+  if (!request.reviewOnly && response?.status === 204) return;
+  const message = error?.errorMessage ?? "The day move couldn't be saved.";
+  if (
+    error?.dayMovePreview &&
+    (response?.status === 400 || response?.status === 409)
+  ) {
+    return { preview: error.dayMovePreview, message };
+  }
+  throw new PlanningSaveError(
+    message,
+    response?.ok === true || isUnconfirmedSave(response)
+  );
+}
+
+export async function saveDayContentsRemoval(
+  tripId: number,
+  date: string,
+  approval: RemoveItineraryDayContentsRequest,
+  review?: string
+): Promise<void> {
+  const { response, error } = await removeItineraryDayContents({
+    path: { tripId, date },
+    body: approval,
+    headers: reviewedHeaders(review),
+    signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
+  });
+  requireZoneReview(response, error);
+  if (response?.status !== 204) {
+    throw new PlanningSaveError(
+      error?.errorMessage ?? "The day plans couldn't be removed.",
+      response?.ok === true || isUnconfirmedSave(response)
+    );
+  }
+}
 
 export async function saveDayNote(
   tripId: number,
@@ -109,6 +170,18 @@ export type AddItemEdit = {
   previousEntryIds: ReadonlySet<number>;
 };
 
+export type StayEdit =
+  | {
+      action: "add-stay";
+      request: CreateItineraryStayRequest;
+      previousStayIds: ReadonlySet<number>;
+    }
+  | {
+      action: "edit-stay";
+      stayId: number;
+      request: UpdateItineraryStayRequest;
+    };
+
 export type EntryEdit =
   | TimingEdit
   | GroupMemberEdit
@@ -117,6 +190,12 @@ export type EntryEdit =
   | { action: "move"; position: MoveItineraryEntryRequest }
   | { action: "remove"; removal?: RemoveItineraryEntryRequest }
   | { action: "edit-item"; request: ItineraryItemFields | TransportItemFields }
+  | {
+      action: "alternative-transfer";
+      alternativeId: number;
+      direction: BoundaryDirection;
+      transfer?: UpdateItineraryBoundaryTransferRequest;
+    }
   | {
       action: "transfer";
       toEntryId: number;
@@ -130,7 +209,8 @@ export class EntryEditError extends PlanningSaveError {
     readonly moveOffsets?: string[],
     readonly transfersToRemove?: ErrorResponse["transfersToRemove"],
     readonly schedulingInputs?: ErrorResponse["schedulingInputs"],
-    readonly maximumPlannedMinutes?: number
+    readonly maximumPlannedMinutes?: number,
+    readonly boundaryRemoval?: ErrorResponse["boundaryRemoval"]
   ) {
     super(message, unconfirmed);
   }
@@ -148,7 +228,8 @@ function requireEntryEditSuccess(
       error?.moveStartChoices?.offsets,
       error?.transfersToRemove,
       error?.schedulingInputs,
-      error?.maximumPlannedMinutes
+      error?.maximumPlannedMinutes,
+      error?.boundaryRemoval
     );
   }
 }
@@ -164,6 +245,30 @@ export async function saveItemAddition(
     body: request,
     signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
   });
+  requireEntryEditSuccess(response, error);
+}
+
+export async function saveStay(
+  tripId: number,
+  edit: StayEdit,
+  review?: string
+): Promise<void> {
+  const options = {
+    headers: reviewedHeaders(review),
+    signal: AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS)
+  };
+  const { response, error } =
+    edit.action === "add-stay"
+      ? await addItineraryStay({
+          ...options,
+          path: { tripId },
+          body: edit.request
+        })
+      : await updateItineraryStay({
+          ...options,
+          path: { tripId, stayId: edit.stayId },
+          body: edit.request
+        });
   requireEntryEditSuccess(response, error);
 }
 
@@ -248,6 +353,22 @@ export async function saveEntryEdit(
                 body: edit.transfer
               })
             : removeItineraryTransfer(transferOptions);
+        }
+        case "alternative-transfer": {
+          const boundaryOptions = {
+            ...options,
+            path: {
+              tripId,
+              alternativeId: edit.alternativeId,
+              direction: edit.direction
+            }
+          };
+          return edit.transfer
+            ? updateItineraryBoundaryTransfer({
+                ...boundaryOptions,
+                body: edit.transfer
+              })
+            : removeItineraryBoundaryTransfer(boundaryOptions);
         }
       }
     }

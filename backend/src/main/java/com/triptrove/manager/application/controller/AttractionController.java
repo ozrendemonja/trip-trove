@@ -126,6 +126,8 @@ public class AttractionController {
     @ResponseStatus(value = HttpStatus.NO_CONTENT)
     @Operation(summary = "Update attraction category", responses = {
             @ApiResponse(description = "Attraction category is updated", responseCode = "204"),
+            @ApiResponse(description = "The new category would invalidate a meal membership", responseCode = "409",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
     })
     public void updateAttractionCategory(@PathVariable String id, @RequestBody @Valid UpdateAttractionCategoryRequest attractionCategoryRequest) {
         attractionService.updateAttractionCategory(Long.parseLong(id), attractionCategoryRequest.attractionCategory().toAttractionCategory());

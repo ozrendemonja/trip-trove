@@ -36,20 +36,33 @@ MVP assumes one user editing a trip in one browser tab. Concurrent editing
 across users or tabs is unsupported.
 
 Board and trip-date writes use ordinary request bodies and return `204`.
-No planning revision or idempotency metadata is required or returned. Normal
-validation and database transactions still apply, including existing
-name/membership conflicts.
+There is no shared planning revision or idempotency metadata. Normal validation
+and database transactions still apply, including existing name/membership
+conflicts.
 
 For a date edit, `GET /trips/{id}/range/impact?fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD`
-returns the saved range and identifies blockers without saving. The client
-derives added and removed empty dates from the saved and proposed ranges.
-`PUT /trips/{id}/range` checks the blockers again in its transaction. Extending
-or shortening preserves the exact dates and timing of retained content, and
-shortening cannot remove a day note or any occupied time. An interval ending
-exactly at the next day's boundary does not occupy that day. Shifts require
-an empty itinerary. Any effective change invalidates a prior manual check;
-submitting unchanged dates does not. After an unconfirmed date save, inspect
-the saved range with `GET /trips/{id}` before requesting the range impact again.
+returns the saved range, how its populated days map, and blockers without
+saving. Use the `SHIFT` or `KEEP_DATES` intent only when the ranges differ in
+length and neither contains the other. A same-length change shifts the
+itinerary by calendar days. A shift retains the day and entry identities,
+notes, groups, transfers, lengths, and locks. Saved local starts are
+proposals on the new dates: only necessary unlocked starts are pushed, and
+any nonexistent clock or invalid resulting interval blocks the shift.
+
+The impact lists the offsets of any repeated starts. Submit the IDs whose
+first or second occurrence was chosen as `firstOccurrences` or
+`secondOccurrences`, respectively, and review the recalculated impact.
+For shifts and mixed changes, send that impact's `confirmation` with the
+dates and choices in `PUT /trips/{id}/range`. This is a digest of the date
+mapping, not a planning revision or replay identifier. The server recalculates
+and validates the mapping in the same transaction that applies it.
+
+Extending or shortening in place preserves the exact dates and timing of
+retained content. Neither mode can remove a day note, entry, or occupied
+time. An interval ending exactly at the next day's boundary does not occupy
+that day. Any effective change invalidates a prior manual check; submitting
+unchanged dates does not. After an unconfirmed date save, inspect the saved
+range with `GET /trips/{id}` before requesting the range impact again.
 
 After a timeout or lost response, reload and inspect the saved planning before
 deliberately submitting another write. There is no automatic replay or
@@ -67,6 +80,18 @@ leave out Excluded or permanently closed attractions. Both are read
 in one SELECT without loading trip, day or attraction entities. When the
 board is already open, the itinerary keeps its visible place order while
 refreshing the attractions and their order within each place.
+
+Each day includes statistics derived in the same read. Complete elapsed entry
+time belongs to the entry's local start day. A continuation is not counted
+again, but still takes up time when calculating free gaps. Sightseeing uses the
+union of attraction intervals; the host determines the category of a group's
+shared time, while members still count separately in the attraction or meal
+details. Walking, rides and free time use the main path. The time split compares
+these totals; it is not a 24-hour budget.
+
+Transfer distance is optional, non-negative and recorded in kilometres to
+metre precision. Unmeasured walking transfers contribute a display-only
+estimate at 4.5 km/h; an explicitly entered zero is retained as zero.
 
 Each attraction entry and unscheduled card carries its trip-owned working
 hours, visit duration and trip note when recorded. Each attraction entry,
@@ -91,6 +116,14 @@ itinerary before confirming again. A successful check saves the check time
 and renews all entry and source-change baselines in one transaction. It returns
 `204` with an itinerary `Location`. After an unconfirmed reply, use GET to
 inspect the saved check and any later notices; do not replay the earlier request.
+
+After the first check, a day whose plans were moved, swapped, or shifted
+with the trip's dates has a `move` in the itinerary response. It supplies
+the source date, any dates its contents left, and clock or stay changes
+that still match the saved plans. A move back to its source date, removing
+its plans, or the next successful itinerary check clears the notice. The
+same GET still uses one SELECT. The client shows saved working hours and
+entered travel for the new weekday without treating them as warnings.
 
 GET supplies the check state and notices grouped by entry. Watched trip and
 catalogue values are compared with their values when scheduled or at the last
@@ -135,6 +168,29 @@ context or create a change notice.
 The itinerary and trip overview (`hasItineraryEntries`, `hasItineraryDayNotes`)
 still use one SELECT each.
 
+The client previews removing a day's plans from its loaded itinerary: which
+attractions go back to Unscheduled, which items, notes and disconnected
+transfers are deleted, and which stay endpoints remain. An alternative ends
+only if its last entries are removed.
+
+Confirm with `DELETE /trips/{id}/itinerary/days/{date}/contents` and the
+displayed day note, entries (with their names, notes and grouped attraction
+IDs), kept stay endpoint IDs, transfers to remove and ending alternatives.
+Use the `boundaryRemovalApproval` from each ending alternative when present.
+The server verifies the approved effects atomically. On a stale confirmation
+it saves nothing; reload the itinerary to review the current plans.
+If removing a journey changes the inherited zone, the same request returns
+the resulting timing changes or asks for a repeated-clock choice before
+saving. Send those choices and the resulting approval in
+`x-itinerary-zone-review`. If remaining local clocks cannot be kept,
+removal is blocked.
+
+The day stays in the trip. Attraction trip notes, board membership and stay
+nights are untouched. Removing entries marks a checked itinerary as changed;
+removing only its day note does not. On `204`, reload the itinerary. On an
+unconfirmed response, reload and inspect before deliberately trying again.
+The trip date dialog still cannot drop a day with content.
+
 `POST /trips/{id}/itinerary/items` adds a typed item. For `MEAL` or `OTHER`,
 supply its `date`, `kind`, and `item` fields (`name`, positive whole `plannedMinutes`,
 optional `fixedStart` and a multiline `note` of at most 512 characters).
@@ -157,7 +213,112 @@ was chosen, to derive elapsed minutes. A change to the destination zone
 alone sends the existing `plannedMinutes`, not the old arrival clock.
 A journey stays on its departure date and blocks overlaps through its
 arrival, even when it arrives on an earlier local date. Entering a
-departure does not lock it.
+departure does not itself lock it. The trip editor explicitly requests a
+fixed start for new trains, flights and boats; editing a route keeps its
+saved lock.
+
+### Stays
+
+`POST /trips/{id}/itinerary/stays` adds a stay and both linked entries.
+The `stay` fields are its name, arrival date, a positive JSON integer `nights`
+and optional `checkInFrom`, `checkOutBy` and shared note. Decimal notation
+such as `1.0` or `1.5` is rejected. Insert check-in before
+`beforeEntryId` or at the end of the arrival day. Check-out starts at the
+beginning of its day. The server requests both actual clocks together if
+neither position supplies one. The accommodation's earliest check-in and
+latest check-out times never set or lock an entry's start. The initial
+length of each entry is 15 minutes.
+
+Both `CHECK_IN` and `CHECK_OUT` expose the same `stay` details, identified by
+`stayId`, in `GET /trips/{id}/itinerary`. An entry's own note, interval and
+lock remain independent. Stay nights are the calendar dates from check-in
+up to, but not including, check-out. Both endpoints must fit the trip
+and inherit the same named zone; nights cannot overlap another stay.
+
+`PUT /trips/{id}/itinerary/stays/{stayId}` replaces the stay fields and both
+entry notes. Changing its dates keeps the existing entry identities, lengths
+and locks. On populated new dates the default positions are end of day for
+check-in and beginning for check-out; supply `checkInPosition` or
+`checkOutPosition` to select another position. A fixed start keeps its clock
+and determines its position. An unlocked entry on an empty destination keeps
+its local clock. The ordinary entry position route only reorders an endpoint
+within its own date.
+
+Deleting either entry removes the stay and both entries, including their
+notes and any disconnected transfers. The server returns a `stayPreview`
+before this removal, a date edit, or an insertion that breaks transfers.
+To accept the preview, repeat the same action with its `approval` in
+`x-itinerary-zone-review`. A changed proposal must be reviewed again.
+Successful mutations return `204`. If a response is lost, inspect the saved
+itinerary before retrying instead of sending a second creation automatically.
+
+Trip date shortening cannot drop either endpoint, so it cannot cut the
+nights between them. The whole-trip shift maps both endpoints by the same
+calendar offset, keeping the nights intact.
+
+### Alternative paths
+
+Submitting an overlapping main-path start for an **If passing by** attraction
+proposes a new alternative, both when adding the attraction and when editing
+its saved start. The `409` response contains `alternativePreview` with the
+requested interval and any transfers to remove. To confirm, resubmit the same
+request with `x-itinerary-zone-review: create-alternative`. The alternative
+and its transfer removals are saved atomically. Other overlaps use the
+ordinary timing rules.
+
+`GET /trips/{id}/itinerary` returns entries under their own local start dates:
+main-path entries first, then entries in visit order within each alternative.
+An entry on an alternative has its
+`alternativeId`; the attraction that created that path also has
+`alternativeOriginator: true` while it remains there. Individual moves can
+target an existing `alternativeId` even on a date with no entries on that
+path. On such dates the saved local clock is the proposal; preceding
+overnight occupancy can push an unlocked start without changing its date.
+Moving an unlocked entry or extracting a grouped attraction before the
+date's first entry uses the preceding entry's arrival (including any retained
+transfer) if it falls on that date.
+Omit `alternativeId` for the main path. A nonempty alternative stays
+independent after its originator leaves.
+
+Only If passing by attractions (including grouped members) and typed items
+can join an alternative. Changing an alternative member's importance is
+blocked until it returns to the main path. Internal transfers are owned by
+consecutive entries on the same path. These neighbours can be on different
+dates for an alternative; main-path transfers still require the same date.
+
+The optional `alternatives` collection in the same one-SELECT itinerary
+response gives each path's `periodStart`, `periodEnd`, `split` and
+`reunionEntryId`. An absent split or reunion means that end is open. The
+period includes internal gaps and entered boundary travel; distinct periods
+cannot overlap, including across dates. Changes to one path do not push
+entries on another. An alternative must stay in one named zone and cannot
+bypass a zone-changing journey, even one with matching UTC offsets. For a
+zone-changing transfer to be shared before the split, the alternative must
+begin after the transfer's destination entry starts, not just after arrival.
+
+Use `PUT` or `DELETE /trips/{id}/itinerary/alternatives/{alternativeId}/transfers/{direction}`,
+where `direction` is `INCOMING` or `OUTGOING`, to set or remove a boundary
+transfer. A replacement records mode, whole elapsed minutes (including zero),
+optional distance in kilometres, and a note. The transfer stays with the
+alternative as its first, last or connecting entries change. A date change
+cannot strand its occupied travel.
+
+To add a typed item before an alternative's first entry, send `beforeEntryId`
+instead of `afterEntryId` with the planned length in minutes. The new item
+ends at that entry's start and does not move its clock.
+To insert after a preceding alternative entry on an earlier date, supply its
+`afterEntryId` and the desired `date`. If that entry does not end on the
+selected date, also supply an explicit `startTime`.
+
+Moving or removing the final member discloses any lost boundary transfers.
+Submit the current `boundaryRemoval.approval` as `boundaryApproval`, along
+with any ordinary transfer removals. The itinerary also includes the
+approval for disclosures assembled from the saved path, such as board
+removals. A linked stay change discloses boundary losses in its existing
+stay preview. Whole-itinerary date shifts retain alternatives and their
+transfers, and derive split and reunion from the resulting timing.
+
+### Journey time zones
 
 Only a positive bus, train, car, boat or flight may set `destinationZone`
 on a route or an entered transfer. An explicit choice, even one equal to
@@ -187,7 +348,8 @@ its manual check.
 
 Typed items use the ordinary entry
 clock, lock, position, transfer and removal operations. They have no
-attraction ID or source data and cannot host or join a group. Item
+attraction ID or source data and cannot join a group. A meal can host
+Food and Drink attractions; other typed items cannot host a group. Item
 writes are atomic and return `204` with the itinerary `Location`. The
 one-SELECT GET returns typed items with `kind` and their own `note`, in
 the same day and path order as attraction entries. Adding, editing and
@@ -251,7 +413,14 @@ does not retime saved entries.
 ### Grouped attractions on one entry
 
 `POST /trips/{tripId}/itinerary/entries/{hostEntryId}/grouped-attractions` joins a
-trip attraction (`attractionId`) to the host entry (`hostEntryId`). An eligible
+trip attraction (`attractionId`) to the host entry (`hostEntryId`).
+For a `MEAL`, only `FOOD` and `DRINK` may join. Omit `visitDuration`: members
+share the meal's interval, contribute zero minutes, and do not produce
+duration warnings. The ordinary source-entry review still applies if the
+dish or drink was already scheduled. Members can be reordered, moved between
+meals or returned to Unscheduled. Remove a member before assigning it a
+separate timed entry or changing its catalogue category to a non-food/drink
+category. For an attraction host, an eligible
 unscheduled attraction contributes its trip visit duration's upper bound, including an
 explicit zero for a brief stop. Supply `visitDuration` only when correcting an
 unusable source duration; the correction and join save together.

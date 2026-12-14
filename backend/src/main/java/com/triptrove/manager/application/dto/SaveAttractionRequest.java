@@ -13,7 +13,7 @@ public record SaveAttractionRequest(@NotNull Boolean isCountrywide,
                                     Integer regionId,
                                     Integer cityId,
                                     @NotBlank(message = "Attraction name may not be null or empty")
-                                    @Size(max = 2048, message = "Attraction name may not be longer then {max}")
+                                    @Size(max = Attraction.NAME_MAX_LENGTH, message = "Attraction name may not be longer then {max}")
                                     String attractionName,
                                     Long mainAttractionId,
                                     @Size(max = 512, message = "Attraction address may not be longer then {max}")

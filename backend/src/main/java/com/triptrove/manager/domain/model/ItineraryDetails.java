@@ -6,7 +6,8 @@ import java.util.List;
 
 public record ItineraryDetails(Long tripId, String timeZone, Instant lastCheckedAt, List<Day> days,
                                List<UnscheduledAttractionSummary> unscheduledAttractions,
-                               List<ChangeNoticeSummary> changeNotices, String checkContext) {
+                               List<ChangeNoticeSummary> changeNotices, String checkContext,
+                               List<ItineraryAlternativeSummary> alternatives) {
     public CheckState checkState() {
         if (lastCheckedAt == null) {
             return CheckState.NOT_YET_CHECKED;
@@ -32,7 +33,7 @@ public record ItineraryDetails(Long tripId, String timeZone, Instant lastChecked
         public enum Reason {
             ATTRACTION_ADDED, START_CHANGED, PLANNED_LENGTH_CHANGED, FIXED_START_CHANGED,
             ENTRY_MOVED, ENTRY_REMOVED, FOLLOWING_STARTS_PUSHED, ATTRACTION_EXCLUDED, REMOVED_FROM_TRIP, TRANSFER_CHANGED,
-            GROUP_CHANGED, TYPED_ITEM_ADDED, TYPED_ITEM_CHANGED, TRIP_DATES_CHANGED
+            GROUP_CHANGED, TYPED_ITEM_ADDED, TYPED_ITEM_CHANGED, TRIP_DATES_CHANGED, DAY_CONTENTS_MOVED
         }
 
         public enum SourceBaseline {
@@ -40,10 +41,17 @@ public record ItineraryDetails(Long tripId, String timeZone, Instant lastChecked
         }
     }
 
-    public record Day(Long id, LocalDate date, String note, List<EntrySummary> entries) {
+    public record Day(Long id, LocalDate date, String note, List<EntrySummary> entries, ItineraryMovedDayDetails move) {
     }
 
     public sealed interface EntrySummary permits AttractionEntrySummary, TypedItineraryEntrySummary {
+        long entryId();
+
+        ItineraryTiming timing();
+
+        ItineraryTransferSummary outgoingTransfer();
+
+        Long alternativeId();
     }
 
     public record AttractionEntrySummary(long entryId, long attractionId, String name, TripAttractionGroup attractionGroup,
@@ -52,7 +60,8 @@ public record ItineraryDetails(Long tripId, String timeZone, Instant lastChecked
                                          String workingHours, String visitDuration, String tripNote,
                                          ItineraryTransferSummary outgoingTransfer,
                                          List<EntryWarning> warnings, List<ItineraryGroupedAttractionSummary> groupedAttractions,
-                                         Integer cityId, Long mainAttractionId) implements EntrySummary {
+                                         Integer cityId, Long mainAttractionId, Long alternativeId,
+                                         boolean alternativeOriginator) implements EntrySummary {
     }
 
     public record UnscheduledAttractionSummary(Long attractionId, String name, String place,

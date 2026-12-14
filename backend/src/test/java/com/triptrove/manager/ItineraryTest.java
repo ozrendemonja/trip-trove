@@ -366,6 +366,32 @@ class ItineraryTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void scheduledGroupedAndUnscheduledAttractionsShowWhereTheirInformationComesFrom() throws Exception {
+        seedItineraryWithBoard(3);
+        entityManager.createNativeQuery("""
+                UPDATE information_provider SET name = 'Marko' WHERE id = 1;
+                UPDATE information_provider SET name = 'Lonely Planet' WHERE id = 2;
+                UPDATE information_provider SET name = 'Tripadvisor' WHERE id = 3;
+                UPDATE itinerary SET time_zone = 'Europe/Belgrade' WHERE trip_id = 1;
+                INSERT INTO itinerary_entry(trip_id, date, attraction_id, path_position, zone_id,
+                    start_time, planned_minutes, fixed_start)
+                VALUES (1, DATE '2026-09-01', 1, 1, 'Europe/Belgrade', TIME '09:00', 30, false);
+                INSERT INTO itinerary_grouped_attraction(trip_id, attraction_id, host_entry_id, member_position,
+                    contribution_minutes)
+                SELECT 1, 2, id, 1, 10 FROM itinerary_entry WHERE trip_id = 1;
+                """).executeUpdate();
+
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[0].entries[0].attractionId").value(1))
+                .andExpect(jsonPath("$.days[0].entries[0].infoFrom").value("Marko"))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].attractionId").value(2))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].infoFrom").value("Lonely Planet"))
+                .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", contains(3)))
+                .andExpect(jsonPath("$.unscheduledAttractions[0].infoFrom").value("Tripadvisor"));
+    }
+
+    @Test
     void refreshingUnscheduledAttractionsReflectsSavedBoardMovesAndMustVisitChanges() throws Exception {
         seedItineraryWithBoard(4);
         entityManager.createNativeQuery("""

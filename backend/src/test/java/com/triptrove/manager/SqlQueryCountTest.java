@@ -885,7 +885,10 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.days[1].entries.length()").value(hostCount))
                 .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions").isNotEmpty())
-                .andExpect(jsonPath("$.unscheduledAttractions.length()").value(1));
+                .andExpect(jsonPath("$.days[1].entries[0].infoFrom").exists())
+                .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions[0].infoFrom").exists())
+                .andExpect(jsonPath("$.unscheduledAttractions.length()").value(1))
+                .andExpect(jsonPath("$.unscheduledAttractions[0].infoFrom").exists());
 
         assertReadOnlySelectCount(1);
         mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))

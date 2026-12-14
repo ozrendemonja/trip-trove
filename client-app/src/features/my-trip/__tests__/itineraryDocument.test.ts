@@ -16,6 +16,7 @@ const square: AttractionEntry = {
   attractionGroup: "PRIMARY",
   mustVisit: false,
   category: "OTHER_LANDMARK",
+  infoFrom: "Marko",
   fixedStart: true,
   timing: {
     start: "2027-05-13T09:30:00+01:00",
@@ -40,6 +41,7 @@ const square: AttractionEntry = {
       attractionGroup: "PRIMARY",
       mustVisit: true,
       category: "HISTORY_MUSEUM",
+      infoFrom: "Turistička organizacija",
       contributionMinutes: 20,
       tripNote: "Pogled sa trga",
       warnings: []
@@ -50,6 +52,7 @@ const square: AttractionEntry = {
       attractionGroup: "SECONDARY",
       mustVisit: true,
       category: "THEATRE_EVENT",
+      infoFrom: "Jelena",
       contributionMinutes: 10,
       tripNote: "Glavni ulaz",
       warnings: []
@@ -60,6 +63,7 @@ const square: AttractionEntry = {
       attractionGroup: "SECONDARY",
       mustVisit: false,
       category: "OTHER_LANDMARK",
+      infoFrom: "Jelena",
       contributionMinutes: 0,
       tripNote: "Iznad prolaza",
       warnings: []
@@ -108,6 +112,7 @@ const itinerary: GetItineraryResponse = {
       attractionId: 20,
       name: "Livraria Lello",
       category: "HISTORIC_SITE",
+      infoFrom: "Ana",
       place: "Porto",
       attractionGroup: "PRIMARY",
       mustVisit: false
@@ -116,6 +121,7 @@ const itinerary: GetItineraryResponse = {
       attractionId: 21,
       name: "Bom Jesus do Monte",
       category: "RELIGIOUS_SITE",
+      infoFrom: "Lonely Planet",
       place: "Braga",
       attractionGroup: "PRIMARY",
       mustVisit: false
@@ -125,18 +131,28 @@ const itinerary: GetItineraryResponse = {
 
 const readDocument = async (
   savedItinerary = itinerary
-): Promise<{ filename: string; xml: string }> => {
+): Promise<{ filename: string; xml: string; styles: string }> => {
   const { filename, blob } = await buildItineraryDocument(
     savedItinerary,
     trip,
     exportedAt
   );
   const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
-  return { filename, xml: strFromU8(files["word/document.xml"]) };
+  return {
+    filename,
+    xml: strFromU8(files["word/document.xml"]),
+    styles: strFromU8(files["word/styles.xml"])
+  };
 };
 
 const paragraphs = (xml: string): string[] =>
   Array.from(xml.matchAll(/<w:p>[\s\S]*?<\/w:p>/g), ([p]) => p);
+
+const paragraphWith = (xml: string, text: string): string => {
+  const found = paragraphs(xml).find((p) => p.includes(text));
+  if (!found) throw new Error(`No paragraph contains ${text}`);
+  return found;
+};
 
 test("gives each itinerary entry and grouped attraction its own unticked Word control", async () => {
   const { xml } = await readDocument();
@@ -145,7 +161,7 @@ test("gives each itinerary entry and grouped attraction its own unticked Word co
   const ids = boxes.map(([control]) => {
     expect(control).toMatch(/<w14:checked w14:val="0"\s*\/>/);
     expect(control).toMatch(
-      /<w14:checkedState w14:val="2611" w14:font="Segoe UI Symbol"\s*\/>/
+      /<w14:checkedState w14:val="2714" w14:font="Segoe UI Symbol"\s*\/>/
     );
     expect(control).toMatch(
       /<w14:uncheckedState w14:val="2610" w14:font="Segoe UI Symbol"\s*\/>/
@@ -212,6 +228,75 @@ test("formats each attraction name like the board's copy action", async () => {
   const starred = paragraphs(xml).filter((p) => p.includes("★ "));
   expect(starred).toHaveLength(1);
   expect(starred[0]).toContain("Narodni muzej");
+});
+
+test("puts an entry's source on its time line's right edge and its type after its name", async () => {
+  const { xml } = await readDocument();
+  const entry = paragraphWith(xml, ">09:30<");
+  expect(entry).toMatch(
+    /<\/w:sdt>[\s\S]*<w:tab\/>[\s\S]*>09:30<[\s\S]*<w:tab\/>[\s\S]*>Marko<[\s\S]*<w:br\/>[\s\S]*>Glavni trg<[\s\S]*> {2}znamenitost<[\s\S]*<w:br\/>[\s\S]*>Radno vreme 09:00-18:30</
+  );
+  const meal = paragraphWith(xml, ">12:30<");
+  expect(meal).toContain(">Ručak<");
+  expect(meal.match(/<w:tab\/>/g)).toHaveLength(1);
+});
+
+test.each([
+  {
+    line: "a grouped attraction",
+    name: ">Sat<",
+    facts: ">  znamenitost · kratko<",
+    source: ">Jelena<",
+    breaks: 0
+  },
+  {
+    line: "a grouped attraction too long for its line",
+    name: ">Narodni muzej<",
+    facts: ">  muzej · 20 min<",
+    source: ">Turistička organizacija<",
+    breaks: 1
+  },
+  {
+    line: "an unscheduled attraction",
+    name: ">Livraria Lello<",
+    facts: ">  istorijsko mesto · Porto<",
+    source: ">Ana<",
+    breaks: 0
+  }
+])(
+  "ends $line with its type and puts its source on a right edge",
+  async ({ name, facts, source, breaks }) => {
+    const { xml } = await readDocument();
+    const line = paragraphWith(xml, name);
+    expect(line.indexOf(name)).toBeLessThan(line.indexOf(facts));
+    const toSource = line.slice(line.indexOf(facts), line.indexOf(source));
+    expect(toSource.match(/<w:tab\/>/g)).toHaveLength(1);
+    expect(toSource.match(/<w:br\/>/g) ?? []).toHaveLength(breaks);
+  }
+);
+
+test("lets the user mark an entry done by applying the Obiđeno style", async () => {
+  const { xml, styles } = await readDocument();
+  const style = (id: string): string =>
+    new RegExp(`<w:style [^>]*w:styleId="${id}"[\\s\\S]*?</w:style>`).exec(
+      styles
+    )?.[0] ?? "";
+  const done = style("Obidjeno");
+  expect(done).toContain('<w:name w:val="Obiđeno"/>');
+  expect(done).toContain('<w:uiPriority w:val="1"/>');
+  expect(done).toContain("<w:qFormat/>");
+  expect(done).toMatch(/<w:color w:val="616161"\/><w:sz w:val="19"\/>/);
+  expect(style("Stavka")).toContain("<w:qFormat/>");
+  expect(style("Clan")).toContain('<w:name w:val="Član"/>');
+
+  const entry = paragraphWith(xml, ">09:30<");
+  expect(entry).toContain('<w:pStyle w:val="Stavka"/>');
+  expect(paragraphWith(xml, ">Sat<")).toContain('<w:pStyle w:val="Clan"/>');
+  expect(xml).not.toContain('<w:pStyle w:val="Obidjeno"/>');
+  // Only the box sets its own size, so the style resizes and greys the rest.
+  expect(entry.replace(/<w:sdt>[\s\S]*<\/w:sdt>/, "")).not.toMatch(
+    /<w:sz |<w:color /
+  );
 });
 
 test.each([

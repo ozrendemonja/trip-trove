@@ -131,7 +131,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 itinerary.tripId, itinerary.timeZone, itinerary.lastCheckedAt, day.id, day.date, day.note,
                 attraction.id, attraction.name, city.name, region.name, country.name, city.id, main.id,
                 tripAttraction.attractionGroup,
-                tripAttraction.mustVisit, attraction.category,
+                tripAttraction.mustVisit, attraction.category, provider.sourceName,
                 tripAttraction.workingHours, tripAttraction.visitTime, tripAttraction.note,
                 attraction.permanentlyClosedAt, entry.id, entry.timing.date, entry.position, entry.fixedStart,
                 entry.timing, entry.includedInLastCheck, entry.outgoingTransfer, entry.transferChangedSinceCheck,
@@ -165,6 +165,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
             LEFT JOIN attraction.main main
             LEFT JOIN attraction.region region
             LEFT JOIN attraction.country country
+            LEFT JOIN attraction.informationProvider provider
             LEFT JOIN ItineraryEntry entry ON entry.tripId = trip.id
                 AND (entry.attractionId = attraction.id OR entry.id = subject.itemEntryId)
             LEFT JOIN ItineraryGroupedAttraction member ON member.tripId = trip.id AND member.attractionId = attraction.id

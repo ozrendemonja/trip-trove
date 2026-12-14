@@ -69,7 +69,10 @@ board is already open, the itinerary keeps its visible place order while
 refreshing the attractions and their order within each place.
 
 Each attraction entry and unscheduled card carries its trip-owned working
-hours, visit duration and trip note when recorded. The attraction facts
+hours, visit duration and trip note when recorded. Each attraction entry,
+grouped attraction and unscheduled card also carries `infoFrom`, the
+catalogue's "Where information comes from", read in the same SELECT. The
+attraction facts
 dialog reads current catalogue data from `GET /attractions/{id}` on demand
 (one additional SELECT), keeping the catalogue tip separate from the trip
 note and the entry's planned length separate from the visit duration.

@@ -9,28 +9,83 @@ import {
   TabStopType,
   TextRun,
   convertMillimetersToTwip as mm,
-  type IParagraphOptions,
   type IRunPropertiesOptions
 } from "docx";
 import type {
   AttractionEntry,
   GetItineraryResponse,
+  GroupedAttraction,
   ItineraryTimingResponse,
-  ItineraryTransferDto
+  ItineraryTransferDto,
+  UnscheduledAttraction
 } from "../../clients/manager";
 import { copyNameFormat } from "../AI-table/utils/copyNameFormat";
 import type { Trip } from "./domain/Trip.types";
 import { elapsedMinutes, localClock } from "./itineraryClocks";
 import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
 
+// Sizes are half-points.
+const ENTRY = 26;
+const MEMBER = 22;
 const BODY = 22;
 const SMALL = 19;
-const TIME_SIZE = 24;
+const INK = "242424";
 const GREY = "616161";
 const BOX_FONT = "Segoe UI Symbol";
-const ENTRY_TEXT = mm(9);
-const GROUP_TEXT = mm(18);
+// Millimetres from the left margin of the 91 mm text column.
+const TEXT_WIDTH = 91;
+const ENTRY_TEXT = 9;
+const GROUP_TEXT = 18;
+const LIST_TEXT = 4;
 const DAY_MS = 86_400_000;
+
+// Word for Android can't restyle text when a box is ticked. Each entry's time,
+// name and facts form one paragraph, so the user can mark it done by applying
+// the "Obiđeno" style once.
+const ENTRY_STYLE = "Stavka";
+const MEMBER_STYLE = "Clan";
+const DONE_STYLE = "Obidjeno";
+
+type Named = Pick<AttractionEntry, "name" | "attractionGroup" | "mustVisit">;
+
+const categoryLabels: Record<AttractionEntry["category"], string> = {
+  POINT_OF_INTEREST_AND_LANDMARK: "znamenitost",
+  HISTORIC_SITE: "istorijsko mesto",
+  RELIGIOUS_SITE: "crkva",
+  ARENA_AND_STADIUM: "stadion",
+  OTHER_LANDMARK: "znamenitost",
+  SPECIALITY_MUSEUM: "muzej",
+  ART_MUSEUM: "muzej",
+  HISTORY_MUSEUM: "muzej",
+  SCIENCE_MUSEUM: "muzej",
+  OTHER_MUSEUM: "muzej",
+  PARK: "park",
+  NATURE_AND_WILDLIFE_AREA: "priroda",
+  OTHER_NATURE_AND_PARK: "priroda",
+  LAND_BASED_ACTIVITY: "aktivnost",
+  AIR_BASED_ACTIVITY: "aktivnost",
+  WATER_BASED_ACTIVITY: "aktivnost",
+  OTHER_OUTDOOR_ACTIVITY: "aktivnost",
+  SPORTING_EVENT: "događaj",
+  CULTURAL_EVENT: "događaj",
+  THEATRE_EVENT: "predstava",
+  OTHER_EVENT: "događaj",
+  SHOPPING: "kupovina",
+  ZOO_AND_AQUARIUM: "zoo",
+  NIGHTLIFE: "noćni život",
+  FOOD: "hrana",
+  DRINK: "piće",
+  WILDLIFE_TOUR: "tura",
+  EXTREME_SPORT_TOUR: "tura",
+  OTHER_TOUR: "tura",
+  WATER_AND_AMUSEMENT_PARK: "zabavni park",
+  FILM_AND_TV_TOUR: "tura",
+  CLASS_AND_WORKSHOP: "radionica",
+  OTHER_FUN_AND_GAME: "zabava",
+  SPA_AND_WELLNESS: "spa",
+  EATERY: "restoran",
+  BEVERAGE_SPOT: "kafić i bar"
+};
 
 const modes: Record<ItineraryTransferDto["mode"], string> = {
   WALKING: "hodanje",
@@ -80,47 +135,82 @@ const text = (value: string, style?: IRunPropertiesOptions): TextRun[] =>
 const grey = (value: string, size = SMALL): TextRun[] =>
   text(value, { size, color: GREY });
 
-function nameRuns(
-  attraction: Pick<AttractionEntry, "name" | "attractionGroup" | "mustVisit">,
-  size = BODY
-): TextRun[] {
+// Character styles keep entry facts grey whichever paragraph style the entry
+// has, so an entry in "Obiđeno" stays one grey.
+const entryGrey = (value: string): TextRun[] => text(value, { style: "Sivo" });
+const entryFact = (value: string): TextRun[] => text(value, { style: "Sitno" });
+const tab = (): TextRun => new TextRun({ children: [new Tab()] });
+const lineBreak = (): TextRun => new TextRun({ break: 1 });
+
+// Sizes come from the paragraph style, so "Obiđeno" can shrink the name.
+function nameRuns(attraction: Named): TextRun[] {
   const { star, bold, italics } = copyNameFormat(
     attraction.attractionGroup,
     attraction.mustVisit
   );
   return [
-    ...(star ? text("★ ", { bold: true, font: BOX_FONT, size }) : []),
+    ...(star ? text("★ ", { bold: true, font: BOX_FONT }) : []),
     ...text(attraction.name, {
       bold: bold || undefined,
-      italics: italics || undefined,
-      size
+      italics: italics || undefined
     })
   ];
 }
 
+const nameLabel = (attraction: Named): string =>
+  copyNameFormat(attraction.attractionGroup, attraction.mustVisit).star
+    ? `★ ${attraction.name}`
+    : attraction.name;
+
 function entryName(entry: ItineraryEntry): TextRun[] {
-  if (isAttractionEntry(entry)) return nameRuns(entry, 25);
+  if (isAttractionEntry(entry)) return nameRuns(entry);
   if (entry.kind === "TRANSPORT") {
     if (!entry.transport)
       throw new Error("Missing route for a saved transport item.");
-    return text(`${modes[entry.transport.mode]} ${entry.name}`, { size: 25 });
+    return text(`${modes[entry.transport.mode]} ${entry.name}`);
   }
-  return text(entry.name, { size: 25 });
+  return text(entry.name);
 }
 
-function timeRuns({ start, end }: ItineraryTimingResponse): TextRun[] {
-  const clock = grey(localClock(start).slice(0, 5), TIME_SIZE);
+function timeLine({ start, end }: ItineraryTimingResponse): {
+  runs: TextRun[];
+  label: string;
+} {
+  const from = localClock(start).slice(0, 5);
+  const clock = text(from, { bold: true });
   if (elapsedMinutes(start, end) === 0)
-    return [...clock, ...grey("  kratko", BODY)];
+    return {
+      runs: [...clock, ...entryGrey("  kratko")],
+      label: `${from}  kratko`
+    };
+  const to = ` – ${localClock(end).slice(0, 5)}`;
   const laterDays =
     (Date.parse(end.slice(0, 10)) - Date.parse(start.slice(0, 10))) / DAY_MS;
-  return [
-    ...clock,
-    ...grey(` – ${localClock(end).slice(0, 5)}`, TIME_SIZE),
-    ...(laterDays > 0
-      ? text(`+${laterDays}`, { size: BODY, color: GREY, superScript: true })
-      : [])
-  ];
+  const later = laterDays > 0 ? `+${laterDays}` : "";
+  return {
+    runs: [
+      ...clock,
+      ...entryGrey(to),
+      ...(later ? text(later, { style: "Sivo", superScript: true }) : [])
+    ],
+    label: from + to + later
+  };
+}
+
+// The browser can't measure Word's layout, so a line is estimated at about
+// 0.09 mm per half-point per character, which matched rendered Aptos.
+const roughWidth = (value: string, size: number): number =>
+  value.length * size * 0.09;
+
+// Who recommended an attraction sits on its line's right edge, or on the next
+// line's right edge when the line looks full.
+function onRightEdge(
+  source: string,
+  lineStart: number,
+  used: number
+): TextRun[] {
+  const fits = lineStart + used + 2 + roughWidth(source, SMALL) <= TEXT_WIDTH;
+  return [...(fits ? [] : [lineBreak()]), tab(), ...entryFact(source)];
 }
 
 function noteBox(note: string, left: number, size = SMALL): Paragraph {
@@ -140,74 +230,100 @@ function noteBox(note: string, left: number, size = SMALL): Paragraph {
   });
 }
 
-function tickBoxLine(
-  id: number,
-  runs: TextRun[],
-  options: IParagraphOptions
-): Paragraph {
-  const line = new Paragraph({ keepNext: true, keepLines: true, ...options });
-  // Word needs an inline content control with a text glyph and its own ID.
-  line.addChildElement(
-    ImportedXmlComponent.fromXmlString(
-      `<w:sdt><w:sdtPr><w:id w:val="${id}"/><w14:checkbox>` +
-        `<w14:checked w14:val="0"/>` +
-        `<w14:checkedState w14:val="2611" w14:font="${BOX_FONT}"/>` +
-        `<w14:uncheckedState w14:val="2610" w14:font="${BOX_FONT}"/>` +
-        `</w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:rPr>` +
-        `<w:rFonts w:ascii="${BOX_FONT}" w:eastAsia="${BOX_FONT}" w:hAnsi="${BOX_FONT}" w:cs="${BOX_FONT}"/>` +
-        `<w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr>` +
-        `<w:t>☐</w:t></w:r></w:sdtContent></w:sdt>`
-    )
+// Word needs an inline content control with a text glyph and its own ID.
+const tickBox = (id: number): ImportedXmlComponent =>
+  ImportedXmlComponent.fromXmlString(
+    `<w:sdt><w:sdtPr><w:id w:val="${id}"/><w14:checkbox>` +
+      `<w14:checked w14:val="0"/>` +
+      `<w14:checkedState w14:val="2714" w14:font="${BOX_FONT}"/>` +
+      `<w14:uncheckedState w14:val="2610" w14:font="${BOX_FONT}"/>` +
+      `</w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:rPr>` +
+      `<w:rFonts w:ascii="${BOX_FONT}" w:eastAsia="${BOX_FONT}" w:hAnsi="${BOX_FONT}" w:cs="${BOX_FONT}"/>` +
+      `<w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr>` +
+      `<w:t>☐</w:t></w:r></w:sdtContent></w:sdt>`
   );
-  line.addChildElement(new TextRun({ children: [new Tab()] }));
+
+function tickBoxLine(
+  line: Paragraph,
+  boxId: number,
+  runs: TextRun[]
+): Paragraph {
+  line.addChildElement(tickBox(boxId));
   for (const run of runs) line.addChildElement(run);
   return line;
+}
+
+function entryLine(
+  entry: ItineraryEntry,
+  boxId: number,
+  keepNext: boolean
+): Paragraph {
+  const time = timeLine(entry.timing);
+  const runs = [tab(), ...time.runs];
+  if (isAttractionEntry(entry))
+    runs.push(
+      ...onRightEdge(entry.infoFrom, ENTRY_TEXT, roughWidth(time.label, ENTRY))
+    );
+  runs.push(lineBreak(), ...entryName(entry));
+  if (isAttractionEntry(entry)) {
+    runs.push(...entryFact(`  ${categoryLabels[entry.category]}`));
+    if (entry.workingHours)
+      runs.push(lineBreak(), ...entryFact(`Radno vreme ${entry.workingHours}`));
+  }
+  return tickBoxLine(
+    new Paragraph({ style: ENTRY_STYLE, keepNext }),
+    boxId,
+    runs
+  );
+}
+
+function memberLine(member: GroupedAttraction, boxId: number): Paragraph {
+  const minutes =
+    member.contributionMinutes === 0
+      ? "kratko"
+      : `${member.contributionMinutes} min`;
+  const facts = `  ${categoryLabels[member.category]} · ${minutes}`;
+  // Its own indent keeps a wrapped name under the name. If Word drops it when
+  // the style changes, the member falls back to the entry layout.
+  return tickBoxLine(
+    new Paragraph({
+      style: MEMBER_STYLE,
+      indent: {
+        left: mm(GROUP_TEXT),
+        hanging: mm(GROUP_TEXT - ENTRY_TEXT)
+      },
+      tabStops: [{ type: TabStopType.LEFT, position: mm(GROUP_TEXT) }],
+      keepNext: !!member.tripNote
+    }),
+    boxId,
+    [
+      tab(),
+      ...nameRuns(member),
+      ...entryFact(facts),
+      ...onRightEdge(
+        member.infoFrom,
+        GROUP_TEXT,
+        roughWidth(nameLabel(member), MEMBER) + roughWidth(facts, SMALL)
+      )
+    ]
+  );
 }
 
 function entryBlock(
   entry: ItineraryEntry,
   nextBoxId: () => number
 ): Paragraph[] {
-  const indentedLine = (children: TextRun[], keepNext: boolean): Paragraph =>
-    new Paragraph({
-      children,
-      indent: { left: ENTRY_TEXT },
-      keepNext,
-      keepLines: true
-    });
   const attraction = isAttractionEntry(entry);
   const note = attraction ? entry.tripNote : entry.note;
-  const hours = attraction ? entry.workingHours : undefined;
   const members = attraction ? (entry.groupedAttractions ?? []) : [];
   const transfer = entry.outgoingTransfer;
-  const hasDetails = !!(note || members.length || transfer);
   const block = [
-    tickBoxLine(nextBoxId(), timeRuns(entry.timing), {
-      tabStops: [{ type: TabStopType.LEFT, position: ENTRY_TEXT }],
-      spacing: { before: 160 }
-    }),
-    indentedLine(entryName(entry), !!hours || hasDetails)
+    entryLine(entry, nextBoxId(), !!(note || members.length || transfer))
   ];
-  if (hours) block.push(indentedLine(grey(`Radno vreme ${hours}`), hasDetails));
-  if (note) block.push(noteBox(note, ENTRY_TEXT));
+  if (note) block.push(noteBox(note, mm(ENTRY_TEXT)));
   for (const member of members) {
-    const minutes =
-      member.contributionMinutes === 0
-        ? "kratko"
-        : `${member.contributionMinutes} min`;
-    block.push(
-      tickBoxLine(
-        nextBoxId(),
-        [...nameRuns(member), ...grey(` · ${minutes}`)],
-        {
-          indent: { left: GROUP_TEXT, hanging: GROUP_TEXT - ENTRY_TEXT },
-          tabStops: [{ type: TabStopType.LEFT, position: GROUP_TEXT }],
-          spacing: { before: 80 },
-          keepNext: !!member.tripNote
-        }
-      )
-    );
-    if (member.tripNote) block.push(noteBox(member.tripNote, GROUP_TEXT));
+    block.push(memberLine(member, nextBoxId()));
+    if (member.tripNote) block.push(noteBox(member.tripNote, mm(GROUP_TEXT)));
   }
   if (transfer) {
     block.push(
@@ -215,7 +331,7 @@ function entryBlock(
         children: grey(
           `↓ ${modes[transfer.mode]} ${transfer.minutes} min${transfer.note ? ` · ${transfer.note}` : ""}`
         ),
-        indent: { left: ENTRY_TEXT },
+        indent: { left: mm(ENTRY_TEXT) },
         spacing: { before: 100 },
         keepLines: true
       })
@@ -223,6 +339,39 @@ function entryBlock(
   }
   return block;
 }
+
+function unscheduledLine(attraction: UnscheduledAttraction): Paragraph {
+  const facts = `  ${categoryLabels[attraction.category]} · ${attraction.place}`;
+  return new Paragraph({
+    children: [
+      ...grey("•", BODY),
+      tab(),
+      ...nameRuns(attraction),
+      ...entryFact(facts),
+      ...onRightEdge(
+        attraction.infoFrom,
+        LIST_TEXT,
+        roughWidth(nameLabel(attraction), BODY) + roughWidth(facts, SMALL)
+      )
+    ],
+    indent: { left: mm(LIST_TEXT), hanging: mm(LIST_TEXT) },
+    tabStops: [
+      { type: TabStopType.LEFT, position: mm(LIST_TEXT) },
+      { type: TabStopType.RIGHT, position: mm(TEXT_WIDTH) }
+    ],
+    spacing: { after: 60 },
+    keepLines: true
+  });
+}
+
+// Entry styles share one layout, so switching an entry to "Obiđeno" and back
+// never moves its box or text.
+const entryLayout = {
+  indent: { left: mm(ENTRY_TEXT), hanging: mm(ENTRY_TEXT) },
+  leftTabStop: mm(ENTRY_TEXT),
+  rightTabStop: mm(TEXT_WIDTH),
+  keepLines: true
+};
 
 export async function buildItineraryDocument(
   itinerary: GetItineraryResponse,
@@ -295,22 +444,8 @@ export async function buildItineraryDocument(
         keepNext: true
       })
     );
-    for (const attraction of itinerary.unscheduledAttractions) {
-      children.push(
-        new Paragraph({
-          children: [
-            ...grey("•", BODY),
-            new TextRun({ children: [new Tab()] }),
-            ...nameRuns(attraction),
-            ...grey(` · ${attraction.place}`)
-          ],
-          indent: { left: mm(4), hanging: mm(4) },
-          tabStops: [{ type: TabStopType.LEFT, position: mm(4) }],
-          spacing: { after: 60 },
-          keepLines: true
-        })
-      );
-    }
+    for (const attraction of itinerary.unscheduledAttractions)
+      children.push(unscheduledLine(attraction));
   }
   const document = new Document({
     creator: "Trip Trove",
@@ -318,10 +453,55 @@ export async function buildItineraryDocument(
     styles: {
       default: {
         document: {
-          run: { font: "Aptos", size: BODY, color: "242424", noProof: true },
+          run: { font: "Aptos", size: BODY, color: INK, noProof: true },
           paragraph: { spacing: { after: 0, line: 252 } }
         }
-      }
+      },
+      paragraphStyles: [
+        {
+          id: DONE_STYLE,
+          name: "Obiđeno",
+          basedOn: ENTRY_STYLE,
+          next: ENTRY_STYLE,
+          quickFormat: true,
+          uiPriority: 1,
+          run: { size: SMALL, color: GREY },
+          paragraph: { ...entryLayout, spacing: { before: 80 } }
+        },
+        {
+          id: ENTRY_STYLE,
+          name: "Stavka",
+          next: ENTRY_STYLE,
+          quickFormat: true,
+          uiPriority: 2,
+          run: { size: ENTRY, color: INK },
+          paragraph: { ...entryLayout, spacing: { before: 160 } }
+        },
+        {
+          id: MEMBER_STYLE,
+          name: "Član",
+          basedOn: ENTRY_STYLE,
+          next: MEMBER_STYLE,
+          quickFormat: true,
+          uiPriority: 3,
+          run: { size: MEMBER },
+          paragraph: { ...entryLayout, spacing: { before: 80 } }
+        }
+      ],
+      characterStyles: [
+        {
+          id: "Sivo",
+          name: "Sivo",
+          basedOn: "DefaultParagraphFont",
+          run: { color: GREY }
+        },
+        {
+          id: "Sitno",
+          name: "Sitno",
+          basedOn: "DefaultParagraphFont",
+          run: { size: SMALL, color: GREY }
+        }
+      ]
     },
     sections: [
       {

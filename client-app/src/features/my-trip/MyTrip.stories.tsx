@@ -539,6 +539,7 @@ export const CancelsAnInlineAttractionDraft: Story = {
             attractionGroup: "PRIMARY",
             mustVisit: true,
             category: "ART_MUSEUM",
+            infoFrom: "Lonely Planet",
             visitDuration: "Ask at the desk"
           }
         ])
@@ -613,6 +614,7 @@ function savedTimeline(start: string, end: string): ItineraryFixture {
     name: "Museum",
     attractionGroup: "PRIMARY",
     category: "ART_MUSEUM",
+    infoFrom: "Lonely Planet",
     fixedStart: false,
     mustVisit: true,
     warnings: [],
@@ -632,6 +634,7 @@ function compositionTimeline(): ItineraryFixture {
     name: "Garden",
     attractionGroup: "SECONDARY",
     category: "PARK",
+    infoFrom: "Lonely Planet",
     fixedStart: true,
     mustVisit: false,
     warnings: [],
@@ -647,6 +650,7 @@ function compositionTimeline(): ItineraryFixture {
     place: "Rome",
     attractionGroup: "SECONDARY",
     category: "EATERY",
+    infoFrom: "Lonely Planet",
     mustVisit: false,
     visitDuration: "30m"
   });
@@ -671,6 +675,7 @@ export const ShortAndBusyDaysFillFromTheTop: Story = {
         name: "Colosseum",
         attractionGroup: "PRIMARY",
         category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet",
         fixedStart: false,
         mustVisit: true,
         warnings: [],
@@ -1974,6 +1979,7 @@ function timelineWithScheduledLunaCafe(
     attractionId: cafe.attractionId,
     name: cafe.name,
     category: cafe.category,
+    infoFrom: "Lonely Planet",
     attractionGroup: cafe.attractionGroup,
     mustVisit: cafe.mustVisit,
     fixedStart: false,
@@ -2684,6 +2690,7 @@ export const CancelsRemovalThenFindsTheSavedRemovalAfterALostResponse: Story = {
             attractionId: 5,
             attractionGroup: "PRIMARY",
             category: "ART_MUSEUM",
+            infoFrom: "Lonely Planet",
             mustVisit: true,
             name: "Museum",
             place: "Rome"
@@ -3585,6 +3592,7 @@ export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
         name: "Garden",
         attractionGroup: "PRIMARY",
         category: "PARK",
+        infoFrom: "Lonely Planet",
         fixedStart: false,
         mustVisit: true,
         warnings: [],
@@ -4355,6 +4363,7 @@ export const OpensTheSavedItineraryAndSavesTheSuggestedClockOnBlur: Story = {
           attractionGroup: "SECONDARY",
           mustVisit: false,
           category: "HISTORIC_SITE",
+          infoFrom: "Lonely Planet",
           visitDuration: "0m"
         }
       ]);
@@ -4365,6 +4374,7 @@ export const OpensTheSavedItineraryAndSavesTheSuggestedClockOnBlur: Story = {
           attractionId: 41,
           name: "Garden",
           category: "PARK",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -4389,6 +4399,7 @@ export const OpensTheSavedItineraryAndSavesTheSuggestedClockOnBlur: Story = {
           attractionId: 42,
           name: "Market steps",
           category: "HISTORIC_SITE",
+          infoFrom: "Lonely Planet",
           attractionGroup: "SECONDARY",
           mustVisit: false,
           fixedStart: false,
@@ -4482,6 +4493,7 @@ export const EditsTheSuggestedStartBeforeSavingOnBlur: Story = {
           attractionGroup: "PRIMARY",
           mustVisit: true,
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           visitDuration: "90m"
         }
       ]);
@@ -4492,6 +4504,7 @@ export const EditsTheSuggestedStartBeforeSavingOnBlur: Story = {
           attractionId: 41,
           name: "Eiffel Tower",
           category: "HISTORIC_SITE",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -4515,6 +4528,7 @@ export const EditsTheSuggestedStartBeforeSavingOnBlur: Story = {
           attractionId: 42,
           name: "Louvre",
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -4623,6 +4637,7 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
           attractionGroup: "PRIMARY",
           mustVisit: true,
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           visitDuration: "3-2h"
         }
       ]);
@@ -4639,6 +4654,7 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
           attractionId: 42,
           name: "Art museum",
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -4840,6 +4856,7 @@ export const KeepsAnInvalidSpringClockAndSavesTheFirstFallOccurrenceWithoutAProm
             attractionGroup: "PRIMARY",
             mustVisit: true,
             category: "ART_MUSEUM",
+            infoFrom: "Lonely Planet",
             visitDuration: "30m"
           }
         ]);
@@ -4852,6 +4869,7 @@ export const KeepsAnInvalidSpringClockAndSavesTheFirstFallOccurrenceWithoutAProm
           attractionId: 42,
           name: "Art museum",
           category: "ART_MUSEUM",
+          infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
           fixedStart: false,
@@ -5017,6 +5035,7 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               attractionGroup: "PRIMARY",
               mustVisit: true,
               category: "ZOO_AND_AQUARIUM",
+              infoFrom: "Lonely Planet",
               workingHours: "09:00-17:00",
               visitDuration: "45-60 min"
             },
@@ -5026,7 +5045,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               place: "Zurich",
               attractionGroup: "PRIMARY",
               mustVisit: false,
-              category: "HISTORIC_SITE"
+              category: "HISTORIC_SITE",
+              infoFrom: "Lonely Planet"
             },
             {
               attractionId: 3,
@@ -5034,7 +5054,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               place: "Athens",
               attractionGroup: "PRIMARY",
               mustVisit: false,
-              category: "HISTORIC_SITE"
+              category: "HISTORIC_SITE",
+              infoFrom: "Lonely Planet"
             },
             {
               attractionId: 6,
@@ -5042,7 +5063,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               place: "Zurich",
               attractionGroup: "SECONDARY",
               mustVisit: true,
-              category: "OTHER_LANDMARK"
+              category: "OTHER_LANDMARK",
+              infoFrom: "Lonely Planet"
             },
             {
               attractionId: 4,
@@ -5050,7 +5072,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               place: "Athens",
               attractionGroup: "SECONDARY",
               mustVisit: false,
-              category: "EATERY"
+              category: "EATERY",
+              infoFrom: "Lonely Planet"
             }
           ]),
         { timing: 0 }
@@ -5221,7 +5244,8 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
         place: "Rome",
         attractionGroup: "PRIMARY",
         mustVisit: true,
-        category: "HISTORIC_SITE"
+        category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet"
       } as const;
       const uffizi = {
         ...colosseum,
@@ -5350,7 +5374,8 @@ export const ReloadsTheItineraryAndKeepsStaleDaysVisible: Story = {
         place: "Zurich",
         attractionGroup: "PRIMARY",
         mustVisit: true,
-        category: "ZOO_AND_AQUARIUM"
+        category: "ZOO_AND_AQUARIUM",
+        infoFrom: "Lonely Planet"
       } as const;
       const arcade = {
         attractionId: 5,
@@ -5358,7 +5383,8 @@ export const ReloadsTheItineraryAndKeepsStaleDaysVisible: Story = {
         place: "Zurich",
         attractionGroup: "PRIMARY",
         mustVisit: false,
-        category: "HISTORIC_SITE"
+        category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet"
       } as const;
       const changed: GetItineraryResponse["unscheduledAttractions"] = [
         { ...arcade, mustVisit: true },
@@ -5858,7 +5884,8 @@ export const ReloadingSavedPlanningAlsoRefreshesUnscheduledAttractions: Story =
           place: "Monaco",
           attractionGroup: "PRIMARY",
           mustVisit: false,
-          category: "POINT_OF_INTEREST_AND_LANDMARK"
+          category: "POINT_OF_INTEREST_AND_LANDMARK",
+          infoFrom: "Lonely Planet"
         } as const;
         const saved = itineraryFixture("2099-06-10", "2099-06-24", [
           { ...casino, mustVisit: true }
@@ -5979,6 +6006,7 @@ const savedCasinoEntry = {
   attractionId: 0,
   name: "Casino of Monte-Carlo",
   category: "POINT_OF_INTEREST_AND_LANDMARK",
+  infoFrom: "Lonely Planet",
   attractionGroup: "PRIMARY",
   mustVisit: true,
   fixedStart: true,
@@ -6345,6 +6373,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
         attractionId: 0,
         name: "Casino of Monte-Carlo",
         category: "POINT_OF_INTEREST_AND_LANDMARK",
+        infoFrom: "Lonely Planet",
         attractionGroup: "PRIMARY",
         mustVisit: true,
         fixedStart: false,
@@ -6360,6 +6389,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
         attractionId: 5,
         name: "Garden",
         category: "PARK",
+        infoFrom: "Lonely Planet",
         attractionGroup: "PRIMARY",
         mustVisit: true,
         fixedStart: false,
@@ -6444,6 +6474,7 @@ const planStatusUnscheduled: GetItineraryResponse["unscheduledAttractions"] = [
     attractionGroup: "SECONDARY",
     mustVisit: false,
     category: "HISTORIC_SITE",
+    infoFrom: "Lonely Planet",
     visitDuration: "45m"
   }
 ];
@@ -6468,6 +6499,7 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
         cityId: 12,
         attractionGroup: "PRIMARY",
         category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet",
         mustVisit: true,
         fixedStart: true,
         warnings: [],
@@ -6488,6 +6520,7 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
         name: "Spanish Steps",
         attractionGroup: "PRIMARY",
         category: "HISTORIC_SITE",
+        infoFrom: "Lonely Planet",
         mustVisit: true,
         tripNote: "Use the steps by the fountain.",
         visitDuration: "5-15m"
@@ -6672,6 +6705,7 @@ function groupedCompositionTimeline(): ItineraryFixture {
       name: "Courtyard",
       attractionGroup: "PRIMARY",
       category: "HISTORIC_SITE",
+      infoFrom: "Lonely Planet",
       mustVisit: false,
       contributionMinutes: 10,
       warnings: []
@@ -6693,6 +6727,7 @@ function groupedContributionTimeline(): ItineraryFixture {
       name: "Museum",
       attractionGroup: "PRIMARY",
       category: "HISTORIC_SITE",
+      infoFrom: "Lonely Planet",
       mustVisit: false,
       fixedStart: true,
       visitDuration: "45m",
@@ -6708,6 +6743,7 @@ function groupedContributionTimeline(): ItineraryFixture {
           name: "Luna Cafe",
           attractionGroup: "SECONDARY",
           category: "EATERY",
+          infoFrom: "Lonely Planet",
           mustVisit: false,
           contributionMinutes: 5,
           visitDuration: "2-5m",
@@ -6719,6 +6755,7 @@ function groupedContributionTimeline(): ItineraryFixture {
           name: "Courtyard",
           attractionGroup: "PRIMARY",
           category: "HISTORIC_SITE",
+          infoFrom: "Lonely Planet",
           mustVisit: false,
           contributionMinutes: 15,
           visitDuration: "15m",
@@ -6732,6 +6769,7 @@ function groupedContributionTimeline(): ItineraryFixture {
       name: "Garden",
       attractionGroup: "SECONDARY",
       category: "PARK",
+      infoFrom: "Lonely Planet",
       mustVisit: false,
       fixedStart: true,
       visitDuration: "30m",
@@ -7597,6 +7635,7 @@ export const PlanUpdatesStatusAfterSchedulingAndRefresh: Story = {
             attractionId: 42,
             name: "Market steps",
             category: "HISTORIC_SITE",
+            infoFrom: "Lonely Planet",
             attractionGroup: "SECONDARY",
             mustVisit: false,
             fixedStart: false,
@@ -8534,6 +8573,7 @@ function prepareRemovesHostAndMember(
               attractionId: member.attractionId,
               name: member.attractionName,
               category: "PARK",
+              infoFrom: "Lonely Planet",
               attractionGroup: "PRIMARY",
               mustVisit: false,
               contributionMinutes: 5,

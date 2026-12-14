@@ -49,6 +49,8 @@ export const clockOffset = (clock: string): string =>
 export const localClock = (dateTime: string): string =>
   dateTime.slice(11).replace(offsetPattern, "");
 
+export const clockDate = (dateTime: string): string => dateTime.slice(0, 10);
+
 export const utcOffsetLabel = (offset: string): string =>
   `UTC${offset === "Z" ? "+00:00" : offset}`;
 
@@ -96,6 +98,13 @@ export function clockInstant(dateTime: string): number {
 
 export const elapsedMinutes = (from: string, to: string): number =>
   (clockInstant(to) - clockInstant(from)) / 60_000;
+
+// A duration ending at the date boundary doesn't occupy the following day.
+export function occupiesEndDate(end: string, timeZone: string): boolean {
+  const date = new Intl.DateTimeFormat("en", { timeZone });
+  const instant = clockInstant(end);
+  return date.format(instant - 1) === date.format(instant);
+}
 
 export function readPlannedMinutes(
   text: string,

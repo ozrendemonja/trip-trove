@@ -7,7 +7,7 @@ import type {
   TypedItineraryEntryResponse,
   UnscheduledAttraction
 } from "../../clients/manager";
-import { clockInstant } from "./itineraryClocks";
+import { clockDate, occupiesEndDate } from "./itineraryClocks";
 import { isFoodOrDrink } from "../continent/domain/Attraction.types";
 
 export type ItineraryEntry =
@@ -96,13 +96,10 @@ export function alternativeOccupiesDay(
   date: string,
   zone: string
 ): boolean {
-  const lastDate = alternative.periodEnd.slice(0, 10);
-  if (date < alternative.periodStart.slice(0, 10) || date > lastDate)
+  const lastDate = clockDate(alternative.periodEnd);
+  if (date < clockDate(alternative.periodStart) || date > lastDate)
     return false;
-  if (date < lastDate) return true;
-  const localDate = new Intl.DateTimeFormat("en", { timeZone: zone });
-  const end = clockInstant(alternative.periodEnd);
-  return localDate.format(end - 1) === localDate.format(end);
+  return date < lastDate || occupiesEndDate(alternative.periodEnd, zone);
 }
 
 export function destinationPathsOnDay(

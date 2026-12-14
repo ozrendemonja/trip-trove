@@ -173,6 +173,30 @@ const paragraphWith = (xml: string, text: string): string => {
   return found;
 };
 
+function pages(xml: string): string[] {
+  const result = [""];
+  for (const paragraph of paragraphs(xml)) {
+    if (paragraph.includes("<w:pageBreakBefore/>")) result.push("");
+    result[result.length - 1] += paragraph;
+  }
+  return result;
+}
+
+function followLink(xml: string, label: string, from = xml): string {
+  const links = Array.from(
+    from.matchAll(
+      /<w:hyperlink\b[^>]*\bw:anchor="([^"]+)"[^>]*>[\s\S]*?<\/w:hyperlink>/g
+    )
+  );
+  const link = links.find(([run]) => run.includes(label));
+  if (!link) throw new Error(`No internal link labeled ${label}`);
+  const targets = paragraphs(xml).filter((line) =>
+    line.includes(`w:name="${link[1]}"`)
+  );
+  expect(targets).toHaveLength(1);
+  return targets[0];
+}
+
 test("gives each itinerary entry and grouped attraction its own unticked Word control", async () => {
   const { xml } = await readDocument();
   const boxes = Array.from(xml.matchAll(/<w:sdt>[\s\S]*?<\/w:sdt>/g));
@@ -218,6 +242,492 @@ test("prints the day pages and the optional page in board order", async () => {
   );
   expect(xml).toMatch(
     /Ako stignem[\s\S]*Livraria Lello[\s\S]* · Porto[\s\S]*Bom Jesus do Monte[\s\S]* · Braga/
+  );
+});
+
+test("prints the saved day statistics in two rows, including zeros on an empty day", async () => {
+  const { xml } = await readDocument({
+    ...itinerary,
+    days: [
+      {
+        id: 1,
+        date: "2027-05-13",
+        note: "Dogovor ujutru",
+        entries: [square, meal],
+        statistics: {
+          ...emptyDayStatistics,
+          sightseeingMinutes: 100,
+          walkingDistanceKm: 0.75,
+          walkingDistanceEstimated: true,
+          mealMinutes: 25,
+          freeMinutes: 20,
+          meals: [{ name: "Ručak", start: meal.timing.start }]
+        }
+      },
+      itinerary.days[0]
+    ]
+  });
+  const lines = paragraphs(xml);
+  const summaries = lines.filter((line) => line.includes(">Obilazak  <"));
+  expect(summaries).toHaveLength(2);
+  expect(summaries[0]).toMatch(
+    /Obilazak {2}<[\s\S]*>1 h 40 min<[\s\S]*<w:tab\/>[\s\S]*Peške {2}<[\s\S]*>≈0,8 km<[\s\S]*<w:br\/>[\s\S]*Odmor {2}<[\s\S]*>45 min<[\s\S]*<w:tab\/>[\s\S]*Obroci {2}<[\s\S]*>1</
+  );
+  expect(summaries[0].match(/<w:br\/>/g)).toHaveLength(1);
+  expect(summaries[1]).toMatch(
+    /Obilazak {2}<[\s\S]*>0 min<[\s\S]*Peške {2}<[\s\S]*>0 km<[\s\S]*Odmor {2}<[\s\S]*>0 min<[\s\S]*Obroci {2}<[\s\S]*>0</
+  );
+  expect(lines.indexOf(summaries[0])).toBe(
+    lines.indexOf(paragraphWith(xml, "Dogovor ujutru")) + 1
+  );
+  expect(lines.indexOf(summaries[0])).toBeLessThan(
+    lines.indexOf(paragraphWith(xml, ">Glavni trg<"))
+  );
+});
+
+test("keeps check-in and check-out on their own dates, with planned clocks and both kinds of note", async () => {
+  const stay = {
+    stayId: 7,
+    arrivalDate: "2027-05-13",
+    nights: 1,
+    checkInFrom: "15:00:00",
+    checkOutBy: "11:00",
+    note: "Ulaz sa glavne ulice."
+  };
+  const checkIn: TypedItineraryEntryResponse = {
+    entryId: 8,
+    kind: "CHECK_IN",
+    name: "Hotel Ocean",
+    fixedStart: true,
+    timing: {
+      start: "2027-05-13T21:00:00+01:00",
+      end: "2027-05-13T21:15:00+01:00",
+      zone: "Europe/Lisbon"
+    },
+    stay,
+    note: "Pitaj za doručak.",
+    warnings: []
+  };
+  const checkOut: TypedItineraryEntryResponse = {
+    ...checkIn,
+    entryId: 9,
+    kind: "CHECK_OUT",
+    timing: {
+      start: "2027-05-14T09:30:00+01:00",
+      end: "2027-05-14T09:45:00+01:00",
+      zone: "Europe/Lisbon"
+    },
+    note: "Ostavi kofere."
+  };
+  const { xml } = await readDocument({
+    ...itinerary,
+    days: [
+      {
+        id: 1,
+        date: "2027-05-13",
+        entries: [checkIn],
+        statistics: emptyDayStatistics
+      },
+      {
+        id: 2,
+        date: "2027-05-14",
+        entries: [checkOut],
+        statistics: emptyDayStatistics
+      }
+    ],
+    unscheduledAttractions: []
+  });
+  const [arrival, departure] = pages(xml);
+  expect(arrival).toContain("13. maj · Portugal");
+  expect(departure).toContain("14. maj · Portugal");
+  expect(paragraphWith(arrival, "Prijava · Hotel Ocean")).toMatch(
+    /<w:sdt>[\s\S]*>21:00<[\s\S]* – 21:15<[\s\S]*Prijava · Hotel Ocean[\s\S]*Prijava od 15:00 · 1 noć</
+  );
+  expect(paragraphWith(departure, "Odjava · Hotel Ocean")).toMatch(
+    /<w:sdt>[\s\S]*>09:30<[\s\S]* – 09:45<[\s\S]*Odjava · Hotel Ocean[\s\S]*Odjava do 11:00</
+  );
+  expect(paragraphWith(arrival, "Smeštaj: Ulaz")).toMatch(
+    /w:fill="FFF8C2"[\s\S]*Smeštaj: Ulaz sa glavne ulice\.[\s\S]*<w:br\/>[\s\S]*Pitaj za doručak\./
+  );
+  expect(paragraphWith(departure, "Smeštaj: Ulaz")).toMatch(
+    /w:fill="FFF8C2"[\s\S]*Smeštaj: Ulaz sa glavne ulice\.[\s\S]*<w:br\/>[\s\S]*Ostavi kofere\./
+  );
+});
+
+test("links a date-line arrival to its one departure and uses the saved local dates, zones and elapsed minutes", async () => {
+  const flight: TypedItineraryEntryResponse = {
+    entryId: 20,
+    kind: "TRANSPORT",
+    name: "Tokio → Los Anđeles",
+    fixedStart: true,
+    timing: {
+      start: "2026-11-11T00:30:00+09:00",
+      end: "2026-11-10T17:30:00-08:00",
+      zone: "Asia/Tokyo"
+    },
+    transport: {
+      mode: "FLIGHT",
+      origin: "Tokio",
+      destination: "Los Anđeles",
+      destinationZone: "America/Los_Angeles"
+    },
+    warnings: []
+  };
+  const { xml } = await readDocument({
+    ...itinerary,
+    timeZone: "Asia/Tokyo",
+    days: [
+      {
+        id: 1,
+        date: "2026-11-10",
+        entries: [],
+        statistics: emptyDayStatistics
+      },
+      {
+        id: 2,
+        date: "2026-11-11",
+        entries: [flight],
+        statistics: emptyDayStatistics
+      }
+    ],
+    unscheduledAttractions: []
+  });
+  const [arrivalPage, departurePage] = pages(xml);
+  const departure = paragraphWith(departurePage, "avion Tokio → Los Anđeles");
+  expect(departure).toMatch(
+    /<w:sdt>[\s\S]*avion Tokio → Los Anđeles[\s\S]*<w:b\/>[\s\S]*>00:30<[\s\S]*Polazak · 11\. nov\.[\s\S]*Asia\/Tokyo · UTC\+09:00[\s\S]*<w:b\/>[\s\S]*>17:30<[\s\S]*Dolazak · 10\. nov\.[\s\S]*America\/Los_Angeles · UTC-08:00[\s\S]*10 h \(600 min\) · dolazak dan ranije/
+  );
+  const arrival = paragraphWith(arrivalPage, "17:30 · Dolazak u Los Anđeles");
+  expect(arrival).toContain('w:fill="F1F6FA"');
+  expect(arrival).toContain("dan ranije");
+  expect(arrivalPage).toContain("Ovog dana ne počinje nijedna stavka.");
+  expect(arrivalPage).not.toContain("<w:sdt>");
+  expect(xml.match(/<w:sdt>/g)).toHaveLength(1);
+  expect(followLink(xml, "Dolazak · 10. nov.")).toBe(arrival);
+  expect(followLink(xml, "Polazak · Tokio · 11. nov. u 00:30")).toBe(departure);
+});
+
+test.each([
+  {
+    scenario: "the next stop starts after the transfer arrives",
+    from: {
+      start: "2026-11-14T07:00:00-08:00",
+      end: "2026-11-14T07:30:00-08:00",
+      zone: "America/Los_Angeles"
+    },
+    to: {
+      start: "2026-11-14T10:40:00-07:00",
+      end: "2026-11-14T11:00:00-07:00",
+      zone: "America/Denver"
+    },
+    route: "LAX → DEN",
+    departure: "07:30  America/Los_Angeles · UTC-08:00",
+    arrival: "10:30  America/Denver · UTC-07:00"
+  },
+  {
+    scenario: "the endpoints have different local dates",
+    from: {
+      start: "2026-11-14T23:40:00+01:00",
+      end: "2026-11-15T00:40:00+01:00",
+      zone: "Europe/Belgrade"
+    },
+    to: {
+      start: "2026-11-14T18:00:00-08:00",
+      end: "2026-11-14T18:20:00-08:00",
+      zone: "America/Los_Angeles"
+    },
+    route: "BEG → LAX",
+    departure: "00:40 · 15. nov.  Europe/Belgrade · UTC+01:00",
+    arrival: "17:40 · 14. nov.  America/Los_Angeles · UTC-08:00"
+  }
+])(
+  "prints the actual zone-changing transfer endpoints when $scenario",
+  async ({ from, to, route, departure, arrival }) => {
+    const breakfast: TypedItineraryEntryResponse = {
+      entryId: 21,
+      kind: "MEAL",
+      name: "Doručak na aerodromu",
+      fixedStart: true,
+      timing: from,
+      outgoingTransfer: {
+        fromEntryId: 21,
+        toEntryId: 22,
+        mode: "FLIGHT",
+        minutes: 120,
+        destinationZone: to.zone,
+        note: route
+      },
+      warnings: []
+    };
+    const connection: TypedItineraryEntryResponse = {
+      entryId: 22,
+      kind: "OTHER",
+      name: "Presedanje u Denveru",
+      fixedStart: true,
+      timing: to,
+      warnings: []
+    };
+    const { xml } = await readDocument({
+      ...itinerary,
+      timeZone: from.zone,
+      days: [
+        {
+          id: 1,
+          date: "2026-11-14",
+          entries: [breakfast, connection],
+          statistics: emptyDayStatistics
+        }
+      ],
+      unscheduledAttractions: []
+    });
+    const transfer = paragraphWith(xml, `↓ avion 120 min · ${route}`);
+    const rows = transfer.split("<w:br/>");
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toContain(departure);
+    expect(rows[2]).toContain(arrival);
+    expect(transfer).not.toContain("<w:sdt>");
+    expect(xml.match(/<w:sdt>/g)).toHaveLength(2);
+  }
+);
+
+test.each([
+  {
+    scenario: "the main entry continues across midnight",
+    concertEnd: "2026-11-12T00:40:00-08:00",
+    nextMainBlock: "Nastavak do 00:40 · Koncert u klubu Roxy",
+    backLabel: "← Glavni plan · Koncert u klubu Roxy"
+  },
+  {
+    scenario: "only the alternative continues across midnight",
+    concertEnd: "2026-11-11T23:55:00-08:00",
+    nextMainBlock: "auto Holivud → Hotel Ocean",
+    backLabel: "← Glavni plan · Holivud → Hotel Ocean"
+  }
+])(
+  "follows a multi-date alternative when $scenario",
+  async ({ concertEnd, nextMainBlock, backLabel }) => {
+    const concert: TypedItineraryEntryResponse = {
+      entryId: 31,
+      kind: "OTHER",
+      name: "Koncert u klubu Roxy",
+      fixedStart: true,
+      timing: {
+        start: "2026-11-11T23:00:00-08:00",
+        end: concertEnd,
+        zone: "America/Los_Angeles"
+      },
+      warnings: []
+    };
+    const strip: AttractionEntry = {
+      entryId: 32,
+      attractionId: 10,
+      name: "Sunset Strip",
+      attractionGroup: "SECONDARY",
+      mustVisit: false,
+      category: "OTHER_LANDMARK",
+      infoFrom: "Jelena",
+      fixedStart: false,
+      timing: {
+        start: "2026-11-11T23:30:00-08:00",
+        end: "2026-11-12T00:10:00-08:00",
+        zone: "America/Los_Angeles"
+      },
+      warnings: [],
+      alternativeId: 81,
+      tripNote: "Nađi najbolje mesto.",
+      outgoingTransfer: {
+        fromEntryId: 32,
+        toEntryId: 33,
+        mode: "WALKING",
+        minutes: 20,
+        note: "Preko bulevara"
+      }
+    };
+    const stop: TypedItineraryEntryResponse = {
+      entryId: 33,
+      kind: "MEAL",
+      name: "Mel’s Drive-In",
+      fixedStart: false,
+      timing: {
+        start: "2026-11-12T00:30:00-08:00",
+        end: "2026-11-12T00:50:00-08:00",
+        zone: "America/Los_Angeles"
+      },
+      note: "Sto pored prozora.",
+      alternativeId: 81,
+      warnings: []
+    };
+    const reunion: TypedItineraryEntryResponse = {
+      entryId: 34,
+      kind: "TRANSPORT",
+      name: "Holivud → Hotel Ocean",
+      fixedStart: false,
+      timing: {
+        start: "2026-11-12T01:00:00-08:00",
+        end: "2026-11-12T01:20:00-08:00",
+        zone: "America/Los_Angeles"
+      },
+      transport: { mode: "CAR", origin: "Holivud", destination: "Hotel Ocean" },
+      warnings: []
+    };
+    const dinner: TypedItineraryEntryResponse = {
+      ...meal,
+      entryId: 35,
+      name: "Večera na kraju dana",
+      timing: {
+        start: "2026-11-12T20:00:00-08:00",
+        end: "2026-11-12T21:00:00-08:00",
+        zone: "America/Los_Angeles"
+      }
+    };
+    const { xml } = await readDocument({
+      ...itinerary,
+      timeZone: "America/Los_Angeles",
+      days: [
+        {
+          id: 1,
+          date: "2026-11-11",
+          entries: [concert, strip],
+          statistics: { ...emptyDayStatistics, sightseeingMinutes: 100 }
+        },
+        {
+          id: 2,
+          date: "2026-11-12",
+          entries: [reunion, dinner, stop],
+          statistics: emptyDayStatistics
+        }
+      ],
+      alternatives: [
+        {
+          alternativeId: 81,
+          periodStart: "2026-11-11T23:20:00-08:00",
+          periodEnd: "2026-11-12T01:00:00-08:00",
+          split: { entryId: 31, position: "DURING" },
+          reunionEntryId: 34,
+          incomingTransfer: { mode: "WALKING", minutes: 10 },
+          outgoingTransfer: { mode: "CAR", minutes: 10 }
+        }
+      ],
+      unscheduledAttractions: []
+    });
+    const result = pages(xml);
+    expect(result).toHaveLength(4);
+    const [mainFirst, optionFirst, mainSecond, optionSecond] = result;
+    const firstStrip = paragraphWith(
+      mainFirst,
+      "Alternativa 1 · Sunset Strip →"
+    );
+    expect(firstStrip).toMatch(/w:fill="EFF9F7"[\s\S]*>od 23:20</);
+    expect(firstStrip).toContain('w:color="03756C"');
+    expect(firstStrip).not.toContain("<w:sdt>");
+    expect(paragraphs(mainFirst).at(-2)).toContain(">Koncert u klubu Roxy<");
+    const secondStrip = paragraphWith(
+      mainSecond,
+      "Alternativa 1 · Mel’s Drive-In →"
+    );
+    expect(secondStrip).toContain(">nastavak do 01:00<");
+    const nextAnchor = paragraphWith(mainSecond, nextMainBlock);
+    expect(paragraphs(mainSecond).indexOf(secondStrip)).toBe(
+      paragraphs(mainSecond).indexOf(nextAnchor) + 1
+    );
+    expect(mainSecond.indexOf(secondStrip)).toBeLessThan(
+      mainSecond.indexOf(">Večera na kraju dana<")
+    );
+    expect(mainFirst).not.toContain("Nađi najbolje mesto.");
+    expect(mainSecond).not.toContain("Sto pored prozora.");
+    expect(optionFirst).not.toContain("Obilazak");
+    expect(optionSecond).not.toContain("Obilazak");
+    expect(mainFirst).toContain(">1 h 40 min<");
+    expect(mainSecond).toContain(">0 min<");
+    expect(optionFirst).toMatch(
+      /Sreda · 11\. novembar[\s\S]*>Alternativa 1<[\s\S]*↓ do alternative · hodanje 10 min[\s\S]*>Sunset Strip<[\s\S]*Nađi najbolje mesto\.[\s\S]*↓ hodanje 20 min · Preko bulevara/
+    );
+    expect(optionSecond).toMatch(
+      /Četvrtak · 12\. novembar[\s\S]*>Alternativa 1<[\s\S]*Nastavak do 00:10 · Sunset Strip[\s\S]*>Mel’s Drive-In<[\s\S]*Sto pored prozora\.[\s\S]*↓ povratak · auto 10 min/
+    );
+    const continuation = paragraphWith(
+      optionSecond,
+      "Nastavak do 00:10 · Sunset Strip"
+    );
+    expect(continuation).toContain('w:fill="F1F6FA"');
+    expect(continuation).not.toContain("<w:sdt>");
+    const original = paragraphWith(optionFirst, ">Sunset Strip<");
+    expect(followLink(xml, "Alternativa 1 · Sunset Strip →")).toBe(
+      paragraphs(optionFirst)[0]
+    );
+    expect(followLink(xml, "Alternativa 1 · Mel’s Drive-In →")).toBe(
+      paragraphs(optionSecond)[0]
+    );
+    expect(
+      followLink(xml, "← Glavni plan · Koncert u klubu Roxy", optionFirst)
+    ).toBe(paragraphWith(mainFirst, ">Koncert u klubu Roxy<"));
+    expect(followLink(xml, backLabel, optionSecond)).toBe(nextAnchor);
+    expect(followLink(xml, "Nastavak 12. nov.")).toBe(continuation);
+    expect(followLink(xml, "Početak 11. nov. u 23:30")).toBe(original);
+    expect(followLink(xml, "01:00 · Dalje:")).toBe(
+      paragraphWith(mainSecond, "auto Holivud → Hotel Ocean")
+    );
+    const boxIds = [...xml.matchAll(/<w:sdtPr><w:id w:val="(\d+)"/g)];
+    expect(boxIds).toHaveLength(5);
+    expect(new Set(boxIds.map(([, id]) => id)).size).toBe(5);
+  }
+);
+
+test("keeps a date occupied only by alternative travel without inventing a reunion", async () => {
+  const supper: TypedItineraryEntryResponse = {
+    ...meal,
+    name: "Kasna večera",
+    timing: {
+      start: "2027-05-13T23:00:00+01:00",
+      end: "2027-05-13T23:10:00+01:00",
+      zone: "Europe/Lisbon"
+    },
+    groupedAttractions: [
+      {
+        attractionId: 23,
+        name: "Lokalni desert",
+        attractionGroup: "SECONDARY",
+        mustVisit: false,
+        category: "FOOD",
+        infoFrom: "Ana",
+        contributionMinutes: 0,
+        warnings: []
+      }
+    ],
+    alternativeId: 75
+  };
+  const { xml } = await readDocument({
+    ...itinerary,
+    days: [
+      {
+        id: 1,
+        date: "2027-05-13",
+        entries: [supper],
+        statistics: emptyDayStatistics
+      },
+      { id: 2, date: "2027-05-14", entries: [], statistics: emptyDayStatistics }
+    ],
+    alternatives: [
+      {
+        alternativeId: 75,
+        periodStart: "2027-05-13T23:00:00+01:00",
+        periodEnd: "2027-05-14T00:20:00+01:00",
+        outgoingTransfer: { mode: "CAR", minutes: 70, note: "Preko mosta" }
+      }
+    ],
+    unscheduledAttractions: []
+  });
+  const [, firstOption, nextMain, nextOption] = pages(xml);
+  expect(paragraphWith(firstOption, ">Kasna večera<")).toContain("<w:sdt>");
+  expect(paragraphWith(firstOption, ">Lokalni desert<")).toContain("<w:sdt>");
+  expect(firstOption).toContain("↓ iz alternative · auto 70 min · Preko mosta");
+  expect(nextMain).toContain("Ovog dana ne počinje nijedna stavka.");
+  expect(nextOption).toContain("nastavak do 00:20");
+  expect(nextOption).not.toContain("<w:sdt>");
+  expect(xml).not.toContain("Dalje:");
+  expect(followLink(xml, "Nastavak 14. maj")).toBe(paragraphs(nextOption)[0]);
+  expect(followLink(xml, "← Glavni plan · 14. maj")).toBe(
+    paragraphWith(nextMain, ">Petak<")
   );
 });
 

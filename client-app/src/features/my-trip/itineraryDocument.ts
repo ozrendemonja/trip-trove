@@ -1,7 +1,9 @@
 import {
+  Bookmark,
   BorderStyle,
   Document,
   ImportedXmlComponent,
+  InternalHyperlink,
   Packer,
   Paragraph,
   ShadingType,
@@ -9,20 +11,43 @@ import {
   TabStopType,
   TextRun,
   convertMillimetersToTwip as mm,
-  type IRunPropertiesOptions
+  type IRunPropertiesOptions,
+  type ParagraphChild
 } from "docx";
 import type {
   AttractionEntry,
   GetItineraryResponse,
   GroupedAttraction,
+  ItineraryBoundaryTransferDto,
+  ItineraryDayStatisticsResponse,
   ItineraryTimingResponse,
   ItineraryTransferDto,
+  TransportRouteDto,
   UnscheduledAttraction
 } from "../../clients/manager";
 import { copyNameFormat } from "../AI-table/utils/copyNameFormat";
 import type { Trip } from "./domain/Trip.types";
-import { elapsedMinutes, localClock } from "./itineraryClocks";
-import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
+import {
+  clockDate,
+  clockInstant,
+  clockOffset,
+  elapsedMinutes,
+  localClock,
+  utcOffsetLabel
+} from "./itineraryClocks";
+import {
+  composeDocumentDays,
+  savedTransport,
+  type AlternativePage,
+  type DocumentBlock
+} from "./itineraryDocumentDays";
+import {
+  isAttractionEntry,
+  isStayEndpoint,
+  type ItineraryAlternative,
+  type ItineraryEntry,
+  type StayEndpoint
+} from "./itineraryEntries";
 
 // Sizes are half-points.
 const ENTRY = 26;
@@ -101,15 +126,42 @@ const month = new Intl.DateTimeFormat("sr-Latn-RS", {
   month: "long",
   timeZone: "UTC"
 });
+const abbreviatedMonth = new Intl.DateTimeFormat("sr-Latn-RS", {
+  month: "short",
+  timeZone: "UTC"
+});
 const weekday = new Intl.DateTimeFormat("sr-Latn-RS", {
   weekday: "long",
   timeZone: "UTC"
 });
+const kilometres = new Intl.NumberFormat("sr-Latn-RS", {
+  maximumFractionDigits: 3
+});
+const estimatedKilometres = new Intl.NumberFormat("sr-Latn-RS", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1
+});
+const nightPlural = new Intl.PluralRules("sr-Latn-RS");
 
 const shortDate = (date: Date): string =>
   `${date.getUTCDate()}. ${month.format(date)}`;
 const fullDate = (date: Date): string =>
   `${shortDate(date)} ${date.getUTCFullYear()}.`;
+const dayName = (date: Date): string => {
+  const name = weekday.format(date);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+
+function dateReference(iso: string): string {
+  const date = new Date(clockDate(iso));
+  const label = abbreviatedMonth.format(date);
+  const period = label === month.format(date) || label.endsWith(".") ? "" : ".";
+  return `${date.getUTCDate()}. ${label}${period}`;
+}
+
+const clockLabel = (iso: string): string => localClock(iso).slice(0, 5);
+const dayDifference = (start: string, end: string): number =>
+  (Date.parse(clockDate(end)) - Date.parse(clockDate(start))) / DAY_MS;
 
 function tripDates(start: Date, end: Date): string {
   if (start.getTime() === end.getTime()) return fullDate(end);
@@ -142,6 +194,69 @@ const entryFact = (value: string): TextRun[] => text(value, { style: "Sitno" });
 const tab = (): TextRun => new TextRun({ children: [new Tab()] });
 const lineBreak = (): TextRun => new TextRun({ break: 1 });
 
+const entryAnchor = (id: number): string => `Entry_${id}`;
+const arrivalAnchor = (id: number): string => `Arrival_${id}`;
+const dateKey = (date: string): string => date.replaceAll("-", "");
+const dayAnchor = (date: string): string => `Day_${dateKey(date)}`;
+const alternativeAnchor = (id: number, date: string): string =>
+  `Alternative_${id}_${dateKey(date)}`;
+
+function blockAnchor(block: DocumentBlock): string {
+  const { entry } = block;
+  if (block.kind === "entry") return entryAnchor(entry.entryId);
+  if (block.kind === "arrival") return arrivalAnchor(entry.entryId);
+  return `Continuation_${entry.entryId}_${dateKey(block.date)}`;
+}
+
+function documentLink(
+  anchor: string,
+  label: string,
+  insideEntry = false
+): InternalHyperlink {
+  return new InternalHyperlink({
+    anchor,
+    children: text(
+      label,
+      insideEntry
+        ? { style: "Sitno", underline: {} }
+        : { size: 20, color: "0F6CBD", underline: {} }
+    )
+  });
+}
+
+function minutesLabel(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const remaining = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${remaining ? ` ${remaining} min` : ""}`;
+}
+
+function dayStatistics(stats: ItineraryDayStatisticsResponse): Paragraph {
+  const value = (label: string): TextRun[] =>
+    text(label, { size: 20, bold: true });
+  const distance = stats.walkingDistanceEstimated
+    ? `≈${estimatedKilometres.format(stats.walkingDistanceKm)}`
+    : kilometres.format(stats.walkingDistanceKm);
+  return new Paragraph({
+    children: [
+      ...grey("Obilazak  "),
+      ...value(minutesLabel(stats.sightseeingMinutes)),
+      tab(),
+      ...grey("Peške  "),
+      ...value(`${distance} km`),
+      lineBreak(),
+      ...grey("Odmor  "),
+      ...value(minutesLabel(stats.mealMinutes + stats.freeMinutes)),
+      tab(),
+      ...grey("Obroci  "),
+      ...value(String(stats.meals.length))
+    ],
+    tabStops: [{ type: TabStopType.LEFT, position: mm(49) }],
+    spacing: { after: 80 },
+    keepLines: true,
+    keepNext: true
+  });
+}
+
 // Sizes come from the paragraph style, so "Obiđeno" can shrink the name.
 function nameRuns(attraction: Named): TextRun[] {
   const { star, bold, italics } = copyNameFormat(
@@ -164,28 +279,36 @@ const nameLabel = (attraction: Named): string =>
 
 function entryName(entry: ItineraryEntry): TextRun[] {
   if (isAttractionEntry(entry)) return nameRuns(entry);
-  if (entry.kind === "TRANSPORT") {
-    if (!entry.transport)
-      throw new Error("Missing route for a saved transport item.");
-    return text(`${modes[entry.transport.mode]} ${entry.name}`);
-  }
-  return text(entry.name);
+  if (isStayEndpoint(entry))
+    return text(
+      `${entry.kind === "CHECK_IN" ? "Prijava" : "Odjava"} · ${entry.name}`
+    );
+  const route = savedTransport(entry);
+  return text(route ? `${modes[route.mode]} ${entry.name}` : entry.name);
+}
+
+function stayRules({ kind, stay }: StayEndpoint): string {
+  if (kind === "CHECK_OUT")
+    return stay.checkOutBy ? `Odjava do ${stay.checkOutBy.slice(0, 5)}` : "";
+  const nights = `${stay.nights} ${nightPlural.select(stay.nights) === "one" ? "noć" : "noći"}`;
+  return stay.checkInFrom
+    ? `Prijava od ${stay.checkInFrom.slice(0, 5)} · ${nights}`
+    : nights;
 }
 
 function timeLine({ start, end }: ItineraryTimingResponse): {
   runs: TextRun[];
   label: string;
 } {
-  const from = localClock(start).slice(0, 5);
+  const from = clockLabel(start);
   const clock = text(from, { bold: true });
   if (elapsedMinutes(start, end) === 0)
     return {
       runs: [...clock, ...entryGrey("  kratko")],
       label: `${from}  kratko`
     };
-  const to = ` – ${localClock(end).slice(0, 5)}`;
-  const laterDays =
-    (Date.parse(end.slice(0, 10)) - Date.parse(start.slice(0, 10))) / DAY_MS;
+  const to = ` – ${clockLabel(end)}`;
+  const laterDays = dayDifference(start, end);
   const later = laterDays > 0 ? `+${laterDays}` : "";
   return {
     runs: [
@@ -195,6 +318,52 @@ function timeLine({ start, end }: ItineraryTimingResponse): {
     ],
     label: from + to + later
   };
+}
+
+function arrivalDateChange(start: string, end: string): string | undefined {
+  const days = dayDifference(start, end);
+  if (days === 1) return "dolazak sutradan";
+  if (days === -1) return "dolazak dan ranije";
+  if (days !== 0)
+    return `dolazak ${Math.abs(days)} dana ${days < 0 ? "ranije" : "kasnije"}`;
+}
+
+const zoneLabel = (zone: string, iso: string): string =>
+  `${zone} · ${utcOffsetLabel(clockOffset(iso))}`;
+
+function zoneJourneyRuns(
+  timing: ItineraryTimingResponse,
+  route: TransportRouteDto,
+  destinationZone: string,
+  arrivalLink: string | undefined
+): (TextRun | InternalHyperlink)[] {
+  const { start, end, zone } = timing;
+  const minutes = elapsedMinutes(start, end);
+  const elapsed =
+    minutes >= 60
+      ? `${minutesLabel(minutes)} (${minutes} min)`
+      : minutesLabel(minutes);
+  const dateChange = arrivalDateChange(start, end);
+  const arrival = `Dolazak · ${dateReference(end)}`;
+  return [
+    tab(),
+    ...text(`${modes[route.mode]} ${route.origin} → ${route.destination}`),
+    lineBreak(),
+    ...text(clockLabel(start), { bold: true }),
+    ...entryFact(`   Polazak · ${dateReference(start)}`),
+    lineBreak(),
+    ...entryFact(zoneLabel(zone, start)),
+    lineBreak(),
+    ...text(clockLabel(end), { bold: true }),
+    ...text("   "),
+    ...(arrivalLink
+      ? [documentLink(arrivalLink, arrival, true)]
+      : entryFact(arrival)),
+    lineBreak(),
+    ...entryFact(zoneLabel(destinationZone, end)),
+    lineBreak(),
+    ...entryFact(dateChange ? `${elapsed} · ${dateChange}` : elapsed)
+  ];
 }
 
 // The browser can't measure Word's layout, so a line is estimated at about
@@ -246,18 +415,37 @@ const tickBox = (id: number): ImportedXmlComponent =>
 function tickBoxLine(
   line: Paragraph,
   boxId: number,
-  runs: TextRun[]
+  runs: (TextRun | InternalHyperlink)[],
+  anchor?: string
 ): Paragraph {
   line.addChildElement(tickBox(boxId));
+  const bookmark = anchor
+    ? new Bookmark({ id: anchor, children: [] })
+    : undefined;
+  if (bookmark) line.addChildElement(bookmark.start);
   for (const run of runs) line.addChildElement(run);
+  if (bookmark) line.addChildElement(bookmark.end);
   return line;
 }
 
 function entryLine(
   entry: ItineraryEntry,
   boxId: number,
-  keepNext: boolean
+  keepNext: boolean,
+  arrivalLink: string | undefined
 ): Paragraph {
+  const line = new Paragraph({ style: ENTRY_STYLE, keepNext });
+  const anchor = entryAnchor(entry.entryId);
+  const route = savedTransport(entry);
+  const destinationZone = route?.destinationZone;
+  if (route && destinationZone && destinationZone !== entry.timing.zone)
+    return tickBoxLine(
+      line,
+      boxId,
+      zoneJourneyRuns(entry.timing, route, destinationZone, arrivalLink),
+      anchor
+    );
+
   const time = timeLine(entry.timing);
   const runs = [tab(), ...time.runs];
   if (isAttractionEntry(entry))
@@ -270,11 +458,11 @@ function entryLine(
     if (entry.workingHours)
       runs.push(lineBreak(), ...entryFact(`Radno vreme ${entry.workingHours}`));
   }
-  return tickBoxLine(
-    new Paragraph({ style: ENTRY_STYLE, keepNext }),
-    boxId,
-    runs
-  );
+  if (isStayEndpoint(entry)) {
+    const rules = stayRules(entry);
+    if (rules) runs.push(lineBreak(), ...entryFact(rules));
+  }
+  return tickBoxLine(line, boxId, runs, anchor);
 }
 
 function memberLine(member: GroupedAttraction, boxId: number): Paragraph {
@@ -309,35 +497,261 @@ function memberLine(member: GroupedAttraction, boxId: number): Paragraph {
   );
 }
 
+function zonedClock(instant: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "longOffset"
+  }).formatToParts(instant);
+  const part = (type: Intl.DateTimeFormatPartTypes): string => {
+    const value = parts.find((p) => p.type === type)?.value;
+    if (!value)
+      throw new Error(`Missing ${type} for itinerary zone ${timeZone}.`);
+    return value;
+  };
+  const offset = part("timeZoneName").slice(3) || "+00:00";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}${offset}`;
+}
+
+function transferLine(
+  transfer: ItineraryBoundaryTransferDto & { destinationZone?: string },
+  {
+    after,
+    boundary,
+    to
+  }: {
+    after?: ItineraryEntry;
+    boundary?: string;
+    to?: string;
+  } = {}
+): Paragraph {
+  const { mode, minutes, distanceKm, note, destinationZone } = transfer;
+  const travel = `${modes[mode]} ${minutes} min`;
+  const details = [
+    boundary,
+    travel,
+    distanceKm === undefined
+      ? undefined
+      : `${kilometres.format(distanceKm)} km`,
+    note,
+    to
+  ].filter(Boolean);
+  const runs = grey(`↓ ${details.join(" · ")}`);
+  if (after && destinationZone) {
+    const { end, zone } = after.timing;
+    const departureZone = savedTransport(after)?.destinationZone ?? zone;
+    if (departureZone !== destinationZone) {
+      // The response gives the elapsed transfer, not an arrival stamp.
+      // Format its arrival instant without treating the next entry as arrival.
+      const arrival = zonedClock(
+        clockInstant(end) + minutes * 60_000,
+        destinationZone
+      );
+      const datesDiffer = clockDate(end) !== clockDate(arrival);
+      const endpoint = (stamp: string, zone: string): string =>
+        `${clockLabel(stamp)}${datesDiffer ? ` · ${dateReference(stamp)}` : ""}  ${zoneLabel(zone, stamp)}`;
+      runs.push(
+        lineBreak(),
+        ...grey(endpoint(end, departureZone)),
+        lineBreak(),
+        ...grey(endpoint(arrival, destinationZone))
+      );
+    }
+  }
+  return new Paragraph({
+    children: runs,
+    indent: { left: mm(ENTRY_TEXT) },
+    spacing: { before: 100 },
+    keepLines: true
+  });
+}
+
 function entryBlock(
   entry: ItineraryEntry,
-  nextBoxId: () => number
+  nextBoxId: () => number,
+  arrivalLink: string | undefined,
+  overnightTransferTo: string | undefined
 ): Paragraph[] {
-  const attraction = isAttractionEntry(entry);
-  const note = attraction ? entry.tripNote : entry.note;
-  const members = attraction ? (entry.groupedAttractions ?? []) : [];
+  const entryNote = isAttractionEntry(entry) ? entry.tripNote : entry.note;
+  const stayNote = isStayEndpoint(entry) ? entry.stay.note : undefined;
+  const note = [stayNote && `Smeštaj: ${stayNote}`, entryNote]
+    .filter(Boolean)
+    .join("\n");
+  const members = entry.groupedAttractions ?? [];
   const transfer = entry.outgoingTransfer;
   const block = [
-    entryLine(entry, nextBoxId(), !!(note || members.length || transfer))
+    entryLine(
+      entry,
+      nextBoxId(),
+      !!(note || members.length || transfer),
+      arrivalLink
+    )
   ];
   if (note) block.push(noteBox(note, mm(ENTRY_TEXT)));
   for (const member of members) {
     block.push(memberLine(member, nextBoxId()));
     if (member.tripNote) block.push(noteBox(member.tripNote, mm(GROUP_TEXT)));
   }
-  if (transfer) {
+  if (transfer)
     block.push(
-      new Paragraph({
-        children: grey(
-          `↓ ${modes[transfer.mode]} ${transfer.minutes} min${transfer.note ? ` · ${transfer.note}` : ""}`
-        ),
-        indent: { left: mm(ENTRY_TEXT) },
-        spacing: { before: 100 },
-        keepLines: true
-      })
+      transferLine(transfer, { after: entry, to: overnightTransferTo })
     );
-  }
   return block;
+}
+
+function reminderLine(
+  block: Exclude<DocumentBlock, { kind: "entry" }>
+): Paragraph {
+  const { entry } = block;
+  const { start, end } = entry.timing;
+  const reference = `${dateReference(start)} u ${clockLabel(start)}`;
+  const title =
+    block.kind === "arrival"
+      ? `${clockLabel(end)} · Dolazak u ${block.route.destination}`
+      : `Nastavak${block.endsHere ? ` do ${clockLabel(end)}` : ""} · ${entry.name}`;
+  const back =
+    block.kind === "arrival"
+      ? `Polazak · ${block.route.origin} · ${reference}`
+      : `Početak ${reference}`;
+  const children: ParagraphChild[] = [
+    new Bookmark({
+      id: blockAnchor(block),
+      children: text(title, { bold: true })
+    }),
+    lineBreak(),
+    documentLink(entryAnchor(entry.entryId), back)
+  ];
+  if (block.kind === "arrival" && dayDifference(start, end) < 0)
+    children.push(
+      lineBreak(),
+      ...grey(`Po lokalnom vremenu: ${arrivalDateChange(start, end)}.`)
+    );
+  return new Paragraph({
+    children,
+    spacing: { before: 100, after: 100 },
+    shading: { type: ShadingType.CLEAR, fill: "F1F6FA", color: "auto" },
+    keepLines: true
+  });
+}
+
+function alternativePeriod(
+  { periodStart, periodEnd }: ItineraryAlternative,
+  date: string,
+  compact: boolean
+): string {
+  const start = clockLabel(periodStart);
+  const end = clockLabel(periodEnd);
+  const firstDate = clockDate(periodStart);
+  const lastDate = clockDate(periodEnd);
+  if (firstDate === lastDate) return `${start} – ${end}`;
+  if (date === lastDate) return `nastavak do ${end}`;
+  const onset = date === firstDate ? `od ${start}` : "nastavak";
+  return compact ? onset : `${onset} do ${dateReference(periodEnd)} u ${end}`;
+}
+
+const tealRail = {
+  style: BorderStyle.SINGLE,
+  color: "03756C",
+  size: 18,
+  space: 4
+};
+
+function alternativeStrip(page: AlternativePage): Paragraph {
+  return new Paragraph({
+    children: [
+      documentLink(
+        alternativeAnchor(page.path.alternativeId, page.date),
+        `Alternativa ${page.number} · ${page.name} →`
+      ),
+      tab(),
+      ...grey(alternativePeriod(page.path, page.date, true))
+    ],
+    tabStops: [{ type: TabStopType.RIGHT, position: mm(TEXT_WIDTH) }],
+    spacing: { before: 160, after: 100 },
+    border: { left: tealRail },
+    shading: { type: ShadingType.CLEAR, fill: "EFF9F7", color: "auto" },
+    keepLines: true
+  });
+}
+
+function alternativeHeading(page: AlternativePage): Paragraph[] {
+  const { date } = page;
+  const localDate = new Date(date);
+  const mainAnchor = page.mainBlock
+    ? blockAnchor(page.mainBlock)
+    : dayAnchor(date);
+  const mainName = page.mainBlock?.entry.name ?? shortDate(localDate);
+  return [
+    new Paragraph({
+      children: [
+        new Bookmark({
+          id: alternativeAnchor(page.path.alternativeId, date),
+          children: grey(`${dayName(localDate)} · ${shortDate(localDate)}`)
+        })
+      ],
+      pageBreakBefore: true,
+      keepNext: true
+    }),
+    new Paragraph({
+      children: text(`Alternativa ${page.number}`, { size: 34, bold: true }),
+      keepNext: true
+    }),
+    new Paragraph({
+      children: grey(alternativePeriod(page.path, date, false)),
+      keepNext: true
+    }),
+    new Paragraph({
+      children: [documentLink(mainAnchor, `← Glavni plan · ${mainName}`)],
+      spacing: { before: 100, after: 180 },
+      keepNext: !!(
+        page.blocks.length ||
+        page.incomingTransfer ||
+        page.outgoingTransfer ||
+        page.next ||
+        page.path.reunionEntryId !== undefined
+      )
+    })
+  ];
+}
+
+function onwardLink(
+  { path, next }: AlternativePage,
+  entries: ReadonlyMap<number, ItineraryEntry>
+): Paragraph | undefined {
+  if (next) {
+    const anchor = next.reminder
+      ? blockAnchor(next.reminder)
+      : alternativeAnchor(path.alternativeId, next.date);
+    return new Paragraph({
+      children: [
+        documentLink(anchor, `Nastavak ${dateReference(next.date)} →`)
+      ],
+      spacing: { before: 280 }
+    });
+  }
+  if (path.reunionEntryId === undefined) return;
+  const reunion = entries.get(path.reunionEntryId);
+  if (!reunion)
+    throw new Error(
+      `Missing reunion for saved alternative ${path.alternativeId}.`
+    );
+  return new Paragraph({
+    children: [
+      documentLink(
+        entryAnchor(reunion.entryId),
+        `${clockLabel(reunion.timing.start)} · Dalje: ${reunion.name} →`
+      )
+    ],
+    spacing: { before: 280 },
+    border: {
+      top: { style: BorderStyle.SINGLE, color: "CCD5DC", size: 6, space: 5 }
+    }
+  });
 }
 
 function unscheduledLine(attraction: UnscheduledAttraction): Paragraph {
@@ -382,6 +796,12 @@ export async function buildItineraryDocument(
   const first = days[0];
   const last = days.at(-1);
   if (!first || !last) throw new Error("No saved itinerary days to export.");
+  const documentDays = composeDocumentDays(days, itinerary.alternatives ?? []);
+  const entries = new Map(
+    days.flatMap(({ entries }) =>
+      entries.map((entry) => [entry.entryId, entry])
+    )
+  );
 
   const year = exportedAt.getFullYear();
   const localMonth = exportedAt.getMonth() + 1;
@@ -405,15 +825,32 @@ export async function buildItineraryDocument(
     })
   ];
   let boxId = 0;
-  for (const [index, day] of days.entries()) {
+  const renderBlock = (block: DocumentBlock): Paragraph[] => {
+    if (block.kind !== "entry") return [reminderLine(block)];
+    const { entry } = block;
+    const arrivalLink = block.hasArrivalReminder
+      ? arrivalAnchor(entry.entryId)
+      : undefined;
+    const target =
+      entry.alternativeId !== undefined && entry.outgoingTransfer
+        ? entries.get(entry.outgoingTransfer.toEntryId)
+        : undefined;
+    const overnightTransferTo =
+      target && clockDate(target.timing.start) !== clockDate(entry.timing.start)
+        ? `do ${target.name}`
+        : undefined;
+    return entryBlock(entry, () => ++boxId, arrivalLink, overnightTransferTo);
+  };
+  for (const [index, { day, main, alternatives }] of documentDays.entries()) {
     const date = new Date(day.date);
-    const name = weekday.format(date);
     children.push(
       new Paragraph({
-        children: text(name.charAt(0).toUpperCase() + name.slice(1), {
-          size: 34,
-          bold: true
-        }),
+        children: [
+          new Bookmark({
+            id: dayAnchor(day.date),
+            children: text(dayName(date), { size: 34, bold: true })
+          })
+        ],
         pageBreakBefore: index > 0,
         spacing: { before: index === 0 ? 200 : 0 },
         keepNext: true
@@ -425,6 +862,12 @@ export async function buildItineraryDocument(
       })
     );
     if (day.note) children.push(noteBox(day.note, 0, BODY));
+    children.push(dayStatistics(day.statistics));
+    for (const block of main) {
+      children.push(...renderBlock(block));
+      for (const page of alternatives)
+        if (page.mainBlock === block) children.push(alternativeStrip(page));
+    }
     if (!day.entries.length) {
       children.push(
         new Paragraph({
@@ -432,8 +875,28 @@ export async function buildItineraryDocument(
         })
       );
     }
-    for (const entry of day.entries)
-      children.push(...entryBlock(entry, () => ++boxId));
+    for (const page of alternatives)
+      if (!page.mainBlock) children.push(alternativeStrip(page));
+    for (const page of alternatives) {
+      children.push(...alternativeHeading(page));
+      const { incomingTransfer, outgoingTransfer } = page;
+      if (incomingTransfer)
+        children.push(
+          transferLine(incomingTransfer, { boundary: "do alternative" })
+        );
+      for (const block of page.blocks) children.push(...renderBlock(block));
+      if (outgoingTransfer)
+        children.push(
+          transferLine(outgoingTransfer, {
+            boundary:
+              page.path.reunionEntryId === undefined
+                ? "iz alternative"
+                : "povratak"
+          })
+        );
+      const onward = onwardLink(page, entries);
+      if (onward) children.push(onward);
+    }
   }
   if (itinerary.unscheduledAttractions.length) {
     children.push(

@@ -1,5 +1,5 @@
 import { Meta, StoryObj } from "@storybook/react";
-import { expect, waitFor, within } from "storybook/test";
+import { expect, spyOn, waitFor, within } from "storybook/test";
 import Board from "./Board";
 import {
   BoardWithHeader,
@@ -45,6 +45,35 @@ export const CopyButtonWritesAttractionNameToClipboard: Story = {
     );
     await waitFor(() => expect(copied).toContain("Casino Square"));
     delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+  }
+};
+
+export const CopyButtonKeepsMarkupInAttractionNameAsText: Story = {
+  args: {
+    initialCities: oneAttractionBoard({ name: 'Tom & Jerry <img src="x">' })
+  },
+  play: async ({ canvasElement }) => {
+    const user = setupUser();
+    const write = spyOn(navigator.clipboard, "write").mockResolvedValue(
+      undefined
+    );
+    try {
+      await user.click(
+        within(
+          findAttractionCard(canvasElement, 'Tom & Jerry <img src="x">')
+        ).getByRole("button", { name: "Copy attraction name" })
+      );
+      await expect(write).toHaveBeenCalledTimes(1);
+      const [item] = write.mock.calls[0][0];
+      const html = await item.getType("text/html");
+      const plain = await item.getType("text/plain");
+      await expect(await html.text()).toBe(
+        '<b>Tom &amp; Jerry &lt;img src="x"&gt;</b>'
+      );
+      await expect(await plain.text()).toBe('Tom & Jerry <img src="x">');
+    } finally {
+      write.mockRestore();
+    }
   }
 };
 

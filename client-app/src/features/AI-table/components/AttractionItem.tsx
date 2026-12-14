@@ -213,11 +213,13 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
               group,
               attraction.mustVisit
             );
-            const htmlContent = bold
-              ? `<b>${star ? "★ " : ""}${text}</b>`
-              : italics
-                ? `<i>${text}</i>`
-                : null;
+            const formatTag = bold ? "b" : italics ? "i" : null;
+            let htmlContent: string | null = null;
+            if (formatTag) {
+              const formatted = document.createElement(formatTag);
+              formatted.textContent = `${star ? "★ " : ""}${text}`;
+              htmlContent = formatted.outerHTML;
+            }
 
             if (
               htmlContent &&

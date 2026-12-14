@@ -63,6 +63,7 @@ const ENTRY_TEXT = 9;
 const GROUP_TEXT = 18;
 const LIST_TEXT = 4;
 const DAY_MS = 86_400_000;
+const FILE_STEM_LENGTH = 80;
 
 // Word for Android can't restyle text when a box is ticked. Each entry's time,
 // name and facts form one paragraph, so the user can mark it done by applying
@@ -174,15 +175,36 @@ function tripDates(start: Date, end: Date): string {
 
 const padTime = (value: number): string => String(value).padStart(2, "0");
 
+// XML 1.0 cannot hold U+FFFE or U+FFFF, and docx keeps them, so Word could not open the file.
+const xmlText = (value: string): string => value.replace(/[\uFFFE\uFFFF]/g, "");
+
+// Drops invisible controls and direction marks, turns path and reserved
+// characters into spaces, and avoids a leading dot that hides the file.
+const fileStem = (tripName: string): string =>
+  Array.from(
+    tripName
+      .replace(
+        /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFFFE\uFFFF]/gu,
+        ""
+      )
+      .replace(/[\\/:*?"<>|\s]+/g, " ")
+      .replace(/^[ .]+/, "")
+  )
+    .slice(0, FILE_STEM_LENGTH)
+    .join("")
+    .trim() || "Putovanje";
+
 const text = (value: string, style?: IRunPropertiesOptions): TextRun[] =>
-  value.split(/\r\n|\r|\n/).map(
-    (line, index) =>
-      new TextRun({
-        ...style,
-        text: line,
-        break: index > 0 ? 1 : undefined
-      })
-  );
+  xmlText(value)
+    .split(/\r\n|\r|\n/)
+    .map(
+      (line, index) =>
+        new TextRun({
+          ...style,
+          text: line,
+          break: index > 0 ? 1 : undefined
+        })
+    );
 
 const grey = (value: string, size = SMALL): TextRun[] =>
   text(value, { size, color: GREY });
@@ -808,7 +830,7 @@ export async function buildItineraryDocument(
   const dayOfMonth = exportedAt.getDate();
   const hour = padTime(exportedAt.getHours());
   const minute = padTime(exportedAt.getMinutes());
-  const filename = `${trip.name} ${String(year).padStart(4, "0")}-${padTime(localMonth)}-${padTime(dayOfMonth)} ${hour}${minute}.docx`;
+  const filename = `${fileStem(trip.name)} ${String(year).padStart(4, "0")}-${padTime(localMonth)}-${padTime(dayOfMonth)} ${hour}${minute}.docx`;
   const made = `Napravljeno ${dayOfMonth}. ${localMonth}. ${year}. u ${hour}:${minute}`;
   const dates = tripDates(new Date(first.date), new Date(last.date));
 
@@ -912,7 +934,7 @@ export async function buildItineraryDocument(
   }
   const document = new Document({
     creator: "Trip Trove",
-    title: trip.name,
+    title: xmlText(trip.name),
     styles: {
       default: {
         document: {

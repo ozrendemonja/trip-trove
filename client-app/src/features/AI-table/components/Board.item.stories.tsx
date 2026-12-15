@@ -106,18 +106,18 @@ export const AddedWorkingHoursPersistAfterLeavingEditMode: Story = {
     await user.type(item.getByPlaceholderText("Working hours"), "09:00-17:00");
     await user.click(item.getByRole("button", { name: "Save" }));
 
-    await item.findByText("09:00-17:00");
+    await item.findByText("09:00\u201317:00");
 
     await user.click(canvas.getByRole("button", { name: /Plan/i }));
     await expect(
       within(findAttractionCard(canvasElement, "Casino Square")).getByText(
-        "09:00-17:00"
+        "09:00\u201317:00"
       )
     ).toBeInTheDocument();
   }
 };
 
-export const AddedVisitTimePersistsAfterLeavingEditMode: Story = {
+export const AddedVisitDurationPersistsAfterLeavingEditMode: Story = {
   args: { initialCities: oneAttractionBoard() },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -125,8 +125,11 @@ export const AddedVisitTimePersistsAfterLeavingEditMode: Story = {
     const item = within(findAttractionCard(canvasElement, "Casino Square"));
 
     await user.click(item.getByRole("button", { name: "+ visit" }));
-    await user.type(item.getByPlaceholderText("Visit time"), "2h");
-    await user.click(item.getByRole("button", { name: "Save" }));
+    await user.type(
+      item.getByRole("textbox", { name: "Visit duration" }),
+      "2h"
+    );
+    await user.click(item.getByRole("button", { name: "Save 2h" }));
 
     await item.findByText("2h");
 

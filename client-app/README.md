@@ -20,6 +20,18 @@ trip's must-visit mark. Use **Edit trip data on board** in **Trip data**
 for other changes. The catalogue shows a closure date only for a permanently
 closed attraction.
 
+On the **Edit** board, use **+ hours**, **+ visit** or the pencil. Pick a
+suggestion to save it in one step. Working-hours suggestions are shortcuts
+from the trip and typical closing times, not verified opening hours. You
+can also enter a range such as `8 am-6:30 pm` or a duration such as `90 min`
+and use **Save** or Enter once the result is clear. Paste both together
+(for example, `45 min · 8 am-6:30 pm`) to review them before **Save both**
+or Enter. Typing, leaving the field and **Cancel** do not save. Clear the
+input to see suggestions again; use **Remove working hours** or **Remove
+visit duration** to delete a saved value. If only part of a paired save
+succeeds, the confirmed value stays and the other can be corrected on the
+card. Inspect saved planning before retrying an unconfirmed change.
+
 Select the warning count on a date to see the affected attractions or
 transfers for that day. Hover over a timeline gap or tab to its **+** to add
 a meal, transport or another item. On touchscreens the **+** stays visible.

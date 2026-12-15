@@ -9,6 +9,9 @@ To lock an entry's start, hover over the entry or tab to **Lock** under its
 clocks. A locked start shows **Fixed**; select it to unlock. On touchscreens
 **Lock** stays visible. For any entry, **Actions > Edit timing...** also lets
 you change its planned length.
+While a timing or lock change saves and reloads, the entry's timeline marker
+spins. After confirmation it shows a check for six seconds, and hovering
+over it shows the previous and saved values.
 New train, flight and boat items start **Fixed** so a longer visit cannot
 silently push back a scheduled departure. Other modes start unlocked.
 Editing an existing journey preserves its lock.

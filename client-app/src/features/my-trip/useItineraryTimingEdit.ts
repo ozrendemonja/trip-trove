@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   GetItineraryResponse,
   ItineraryItemFields,
@@ -14,7 +14,8 @@ import {
   saveStay,
   type AddItemEdit,
   type EntryEdit,
-  type StayEdit
+  type StayEdit,
+  type TimingEdit
 } from "./infra/ItinerarySchedulingApi";
 import {
   PLANNING_REQUEST_TIMEOUT_MS,
@@ -39,6 +40,7 @@ import {
   clockOffset,
   elapsedMinutes,
   localClock,
+  timelineClockLabels,
   type TimingField
 } from "./itineraryClocks";
 
@@ -99,17 +101,27 @@ export function editKind(edit: EditTarget["edit"]): EditKind {
 const editKey = (entryId: number, kind: EditKind): string =>
   `${entryId}:${kind}`;
 
+type EntryFeedback = {
+  entryId: number;
+  kind: "message" | "timing";
+  text: string;
+};
+
 export interface ItineraryTimingEditing {
   pending?: PendingEdit;
   rejections: readonly RejectedEdit[];
-  feedback?: { entryId: number; text: string };
+  feedback?: EntryFeedback;
   hasClockInputs: boolean;
   getClockInput: (entryId: number, field: TimingField) => string | undefined;
   setClockInput: (entryId: number, field: TimingField, value?: string) => void;
   save: (
     entryId: number,
-    edit: EntryEdit,
+    edit: Exclude<EntryEdit, TimingEdit>,
     onReload?: PendingEdit["onReload"]
+  ) => Promise<EntryEditError | undefined>;
+  saveTiming: (
+    entry: ItineraryEntry,
+    edit: TimingEdit
   ) => Promise<EntryEditError | undefined>;
   addItem: (
     edit: AddItemEdit,
@@ -257,15 +269,25 @@ function itemMatches(
   );
 }
 
+function locateEntry(
+  itinerary: GetItineraryResponse,
+  entryId: number | undefined
+):
+  | { day: GetItineraryResponse["days"][number]; entry: ItineraryEntry }
+  | undefined {
+  if (entryId === undefined) return;
+  for (const day of itinerary.days) {
+    const entry = day.entries.find((item) => item.entryId === entryId);
+    if (entry) return { day, entry };
+  }
+}
+
 function editIsReflected(
   saved: GetItineraryResponse,
   proposal: PendingEdit
 ): boolean {
   const { entryId, edit } = proposal;
-  const day = saved.days.find(({ entries }) =>
-    entries.some((entry) => entry.entryId === entryId)
-  );
-  const entry = day?.entries.find((item) => item.entryId === entryId);
+  const { day, entry } = locateEntry(saved, entryId) ?? {};
   if ("action" in edit) {
     if (edit.action === "initial-zone") return edit.timeZone === saved.timeZone;
     if (edit.action === "alternative-transfer") {
@@ -428,6 +450,40 @@ function editIsReflected(
   return "fixedStart" in edit && entry.fixedStart === edit.fixedStart;
 }
 
+function describeSavedTiming(
+  edit: TimingEdit,
+  before: ItineraryEntry,
+  saved: ItineraryEntry
+): string {
+  const change = (label: string, previous: string, current: string): string =>
+    `${saved.name}. ${label}: ${previous} \u2192 ${current}`;
+  if ("startTime" in edit || "endTime" in edit) {
+    const field = "startTime" in edit ? "start" : "end";
+    const previous = timelineClockLabels(before.timing)[field];
+    const current = timelineClockLabels(saved.timing)[field];
+    const dateChanged = previous.date !== current.date;
+    const value = ({ clock, date, offset }: typeof previous): string =>
+      `${dateChanged ? `${date} ` : ""}${clock}${offset ? ` ${offset}` : ""}`;
+    return change(
+      field === "start" ? "Start time saved" : "End time saved",
+      value(previous),
+      value(current)
+    );
+  }
+  if ("plannedMinutes" in edit) {
+    const length = ({ timing }: ItineraryEntry): string =>
+      `${elapsedMinutes(timing.start, timing.end)} min`;
+    return change("Planned length saved", length(before), length(saved));
+  }
+  const lock = (entry: ItineraryEntry): string =>
+    entry.fixedStart ? "Fixed" : "Open";
+  return change(
+    saved.fixedStart ? "Start locked" : "Start unlocked",
+    lock(before),
+    lock(saved)
+  );
+}
+
 export function useItineraryTimingEdit(
   tripId: number | undefined,
   refresh: () => Promise<GetItineraryResponse | undefined>,
@@ -438,13 +494,19 @@ export function useItineraryTimingEdit(
   // The row renders the live text. The rest of the trip only needs to know if a draft exists.
   const clockInputs = useRef(new Map<string, string>());
   const [hasClockInputs, setHasClockInputs] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    tripId: number;
-    entryId: number;
-    text: string;
-  }>();
+  const [feedback, setFeedback] = useState<
+    EntryFeedback & { tripId: number }
+  >();
   const pending = state?.tripId === tripId ? state : undefined;
   const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (feedback?.kind !== "timing") return;
+    const timer = window.setTimeout(() => {
+      setFeedback((current) => (current === feedback ? undefined : current));
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   const discardRejection: ItineraryTimingEditing["discardRejection"] = (
     entryId,
@@ -466,13 +528,19 @@ export function useItineraryTimingEdit(
   ) => {
     const key = editKey(entryId, field);
     if (value === undefined) clockInputs.current.delete(key);
-    else clockInputs.current.set(key, value);
+    else {
+      clockInputs.current.set(key, value);
+      setFeedback((current) =>
+        current?.kind === "timing" ? undefined : current
+      );
+    }
     setHasClockInputs(clockInputs.current.size > 0);
   };
 
   const reload = async (
     edit: PendingEdit,
-    recovery: ReloadOutcome
+    recovery: ReloadOutcome,
+    previousEntry?: ItineraryEntry
   ): Promise<void> => {
     setState({ ...edit, activity: "loading" });
     const saved = await refresh();
@@ -490,14 +558,28 @@ export function useItineraryTimingEdit(
       if (edit.onReload) {
         edit.onReload(saved, recovery, applied);
       } else if (edit.entryId !== undefined) {
-        setFeedback({
-          tripId: edit.tripId,
-          entryId: edit.entryId,
-          text:
-            recovery === "unconfirmed"
-              ? "Saved entry reloaded. Inspect the entry before editing again."
-              : "Itinerary entry updated."
-        });
+        const { tripId, entryId } = edit;
+        if (recovery === "unconfirmed" || "action" in edit.edit) {
+          setFeedback({
+            tripId,
+            entryId,
+            kind: "message",
+            text:
+              recovery === "unconfirmed"
+                ? "Saved entry reloaded. Inspect the entry before editing again."
+                : "Itinerary entry updated."
+          });
+        } else if (previousEntry) {
+          const savedEntry = locateEntry(saved, entryId)?.entry;
+          if (savedEntry) {
+            setFeedback({
+              tripId,
+              entryId,
+              kind: "timing",
+              text: describeSavedTiming(edit.edit, previousEntry, savedEntry)
+            });
+          }
+        }
       }
     } else {
       setState({ ...edit, activity: undefined, recovery });
@@ -506,7 +588,8 @@ export function useItineraryTimingEdit(
 
   const submit = async (
     proposal: EditTarget,
-    onReload?: PendingEdit["onReload"]
+    onReload?: PendingEdit["onReload"],
+    previousEntry?: ItineraryEntry
   ): Promise<EntryEditError | undefined> => {
     if (tripId === undefined || inFlight.current || pending) {
       return new EntryEditError(
@@ -577,7 +660,7 @@ export function useItineraryTimingEdit(
         setState({ ...target, recovery: "unconfirmed" });
         return;
       }
-      await reload(target, "refresh");
+      await reload(target, "refresh", previousEntry);
     } finally {
       inFlight.current = false;
       release();
@@ -603,6 +686,8 @@ export function useItineraryTimingEdit(
       clockInputs.current.get(editKey(entryId, field)),
     setClockInput,
     save: (entryId, edit, onReload) => submit({ entryId, edit }, onReload),
+    saveTiming: (entry, edit) =>
+      submit({ entryId: entry.entryId, edit }, undefined, entry),
     addItem: (edit, onReload) => submit({ edit }, onReload),
     saveStay: (edit, onReload) => submit({ edit }, onReload),
     correctInitialZone: (timeZone, onReload) =>

@@ -362,6 +362,13 @@ export const useClasses = makeStyles({
     color: tokens.colorNeutralForeground3,
     fontVariantNumeric: "tabular-nums"
   },
+  savedClocks: {
+    "& > .fui-Input:not(:focus-within)": {
+      color: tokens.colorStatusSuccessForeground1,
+      backgroundColor: tokens.colorStatusSuccessBackground1,
+      borderRadius: tokens.borderRadiusSmall
+    }
+  },
   clockInput: {
     minWidth: 0,
     width: "100%",
@@ -457,6 +464,11 @@ export const useClasses = makeStyles({
     backgroundColor: tokens.colorNeutralBackground1,
     color: tokens.colorNeutralForeground2,
     "& svg": { width: "16px", height: "16px" }
+  },
+  savedMarker: {
+    color: tokens.colorStatusSuccessForeground1,
+    borderRadius: tokens.borderRadiusCircular,
+    boxShadow: `0 0 0 3px ${tokens.colorStatusSuccessBackground1}`
   },
   entryBody: {
     minWidth: 0,

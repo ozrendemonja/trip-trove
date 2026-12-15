@@ -71,11 +71,35 @@ import {
   sameColumn,
   type BoardPlacement
 } from "../utils/PrepareDraft";
+import {
+  formatAttractionTimePair,
+  rankWorkingHours,
+  type AttractionTimeValues
+} from "../utils/AttractionTimes";
 
 export type { Column, TouristDestination } from "./Board.types";
 
 type RemoveChange = Extract<TripPlanningChange, { type: "remove" }>;
 type MoveChange = Extract<TripPlanningChange, { type: "move" }>;
+type CardEdit = Extract<
+  TripPlanningChange,
+  { type: "note" | "must-visit" | "working-hours" | "visit-time" }
+>;
+
+function cardFieldsFor(change: TripPlanningChange): Partial<Attraction> {
+  switch (change.type) {
+    case "note":
+      return { note: change.note ?? "" };
+    case "must-visit":
+      return { mustVisit: change.mustVisit };
+    case "working-hours":
+      return { workingHours: change.workingHours ?? undefined };
+    case "visit-time":
+      return { VisitTime: change.visitTime ?? "" };
+    default:
+      throw new Error("This change does not edit an attraction card.");
+  }
+}
 
 function withoutAttractions(
   cities: TouristDestination[],
@@ -199,6 +223,19 @@ const Board: React.FC<BoardProps> = ({
     insertionIndex: -1
   });
   const readOnly = boardMode !== "edit";
+  const rankedHours = useMemo(
+    () =>
+      readOnly
+        ? []
+        : rankWorkingHours(
+            cities.flatMap((city) =>
+              city.columns.flatMap((column) =>
+                column.tasks.map(({ workingHours }) => workingHours)
+              )
+            )
+          ),
+    [cities, readOnly]
+  );
   const isPlanMode = boardMode === "readOnly";
   const reviewMode = boardMode === "review";
   // "prepare" is a staging mode: you may add, remove and re-group attractions
@@ -411,25 +448,33 @@ const Board: React.FC<BoardProps> = ({
     isPrepare,
     submitPlanning
   ]);
-  const correction = useMemo(
-    () =>
-      rejectedChange &&
-      (rejectedChange.type === "note" ||
-        rejectedChange.type === "working-hours" ||
-        rejectedChange.type === "visit-time")
-        ? {
-            attractionId: rejectedChange.attractionId,
-            field: rejectedChange.type,
-            value:
-              (rejectedChange.type === "note"
-                ? rejectedChange.note
-                : rejectedChange.type === "working-hours"
-                  ? rejectedChange.workingHours
-                  : rejectedChange.visitTime) ?? ""
-          }
-        : undefined,
-    [rejectedChange]
-  );
+  const correction = useMemo(() => {
+    if (
+      !rejectedChange ||
+      (rejectedChange.type !== "note" &&
+        rejectedChange.type !== "working-hours" &&
+        rejectedChange.type !== "visit-time")
+    )
+      return;
+    const remaining = cardFieldsFor(rejectedChange);
+    const durationChange = planning.feedback?.proposal.changes.find(
+      (change) => change.type === "visit-time"
+    );
+    return {
+      attractionId: rejectedChange.attractionId,
+      field: rejectedChange.type,
+      value:
+        remaining.workingHours && durationChange?.visitTime
+          ? formatAttractionTimePair(
+              remaining.workingHours,
+              durationChange.visitTime
+            )
+          : (remaining.workingHours ??
+            remaining.VisitTime ??
+            remaining.note ??
+            "")
+    };
+  }, [rejectedChange, planning.feedback?.proposal.changes]);
   const commitRemoval = useCallback(
     (change: TripPlanningChange) => {
       if (change.type === "remove") {
@@ -781,25 +826,21 @@ const Board: React.FC<BoardProps> = ({
   );
 
   const editAttraction = useCallback(
-    (
-      task: Attraction,
-      partial: Partial<Attraction>,
-      change: TripPlanningChange,
-      description: string
-    ) => {
-      if (readOnly) return;
+    (task: Attraction, changes: CardEdit[], description: string) => {
+      if (readOnly || workspace?.isWriting()) return false;
       if (
         correction?.attractionId === task.id &&
-        correction.field === change.type
+        changes.some(({ type }) => type === correction.field)
       ) {
         clearSaveError();
       }
-      submitPlanning({
+      return submitPlanning({
         subjectIds: [task.id],
         subjectName: task.name,
         description,
-        changes: [change],
-        onCommitted: () => {
+        changes,
+        onCommitted: (change) => {
+          const partial = cardFieldsFor(change);
           replaceSavedCities(
             savedCitiesRef.current.map((city) => ({
               ...city,
@@ -814,8 +855,44 @@ const Board: React.FC<BoardProps> = ({
         }
       });
     },
-    [readOnly, submitPlanning, correction, clearSaveError, replaceSavedCities]
+    [
+      readOnly,
+      workspace,
+      submitPlanning,
+      correction,
+      clearSaveError,
+      replaceSavedCities
+    ]
   );
+
+  const editAttractionTimes = (
+    task: Attraction,
+    { workingHours, visitTime }: AttractionTimeValues
+  ): boolean => {
+    const changes: CardEdit[] = [];
+    const description: string[] = [];
+    const retry =
+      correction?.attractionId === task.id ? correction.field : undefined;
+    if (
+      workingHours !== undefined &&
+      (retry !== "visit-time" || workingHours !== task.workingHours)
+    ) {
+      changes.push({
+        type: "working-hours",
+        attractionId: task.id,
+        workingHours
+      });
+      description.push(`Working hours: ${workingHours ?? "(empty)"}`);
+    }
+    if (
+      visitTime !== undefined &&
+      (retry !== "working-hours" || visitTime !== task.VisitTime)
+    ) {
+      changes.push({ type: "visit-time", attractionId: task.id, visitTime });
+      description.push(`Visit duration: ${visitTime ?? "(empty)"}`);
+    }
+    return editAttraction(task, changes, description.join(" \u00b7 "));
+  };
 
   const toggleAttractionPermanentlyClosed = useCallback(
     (attractionId: number, isClosed: boolean) => {
@@ -1795,48 +1872,28 @@ const Board: React.FC<BoardProps> = ({
                         onUpdateNote={(_column, index, note) =>
                           editAttraction(
                             filteredTasks[index],
-                            { note },
-                            {
-                              type: "note",
-                              attractionId: filteredTasks[index].id,
-                              note: note || null
-                            },
+                            [
+                              {
+                                type: "note",
+                                attractionId: filteredTasks[index].id,
+                                note: note || null
+                              }
+                            ],
                             `Trip note: ${note || "(empty)"}`
                           )
                         }
-                        onUpdateWorkingHours={(_column, index, workingHours) =>
-                          editAttraction(
-                            filteredTasks[index],
-                            { workingHours: workingHours || undefined },
-                            {
-                              type: "working-hours",
-                              attractionId: filteredTasks[index].id,
-                              workingHours: workingHours || null
-                            },
-                            `Working hours: ${workingHours || "(empty)"}`
-                          )
-                        }
-                        onUpdateVisitTime={(_column, index, visitTime) =>
-                          editAttraction(
-                            filteredTasks[index],
-                            { VisitTime: visitTime },
-                            {
-                              type: "visit-time",
-                              attractionId: filteredTasks[index].id,
-                              visitTime: visitTime || null
-                            },
-                            `Visit duration: ${visitTime || "(empty)"}`
-                          )
-                        }
+                        rankedHours={rankedHours}
+                        onUpdateTimes={editAttractionTimes}
                         onToggleMustVisit={(_column, index) =>
                           editAttraction(
                             filteredTasks[index],
-                            { mustVisit: !filteredTasks[index].mustVisit },
-                            {
-                              type: "must-visit",
-                              attractionId: filteredTasks[index].id,
-                              mustVisit: !filteredTasks[index].mustVisit
-                            },
+                            [
+                              {
+                                type: "must-visit",
+                                attractionId: filteredTasks[index].id,
+                                mustVisit: !filteredTasks[index].mustVisit
+                              }
+                            ],
                             filteredTasks[index].mustVisit
                               ? "Unmark must visit"
                               : "Mark must visit"

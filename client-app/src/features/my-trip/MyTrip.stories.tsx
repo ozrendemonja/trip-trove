@@ -1,7 +1,7 @@
 import { Meta, StoryObj } from "@storybook/react";
 import { strFromU8, unzipSync } from "fflate";
 import { Response as MirageResponse } from "miragejs";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import {
   expect,
   fireEvent,
@@ -31,7 +31,8 @@ import type {
   UpdateItineraryTransferRequest,
   UpdateItineraryBoundaryTransferRequest,
   UpdateTripAttractionNoteRequest,
-  UpdateTripAttractionVisitTimeRequest
+  UpdateTripAttractionVisitTimeRequest,
+  UpdateTripAttractionWorkingHoursRequest
 } from "../../clients/manager";
 import { MyTrip } from "./MyTrip";
 import type { TripAttractionFromServer } from "./infra/TripApi";
@@ -125,6 +126,7 @@ type Server = ReturnType<typeof makeServer>;
 let server: Server;
 const boardMoves = fn();
 const boardNotes = fn();
+const boardHours = fn();
 const schedulingPosts = fn();
 const checkPosts = fn();
 const itineraryNoteWrites = fn();
@@ -205,7 +207,15 @@ const meta: Meta<typeof MyTrip> = {
             router={createMemoryRouter(
               [
                 { path: "/", element: <div>Home page</div> },
-                { path: "/my-trips", element: <div>My Trips list page</div> },
+                {
+                  path: "/my-trips",
+                  element: (
+                    <div>
+                      <p>My Trips list page</p>
+                      <Link to={`/my-trips/${initialTripId}`}>Reopen trip</Link>
+                    </div>
+                  )
+                },
                 { path: "/my-trips/:tripId", element: <Story /> }
               ],
               { initialEntries: [`/my-trips/${initialTripId}`] }
@@ -228,6 +238,14 @@ type User = ReturnType<typeof userEvent.setup>;
 // disable user-event's interactability guard and click instantly.
 const setupUser = (): User =>
   userEvent.setup({ pointerEventsCheck: 0, delay: null });
+
+async function reopenTrip(
+  canvas: ReturnType<typeof within>,
+  user: User
+): Promise<void> {
+  await user.click(canvas.getByRole("button", { name: "My Trips" }));
+  await user.click(await canvas.findByRole("link", { name: "Reopen trip" }));
+}
 
 // Fluent dialogs portal into document.body, outside the story canvas, so
 // dialog content is queried through the document.
@@ -2247,6 +2265,423 @@ const museumCatalogue: GetAttractionResponse = {
   changedOn: "2099-06-09T14:00:00"
 };
 
+export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
+  parameters: {
+    configureTripServer: (server: Server) => {
+      boardHours.mockClear();
+      visitDurationPuts.mockClear();
+      const saved = itineraryFixture(
+        "2099-06-10",
+        "2099-06-24",
+        [
+          { attractionId: 5, name: "Colosseum" },
+          { attractionId: 6, name: "Trevi Fountain" }
+        ].map((attraction) => ({
+          ...attraction,
+          place: "Rome",
+          attractionGroup: "PRIMARY",
+          category: "HISTORIC_SITE",
+          infoFrom: "City guide",
+          mustVisit: false
+        }))
+      );
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.get("http://localhost:8080/attractions/5", () => ({
+        ...museumCatalogue,
+        attractionName: "Colosseum",
+        attractionCategory: "HISTORIC_SITE",
+        permanentlyClosedAt: undefined
+      }));
+      server.get(
+        "http://localhost:8080/trips/1/attractions",
+        () =>
+          saved.unscheduledAttractions.map(
+            ({ attractionId, name, workingHours, visitDuration }) =>
+              ({
+                ...SAVED_ATTRACTIONS[0],
+                attractionId,
+                attractionName: name,
+                cityName: "Rome",
+                regionName: "Lazio",
+                countryName: "Italy",
+                workingHours,
+                visitTime: visitDuration
+              }) satisfies TripAttractionFromServer
+          ),
+        { timing: 0 }
+      );
+      server.put(
+        "http://localhost:8080/trips/1/attractions/:attractionId/working-hours",
+        (_schema, request) => {
+          const change: UpdateTripAttractionWorkingHoursRequest = JSON.parse(
+            request.requestBody
+          );
+          const attraction = saved.unscheduledAttractions.find(
+            ({ attractionId }) =>
+              String(attractionId) === request.params.attractionId
+          )!;
+          attraction.workingHours = change.workingHours ?? undefined;
+          boardHours(request.params.attractionId, change);
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+      server.put(
+        "http://localhost:8080/trips/1/attractions/5/visit-time",
+        (_schema, request) => {
+          const change: UpdateTripAttractionVisitTimeRequest = JSON.parse(
+            request.requestBody
+          );
+          saved.unscheduledAttractions[0].visitDuration =
+            change.visitTime ?? undefined;
+          visitDurationPuts(change);
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const colosseum = within(
+      (await canvas.findByRole("link", { name: "Colosseum" })).closest("li")!
+    );
+    const trevi = within(
+      canvas.getByRole("link", { name: "Trevi Fountain" }).closest("li")!
+    );
+    const suggestedHours = "Suggested working hours";
+    await user.click(colosseum.getByTitle("Add working hours"));
+    const hours = colosseum.getByRole("textbox", { name: "Working hours" });
+    await user.type(hours, "09");
+    const choices = within(
+      colosseum.getByRole("group", { name: suggestedHours })
+    );
+    await expect(choices.getAllByRole("button")).toHaveLength(3);
+    await expect(
+      colosseum.getByRole("button", { name: "Save" })
+    ).toBeDisabled();
+    await user.keyboard("{Enter}");
+    await user.type(hours, "-2");
+    await expect(choices.getAllByRole("button")).toHaveLength(3);
+    await expect(
+      colosseum.getByRole("button", { name: "Save" })
+    ).toBeDisabled();
+    await user.keyboard("{Enter}");
+    await expect(boardHours).not.toHaveBeenCalled();
+    await user.click(choices.getByRole("button", { name: "09:00\u201322:00" }));
+    await expect(await colosseum.findByText("09:00\u201322:00")).toBeVisible();
+    await expect(hours).not.toBeInTheDocument();
+    await expect(boardHours).toHaveBeenCalledTimes(1);
+    await expect(boardHours).toHaveBeenCalledWith("5", {
+      workingHours: "09:00\u201322:00"
+    });
+
+    await user.click(trevi.getByTitle("Add working hours"));
+    const draft = trevi.getByRole("textbox", { name: "Working hours" });
+    await user.type(draft, "09");
+    await expect(
+      within(trevi.getByRole("group", { name: suggestedHours })).getAllByRole(
+        "button"
+      )[0]
+    ).toHaveTextContent("09:00\u201322:00");
+    await user.click(trevi.getByRole("button", { name: "Cancel" }));
+
+    const confirmRange = [
+      {
+        method: "Pick the sole suggestion",
+        trigger: "Add working hours",
+        writes: 2,
+        confirm: () =>
+          user.click(trevi.getByRole("button", { name: "09:00\u201323:00" }))
+      },
+      {
+        method: "Use Save",
+        trigger: "Edit working hours",
+        writes: 3,
+        confirm: () => user.click(trevi.getByRole("button", { name: "Save" }))
+      },
+      {
+        method: "Press Enter",
+        trigger: "Edit working hours",
+        writes: 4,
+        confirm: () => user.keyboard("{Enter}")
+      }
+    ];
+    for (const { method, trigger, writes, confirm } of confirmRange) {
+      await step(method, async () => {
+        await user.click(trevi.getByTitle(trigger));
+        const input = trevi.getByRole("textbox", { name: "Working hours" });
+        await user.clear(input);
+        await user.type(input, "09-23");
+        await expect(
+          within(
+            trevi.getByRole("group", { name: suggestedHours })
+          ).getAllByRole("button")
+        ).toHaveLength(1);
+        await confirm();
+        await waitFor(() =>
+          expect(trevi.getByTitle("Edit working hours")).toBeEnabled()
+        );
+        await expect(input).not.toBeInTheDocument();
+        await expect(boardHours).toHaveBeenCalledTimes(writes);
+        await expect(boardHours).toHaveBeenLastCalledWith("6", {
+          workingHours: "09:00\u201323:00"
+        });
+      });
+    }
+    await user.click(trevi.getByTitle("Edit working hours"));
+    const input = trevi.getByRole("textbox", { name: "Working hours" });
+    await user.clear(input);
+    await user.type(input, "09-23");
+    await user.clear(input);
+    await user.type(input, "09");
+    await user.keyboard("{Enter}");
+    await user.clear(input);
+    await user.type(input, "09-87");
+    await user.keyboard("{Enter}");
+    await user.tab();
+    await user.click(trevi.getByRole("button", { name: "Cancel" }));
+    await expect(boardHours).toHaveBeenCalledTimes(4);
+
+    await user.click(trevi.getByTitle("Edit working hours"));
+    await user.click(
+      trevi.getByRole("button", { name: "Clear input and show examples" })
+    );
+    await expect(trevi.getByRole("button", { name: "Save" })).toBeDisabled();
+    await expect(boardHours).toHaveBeenCalledTimes(4);
+    const starter = trevi.getByRole("button", {
+      name: /^8\s*am\u20136:30\s*pm$/
+    });
+    starter.focus();
+    await user.keyboard("{Enter}");
+    await expect(await trevi.findByText("08:00\u201318:30")).toBeVisible();
+    await expect(boardHours).toHaveBeenLastCalledWith("6", {
+      workingHours: "08:00\u201318:30"
+    });
+
+    await user.click(trevi.getByTitle("Edit working hours"));
+    await user.click(
+      trevi.getByRole("button", { name: "Clear input and show examples" })
+    );
+    await user.click(
+      trevi.getByRole("button", { name: "Remove working hours" })
+    );
+    await waitFor(() =>
+      expect(trevi.getByTitle("Add working hours")).toBeEnabled()
+    );
+    await expect(boardHours).toHaveBeenCalledTimes(6);
+    await expect(boardHours).toHaveBeenLastCalledWith("6", {
+      workingHours: null
+    });
+    await user.click(colosseum.getByRole("button", { name: "+ visit" }));
+    const visitChoices = within(
+      colosseum.getByRole("group", { name: "Suggested durations" })
+    );
+    await expect(visitChoices.getAllByRole("button")).toHaveLength(6);
+    await user.pointer([
+      {
+        target: visitChoices.getByRole("button", { name: "15 min" }),
+        keys: "[TouchA>]"
+      },
+      { keys: "[/TouchA]" }
+    ]);
+    await expect(
+      await colosseum.findByText("15m", { exact: true })
+    ).toBeVisible();
+    await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
+    await expect(visitDurationPuts).toHaveBeenCalledWith({
+      visitTime: "15m"
+    });
+
+    await reopenTrip(canvas, user);
+    await expect(await canvas.findByText("09:00\u201322:00")).toBeVisible();
+    await expect(await canvas.findByText("15m", { exact: true })).toBeVisible();
+    await user.click(canvas.getByRole("button", { name: "Itinerary" }));
+    const unscheduled = within(
+      await canvas.findByRole("article", { name: "Colosseum" })
+    );
+    await expect(
+      await unscheduled.findByText("Visit duration: 15m")
+    ).toBeVisible();
+    await user.click(
+      unscheduled.getByRole("button", { name: "Details for Colosseum" })
+    );
+    const facts = within(
+      await overlay(canvasElement).findByRole("dialog", { name: "Colosseum" })
+    );
+    await waitFor(() =>
+      expect(facts.getByText("09:00\u201322:00", { exact: true })).toBeVisible()
+    );
+  }
+};
+
+export const RecoversTheRemainingAttractionTimeAfterAPairedSave: Story = {
+  decorators: [
+    (Story) => (
+      <div style={{ width: "375px", maxWidth: "100%" }}>
+        <Story />
+      </div>
+    )
+  ],
+  parameters: {
+    configureTripServer: (server: Server) => {
+      boardHours.mockClear();
+      visitDurationPuts.mockClear();
+      const saved = groupedContributionTimeline();
+      const [museum] = saved.days[0].entries;
+      const [cafe] = museum.groupedAttractions!;
+      cafe.workingHours = "By appointment except Mondays";
+      cafe.visitDuration = "2-5m";
+      cafe.contributionMinutes = 5;
+      museum.timing.end = "2099-06-10T10:05+02:00";
+      const visitAttempts = [
+        () =>
+          new MirageResponse(
+            422,
+            {},
+            { errorMessage: "Visit duration rejected." }
+          ),
+        (visitTime?: string | null) => {
+          cafe.visitDuration = visitTime ?? undefined;
+          return new MirageResponse(503);
+        }
+      ];
+      server.get(
+        "http://localhost:8080/trips/1/attractions",
+        () => [
+          {
+            ...SAVED_ATTRACTIONS[0],
+            attractionId: cafe.attractionId,
+            attractionName: cafe.name,
+            attractionCategory: cafe.category,
+            workingHours: cafe.workingHours,
+            visitTime: cafe.visitDuration
+          } satisfies TripAttractionFromServer
+        ],
+        { timing: 0 }
+      );
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.get("http://localhost:8080/attractions/8", () => ({
+        ...museumCatalogue,
+        attractionId: cafe.attractionId,
+        attractionName: cafe.name,
+        attractionCategory: cafe.category,
+        permanentlyClosedAt: undefined
+      }));
+      server.put(
+        "http://localhost:8080/trips/1/attractions/8/working-hours",
+        (_schema, request) => {
+          const change: UpdateTripAttractionWorkingHoursRequest = JSON.parse(
+            request.requestBody
+          );
+          boardHours("8", change);
+          cafe.workingHours = change.workingHours ?? undefined;
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+      server.put(
+        "http://localhost:8080/trips/1/attractions/8/visit-time",
+        (_schema, request) => {
+          const change: UpdateTripAttractionVisitTimeRequest = JSON.parse(
+            request.requestBody
+          );
+          visitDurationPuts(change);
+          return (
+            visitAttempts.shift()?.(change.visitTime) ?? new MirageResponse(409)
+          );
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const card = (
+      await canvas.findByRole("link", { name: "Luna Cafe" })
+    ).closest("li")!;
+    const cafe = within(card);
+    await user.click(cafe.getByRole("button", { name: "Edit visit duration" }));
+    const visit = cafe.getByRole("textbox", { name: "Visit duration" });
+    await user.clear(visit);
+    await user.type(visit, "75-30 min");
+    await expect(cafe.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.keyboard("{Enter}");
+    await expect(visitDurationPuts).not.toHaveBeenCalled();
+    await expect(boardHours).not.toHaveBeenCalled();
+
+    await user.clear(visit);
+    await user.paste("45 min \u00b7 8\u202fam\u20136:30\u202fpm");
+    const confirm = cafe.getByRole("button", { name: /^Save both/ });
+    await expect(confirm).toHaveTextContent("08:00\u201318:30 \u00b7 45m");
+    await expect(confirm.getBoundingClientRect().right).toBeLessThanOrEqual(
+      card.getBoundingClientRect().right
+    );
+    await expect(confirm.scrollWidth).toBeLessThanOrEqual(confirm.clientWidth);
+    await expect(boardHours).not.toHaveBeenCalled();
+    await expect(visitDurationPuts).not.toHaveBeenCalled();
+    await user.click(confirm);
+
+    const feedback = within(
+      await cafe.findByRole("status", { name: "Marked change for Luna Cafe" })
+    );
+    await feedback.findByText("1 of 2 changes saved. Visit duration rejected.");
+    await expect(cafe.getByText("08:00\u201318:30")).toBeVisible();
+    await expect(cafe.getByText("2-5m")).toBeVisible();
+    await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
+
+    await user.click(cafe.getByRole("button", { name: "Edit visit duration" }));
+    const remaining = cafe.getByRole("textbox", { name: "Visit duration" });
+    await expect(remaining).toHaveValue("45m");
+    await user.clear(remaining);
+    await user.paste("45 min \u00b7 8\u202fam\u20136:30\u202fpm");
+    await user.keyboard("{Enter}");
+    await feedback.findByText("Unconfirmed");
+    await expect(cafe.getByText("2-5m")).toBeVisible();
+    await expect(feedback.queryByText("Saved")).not.toBeInTheDocument();
+    await user.click(
+      feedback.getByRole("button", { name: "Reload saved planning" })
+    );
+    await expect(await cafe.findByText("45m", { exact: true })).toBeVisible();
+    await expect(await feedback.findByText("Saved")).toBeVisible();
+    await expect(boardHours).toHaveBeenCalledTimes(1);
+    await expect(boardHours).toHaveBeenCalledWith("8", {
+      workingHours: "08:00\u201318:30"
+    });
+    await expect(visitDurationPuts).toHaveBeenCalledTimes(2);
+    await expect(visitDurationPuts).toHaveBeenNthCalledWith(1, {
+      visitTime: "45m"
+    });
+    await expect(visitDurationPuts).toHaveBeenNthCalledWith(2, {
+      visitTime: "45m"
+    });
+
+    await reopenTrip(canvas, user);
+    await expect(await canvas.findByText("08:00\u201318:30")).toBeVisible();
+    await expect(await canvas.findByText("45m", { exact: true })).toBeVisible();
+    await user.click(canvas.getByRole("button", { name: "Itinerary" }));
+    const group = within(
+      await canvas.findByRole("list", { name: "Grouped attractions on Museum" })
+    );
+    await expect(
+      canvas.getByRole("textbox", { name: "End clock for Museum" })
+    ).toHaveValue("10:05");
+    await user.click(group.getByRole("button", { name: "Luna Cafe" }));
+    const facts = within(
+      await overlay(canvasElement).findByRole("dialog", { name: "Luna Cafe" })
+    );
+    await waitFor(() =>
+      expect(facts.getByText("08:00\u201318:30", { exact: true })).toBeVisible()
+    );
+    await expect(
+      facts.getByRole("textbox", { name: "Visit duration" })
+    ).toHaveValue("45m");
+    await expect(facts.getByText("5 min", { exact: true })).toBeVisible();
+  }
+};
+
 export const ShowsEditedVisitDurationInTheItinerary: Story = {
   parameters: {
     configureTripServer: (server: Server) => {
@@ -2256,6 +2691,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
       );
       const [entry] = saved.days[0].entries;
       entry.visitDuration = "30m";
+      entry.workingHours = "By appointment except Mondays";
       server.get("http://localhost:8080/attractions/5", () => museumCatalogue);
       server.get(
         "http://localhost:8080/trips/1/attractions",
@@ -2265,7 +2701,8 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
             attractionId: 5,
             attractionName: "Museum",
             attractionCategory: "ART_MUSEUM",
-            visitTime: entry.visitDuration
+            visitTime: entry.visitDuration,
+            workingHours: entry.workingHours
           }
         ],
         { timing: 0 }
@@ -2293,23 +2730,38 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     await waitFor(() => expect(itinerary).toBeEnabled());
     await user.click(itinerary);
     await waitFor(() =>
-      expect(museum().getByText("Art museum · 30m")).toBeVisible()
+      expect(
+        museum().getByText("Art museum · 30m · By appointment except Mondays")
+      ).toBeVisible()
     );
 
     await user.click(canvas.getByRole("button", { name: "Edit" }));
-    await user.click(await canvas.findByTitle("Edit visit time"));
-    const duration = canvas.getByPlaceholderText("Visit time");
+    await user.click(
+      await canvas.findByRole("button", { name: "Edit visit duration" })
+    );
+    const duration = canvas.getByRole("textbox", { name: "Visit duration" });
     await user.clear(duration);
-    await user.type(duration, "2h");
-    await user.click(canvas.getByRole("button", { name: "Save" }));
+    await user.type(duration, "90 min");
+    await user.click(canvas.getByRole("button", { name: "Save 1h 30m" }));
     const feedback = within(
       await canvas.findByRole("status", { name: "Marked change for Museum" })
     );
     await feedback.findByText("Saved");
 
+    await reopenTrip(canvas, user);
+    await expect(
+      await canvas.findByText("1h 30m", { exact: true })
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("By appointment except Mondays")
+    ).toBeVisible();
     await user.click(canvas.getByRole("button", { name: "Itinerary" }));
     await waitFor(() =>
-      expect(museum().getByText("Art museum · 2h")).toBeVisible()
+      expect(
+        museum().getByText(
+          "Art museum · 1h 30m · By appointment except Mondays"
+        )
+      ).toBeVisible()
     );
 
     await user.click(museum().getByRole("button", { name: "Museum" }));
@@ -2317,7 +2769,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
       await overlay(canvasElement).findByRole("dialog", { name: "Museum" })
     );
     const visit = dialog.getByRole("textbox", { name: "Visit duration" });
-    await expect(visit).toHaveValue("2h");
+    await expect(visit).toHaveValue("1h 30m");
     await user.clear(visit);
     await user.type(visit, "1h 30m-2h");
     await expect(
@@ -2325,7 +2777,11 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     ).not.toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(museum().getByText("Art museum · 1h 30m-2h")).toBeVisible()
+      expect(
+        museum().getByText(
+          "Art museum · 1h 30m-2h · By appointment except Mondays"
+        )
+      ).toBeVisible()
     );
     await expect(
       museum().getByRole("textbox", { name: "Start clock for Museum" })
@@ -9185,12 +9641,14 @@ export const AddsADishToLunchWithoutSchedulingAnotherStop: Story = {
       await expect(
         card.queryByTitle("Add working hours")
       ).not.toBeInTheDocument();
-      await expect(card.queryByTitle("Add visit time")).not.toBeInTheDocument();
+      await expect(
+        card.queryByTitle("Add visit duration")
+      ).not.toBeInTheDocument();
     }
     for (const name of ["Cafe Roma", "Bar Roma"]) {
       const card = within(canvas.getByRole("link", { name }).closest("li")!);
       await expect(card.getByTitle("Add working hours")).toBeVisible();
-      await expect(card.getByTitle("Add visit time")).toBeVisible();
+      await expect(card.getByRole("button", { name: "+ visit" })).toBeVisible();
     }
   }
 };

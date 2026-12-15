@@ -17,23 +17,17 @@
 .attraction-name.unstable { color: var(--colorStatusWarningForeground1); }
 .attraction-meta { color: var(--colorNeutralForeground2); font-size: 0.7rem; }
 .catalogue-tip-text { white-space: pre-line; }
-.attraction-hours { font-size: 0.7rem; color: var(--colorNeutralForeground1); }
 .attraction-hours { font-size: 0.7rem; color: var(--colorNeutralForeground1); display: flex; align-items: center; gap: var(--spacingHorizontalSNudge); flex-wrap: wrap; }
-.hours-segment { display: inline-flex; align-items: center; gap: var(--spacingHorizontalXS); }
-.hours-text { display: inline-block; }
 .hours-separator { color: var(--colorNeutralForeground2); }
-.visit-time-segment { display: inline-block; }
-.visit-time-text { display: inline-block; }
-.visit-edit-btn, .visit-add-btn { background: var(--colorNeutralBackground3); border: var(--strokeWidthThin) solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); padding: 0 var(--spacingHorizontalSNudge); font-size: 0.6rem; cursor: pointer; margin-left: var(--spacingHorizontalXS); }
-.visit-edit-btn:hover, .visit-add-btn:hover { background: var(--colorNeutralBackground3Hover); }
-.visit-edit-wrap { display: inline-flex; flex-direction: column; gap: var(--spacingVerticalXS); margin-top: var(--spacingVerticalXS); }
-.visit-input { font-size: 0.65rem; padding: var(--spacingVerticalXXS) var(--spacingHorizontalSNudge); border: var(--strokeWidthThin) solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground1); }
-.visit-edit-actions { display: flex; gap: var(--spacingHorizontalXS); margin-top: var(--spacingVerticalXS); }
-.visit-save-btn, .visit-cancel-btn { background: var(--colorNeutralBackground3); border: var(--strokeWidthThin) solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); padding: var(--spacingVerticalXXS) var(--spacingHorizontalSNudge); font-size: 0.6rem; cursor: pointer; }
-.visit-save-btn:hover { background: var(--colorNeutralBackground3Hover); }
-.visit-cancel-btn:hover { background: var(--colorNeutralBackground2Hover); }
-.hours-edit-btn, .hours-add-btn { margin-left: var(--spacingHorizontalSNudge); background: var(--colorNeutralBackground3); border: var(--strokeWidthThin) solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); padding: 0 var(--spacingHorizontalSNudge); font-size: 0.6rem; cursor: pointer; }
-.hours-edit-btn, .hours-add-btn { background: var(--colorNeutralBackground3); border: var(--strokeWidthThin) solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); padding: 0 var(--spacingHorizontalSNudge); font-size: 0.6rem; cursor: pointer; }
+.attraction-time-segment { display: inline-flex; align-items: center; gap: var(--spacingHorizontalXS); min-width: 0; }
+.attraction-time-value { overflow-wrap: anywhere; }
+.attraction-time-editor { flex: 1 1 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacingVerticalXS); }
+.attraction-time-input-row, .attraction-time-actions, .attraction-time-suggestions { display: flex; gap: var(--spacingHorizontalXS); }
+.attraction-time-input-row .attraction-time-input { flex: 1; min-width: 0; }
+.attraction-time-actions, .attraction-time-suggestions { flex-wrap: wrap; align-items: center; }
+.attraction-hours .fui-Button { min-width: 0; max-width: 100%; }
+.attraction-time-actions .attraction-time-confirm { flex-wrap: wrap; text-align: start; gap: var(--spacingHorizontalXS); }
+.attraction-time-preview { border-inline-start: var(--strokeWidthThin) solid var(--colorNeutralStroke1); padding-inline-start: var(--spacingHorizontalXS); overflow-wrap: anywhere; }
 .sticky-note { background: #fff8c2; border: var(--strokeWidthThin) solid #e3d27a; border-radius: var(--borderRadiusMedium); padding: var(--spacingVerticalSNudge) var(--spacingHorizontalS); font-size: 0.7rem; position: relative; box-shadow: var(--shadow4); white-space: pre-line; }
 .sticky-note:before { content: ""; position: absolute; top:0; left:0; right:0; height:6px; background: repeating-linear-gradient(-45deg,#ffe690,#ffe690 6px,#ffd86b 6px,#ffd86b 12px); border-top-left-radius:var(--borderRadiusMedium); border-top-right-radius:var(--borderRadiusMedium); }
 .sticky-note.review-muted { background: var(--colorNeutralBackground2); border-color: var(--colorNeutralStroke2); opacity: 0.6; box-shadow: none; }
@@ -49,14 +43,6 @@
 .note-cancel-btn:hover { background: #ffeed2; }
 .note-add-inline-btn { margin-top: var(--spacingVerticalXS); background: #fff8c2; border: var(--strokeWidthThin) dashed #d6c15b; border-radius: var(--borderRadiusMedium); padding: 3px var(--spacingHorizontalS); font-size: 0.6rem; cursor: pointer; }
 .note-add-inline-btn:hover { background: #ffe067; }
-.hours-edit-btn, .hours-add-btn { margin-left: var(--spacingHorizontalSNudge); background: var(--colorNeutralBackground3); border: var(--strokeWidthThin) solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); padding: 0 var(--spacingHorizontalSNudge); font-size: 0.6rem; cursor: pointer; }
-.hours-edit-btn:hover, .hours-add-btn:hover { background: var(--colorNeutralBackground3Hover); }
-.hours-edit-wrap { display: inline-flex; flex-direction: column; gap: var(--spacingVerticalXS); }
-.hours-input { font-size: 0.65rem; padding: var(--spacingVerticalXXS) var(--spacingHorizontalSNudge); border: var(--strokeWidthThin) solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground1); }
-.hours-edit-actions { display: flex; gap: var(--spacingHorizontalXS); margin-top: var(--spacingVerticalXS); }
-.hours-save-btn, .hours-cancel-btn { background: var(--colorNeutralBackground3); border: var(--strokeWidthThin) solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); padding: var(--spacingVerticalXXS) var(--spacingHorizontalSNudge); font-size: 0.6rem; cursor: pointer; }
-.hours-save-btn:hover { background: var(--colorNeutralBackground3Hover); }
-.hours-cancel-btn:hover { background: var(--colorNeutralBackground2Hover); }
 
 /* Review mode – "in trip" highlight */
 .attraction-item.in-trip { background: var(--colorStatusSuccessBackground1); border-radius: var(--borderRadiusMedium); box-shadow: 0 0 0 var(--strokeWidthThin) var(--colorStatusSuccessBorder1) inset; }

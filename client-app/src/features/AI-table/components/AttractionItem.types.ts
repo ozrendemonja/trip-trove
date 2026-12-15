@@ -6,6 +6,7 @@ import type {
   PlanningTextField
 } from "./AttractionList.types";
 import type { VisitHistoryEntry } from "../../my-trip/domain/VisitHistory.types";
+import type { AttractionTimeValues } from "../utils/AttractionTimes";
 import type { BoardEditControlMode } from "./BoardEditButton";
 
 export interface AttractionItemProps {
@@ -16,8 +17,8 @@ export interface AttractionItemProps {
   index?: number; // not used directly but reserved
   locationHint?: string; // city name or region name for search
   onUpdateNote?: (newNote: string) => void;
-  onUpdateWorkingHours?: (newHours: string) => void;
-  onUpdateVisitTime?: (newVisit: string) => void;
+  rankedHours: readonly string[];
+  onUpdateTimes?: (values: AttractionTimeValues) => boolean;
   onToggleMustVisit?: () => void;
   onTogglePermanentlyClosed?: (isClosed: boolean) => void;
   onDelete?: () => void;

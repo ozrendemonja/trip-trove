@@ -1,8 +1,14 @@
-import React, { useState, useRef, useEffect, useId } from "react";
-import { Link, Text, Tooltip } from "@fluentui/react-components";
+import React, { Fragment, useState, useRef, useEffect, useId } from "react";
+import { Button, Link, Text, Tooltip } from "@fluentui/react-components";
+import { Edit16Regular } from "@fluentui/react-icons";
 import "../styles/AttractionItem.css";
 import { usePlanningDraft } from "../../my-trip/useTripPlanningWorkspace";
 import type { AttractionItemProps } from "./AttractionItem.types";
+import type { AttractionTimeField } from "../utils/AttractionTimes";
+import {
+  AttractionTimeEditor,
+  attractionTimeCopy
+} from "./AttractionTimeEditor";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
 import { copyNameFormat } from "../utils/copyNameFormat";
 import { BoardEditButton } from "./BoardEditButton";
@@ -16,14 +22,27 @@ import PermanentlyClosedStatus, {
 const isFormSubmit = (e: React.KeyboardEvent): boolean =>
   isShortcut("form.submit", keyComboFromEvent(e));
 
+const timeFields = [
+  {
+    field: "working-hours",
+    property: "workingHours",
+    add: "+ hours"
+  },
+  {
+    field: "visit-time",
+    property: "VisitTime",
+    add: "+ visit"
+  }
+] as const;
+
 const AttractionItem: React.FC<AttractionItemProps> = ({
   attraction,
   planStatus,
   columnId,
   locationHint,
   onUpdateNote,
-  onUpdateWorkingHours,
-  onUpdateVisitTime,
+  rankedHours,
+  onUpdateTimes,
   onToggleMustVisit,
   onTogglePermanentlyClosed,
   onDelete,
@@ -37,9 +56,6 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   visitHistory
 }) => {
   const noteDisabled = planningDisabled && correction?.field !== "note";
-  const hoursDisabled =
-    planningDisabled && correction?.field !== "working-hours";
-  const visitDisabled = planningDisabled && correction?.field !== "visit-time";
   const isExcluded = columnId?.includes("_excluded") ?? false;
   const scheduled =
     !isExcluded && planStatus?.kind === "scheduled" ? planStatus : undefined;
@@ -59,16 +75,16 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(attraction.note || "");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [editingHours, setEditingHours] = useState(false);
-  const [hoursDraft, setHoursDraft] = useState(attraction.workingHours || "");
-  const hoursInputRef = useRef<HTMLInputElement | null>(null);
-  const [editingVisit, setEditingVisit] = useState(false);
-  const [visitDraft, setVisitDraft] = useState(attraction.VisitTime || "");
-  const visitInputRef = useRef<HTMLInputElement | null>(null);
-  usePlanningDraft(editing || editingHours || editingVisit, () => {
+  const [timeEdit, setTimeEdit] = useState<{
+    field: AttractionTimeField;
+    draft: string;
+  }>();
+  const attractionLink = useRef<HTMLAnchorElement>(null);
+  const hoursTrigger = useRef<HTMLButtonElement>(null);
+  const visitTrigger = useRef<HTMLButtonElement>(null);
+  usePlanningDraft(editing || timeEdit !== undefined, () => {
     setEditing(false);
-    setEditingHours(false);
-    setEditingVisit(false);
+    setTimeEdit(undefined);
   });
   useEffect(() => {
     if (editing && textareaRef.current) {
@@ -76,20 +92,6 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
       textareaRef.current.select();
     }
   }, [editing]);
-
-  useEffect(() => {
-    if (editingHours && hoursInputRef.current) {
-      hoursInputRef.current.focus();
-      hoursInputRef.current.select();
-    }
-  }, [editingHours]);
-
-  useEffect(() => {
-    if (editingVisit && visitInputRef.current) {
-      visitInputRef.current.focus();
-      visitInputRef.current.select();
-    }
-  }, [editingVisit]);
 
   const startAdd = () => {
     if (readOnly) return;
@@ -110,61 +112,13 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
     setEditing(false);
   };
 
-  const startEditHours = () => {
-    if (readOnly) return;
-    setHoursDraft(
-      correction?.field === "working-hours"
-        ? correction.value
-        : attraction.workingHours || ""
-    );
-    setEditingHours(true);
-  };
-  const startAddHours = () => {
-    if (readOnly) return;
-    setHoursDraft(
-      correction?.field === "working-hours" ? correction.value : ""
-    );
-    setEditingHours(true);
-  };
-  const cancelEditHours = () => {
-    setEditingHours(false);
-    setHoursDraft(attraction.workingHours || "");
-  };
-  const saveEditHours = () => {
-    if (onUpdateWorkingHours) onUpdateWorkingHours(hoursDraft.trim());
-    setEditingHours(false);
-  };
-  const startEditVisit = () => {
-    if (readOnly) return;
-    setVisitDraft(
-      correction?.field === "visit-time"
-        ? correction.value
-        : attraction.VisitTime || ""
-    );
-    setEditingVisit(true);
-  };
-  const startAddVisit = () => {
-    if (readOnly) return;
-    setVisitDraft(correction?.field === "visit-time" ? correction.value : "");
-    setEditingVisit(true);
-  };
-  const cancelEditVisit = () => {
-    setEditingVisit(false);
-    setVisitDraft(attraction.VisitTime || "");
-  };
-  const saveEditVisit = () => {
-    if (onUpdateVisitTime) onUpdateVisitTime(visitDraft.trim());
-    setEditingVisit(false);
-  };
-
   // If readOnly becomes true while editing, exit edit modes.
   useEffect(() => {
     if (readOnly) {
       if (editing) setEditing(false);
-      if (editingHours) setEditingHours(false);
-      if (editingVisit) setEditingVisit(false);
+      if (timeEdit) setTimeEdit(undefined);
     }
-  }, [readOnly, editing, editingHours, editingVisit]);
+  }, [readOnly, editing, timeEdit]);
 
   const containerClasses = [
     "attraction-item",
@@ -180,6 +134,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
     : attraction.name;
   const attractionNameLink = (
     <a
+      ref={attractionLink}
       className={nameClasses}
       href={`https://www.google.com/search?q=${encodeURIComponent(searchQuery)}`}
       target="_blank"
@@ -190,15 +145,11 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
       {attraction.name}
     </a>
   );
+  const showTimeControls = includeDetailControls && !!onUpdateTimes;
+  const canEditTimes = showTimeControls && !readOnly;
   const showVisitTiming =
     !isFoodOrDrink(attraction.category) &&
-    (attraction.workingHours ||
-      attraction.VisitTime ||
-      (includeDetailControls &&
-        (editingHours ||
-          editingVisit ||
-          onUpdateWorkingHours ||
-          onUpdateVisitTime)));
+    (attraction.workingHours || attraction.VisitTime || showTimeControls);
 
   return (
     <div className={containerClasses}>
@@ -351,138 +302,88 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
       )}
       {showVisitTiming && (
         <div className="attraction-hours">
-          {!editingHours && !editingVisit && (
-            <>
-              {attraction.workingHours && (
-                <span className="hours-segment">
-                  <span className="hours-text">{attraction.workingHours}</span>
-                  {onUpdateWorkingHours && (
-                    <BoardEditButton
-                      className="hours-edit-btn"
-                      mode={detailControls}
-                      disabled={hoursDisabled}
-                      onClick={startEditHours}
-                      title="Edit working hours"
-                    >
-                      ✎
-                    </BoardEditButton>
-                  )}
-                </span>
-              )}
-              {!attraction.workingHours && onUpdateWorkingHours && (
-                <BoardEditButton
-                  className="hours-add-btn"
-                  mode={detailControls}
-                  disabled={hoursDisabled}
-                  onClick={startAddHours}
-                  title="Add working hours"
-                >
-                  + hours
-                </BoardEditButton>
-              )}
-              {attraction.workingHours && attraction.VisitTime && (
-                <span className="hours-separator">|</span>
-              )}
-              {attraction.VisitTime && (
-                <span className="visit-time-segment">
-                  <span className="visit-time-text">
-                    {attraction.VisitTime}
+          {timeEdit && canEditTimes ? (
+            <AttractionTimeEditor
+              field={timeEdit.field}
+              initialDraft={timeEdit.draft}
+              rankedHours={rankedHours}
+              disabled={
+                planningDisabled && correction?.field !== timeEdit.field
+              }
+              hasSavedValue={
+                timeEdit.field === "working-hours"
+                  ? !!attraction.workingHours
+                  : !!attraction.VisitTime
+              }
+              onSave={(values) => {
+                if (onUpdateTimes?.(values)) {
+                  setTimeEdit(undefined);
+                  attractionLink.current?.focus({ preventScroll: true });
+                }
+              }}
+              onCancel={() => {
+                const trigger =
+                  timeEdit.field === "working-hours"
+                    ? hoursTrigger
+                    : visitTrigger;
+                setTimeEdit(undefined);
+                requestAnimationFrame(() =>
+                  trigger.current?.focus({ preventScroll: true })
+                );
+              }}
+            />
+          ) : (
+            timeFields.map(({ field, property, add }) => {
+              const value = attraction[property];
+              const name = attractionTimeCopy[field].label.toLowerCase();
+              const action = `${value ? "Edit" : "Add"} ${name}`;
+              return (
+                <Fragment key={field}>
+                  {field === "visit-time" &&
+                    attraction.workingHours &&
+                    value && <span className="hours-separator">|</span>}
+                  <span className="attraction-time-segment">
+                    {value && (
+                      <span className="attraction-time-value">{value}</span>
+                    )}
+                    {showTimeControls && (
+                      <Button
+                        ref={
+                          field === "working-hours"
+                            ? hoursTrigger
+                            : visitTrigger
+                        }
+                        type="button"
+                        size="small"
+                        className={
+                          readOnly ? "board-edit-control-space" : undefined
+                        }
+                        appearance={value ? "subtle" : "secondary"}
+                        icon={value ? <Edit16Regular /> : undefined}
+                        title={canEditTimes ? action : undefined}
+                        aria-label={canEditTimes && value ? action : undefined}
+                        aria-hidden={readOnly || undefined}
+                        disabled={
+                          readOnly ||
+                          (planningDisabled && correction?.field !== field)
+                        }
+                        onClick={() =>
+                          setTimeEdit({
+                            field,
+                            draft:
+                              correction?.field === field
+                                ? correction.value
+                                : (value ?? "")
+                          })
+                        }
+                      >
+                        {!value && add}
+                      </Button>
+                    )}
                   </span>
-                  {onUpdateVisitTime && (
-                    <BoardEditButton
-                      className="visit-edit-btn"
-                      mode={detailControls}
-                      disabled={visitDisabled}
-                      onClick={startEditVisit}
-                      title="Edit visit time"
-                    >
-                      ✎
-                    </BoardEditButton>
-                  )}
-                </span>
-              )}
-              {!attraction.VisitTime && onUpdateVisitTime && (
-                <BoardEditButton
-                  className="visit-add-btn"
-                  mode={detailControls}
-                  disabled={visitDisabled}
-                  onClick={startAddVisit}
-                  title="Add visit time"
-                >
-                  + visit
-                </BoardEditButton>
-              )}
-            </>
-          )}
-          {!readOnly && editingHours && (
-            <div className="hours-edit-wrap">
-              <input
-                ref={hoursInputRef}
-                className="hours-input"
-                disabled={hoursDisabled}
-                value={hoursDraft}
-                onChange={(e) => setHoursDraft(e.target.value)}
-                placeholder="Working hours"
-                onKeyDown={(e) => {
-                  if (isFormSubmit(e)) {
-                    e.preventDefault();
-                    saveEditHours();
-                  }
-                }}
-              />
-              <div className="hours-edit-actions">
-                <button
-                  type="button"
-                  onClick={saveEditHours}
-                  className="hours-save-btn"
-                  disabled={hoursDisabled}
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  onClick={cancelEditHours}
-                  className="hours-cancel-btn"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-          {!readOnly && editingVisit && (
-            <div className="visit-edit-wrap">
-              <input
-                ref={visitInputRef}
-                className="visit-input"
-                disabled={visitDisabled}
-                value={visitDraft}
-                onChange={(e) => setVisitDraft(e.target.value)}
-                placeholder="Visit time"
-                onKeyDown={(e) => {
-                  if (isFormSubmit(e)) {
-                    e.preventDefault();
-                    saveEditVisit();
-                  }
-                }}
-              />
-              <div className="visit-edit-actions">
-                <button
-                  type="button"
-                  onClick={saveEditVisit}
-                  className="visit-save-btn"
-                  disabled={visitDisabled}
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  onClick={cancelEditVisit}
-                  className="visit-cancel-btn"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
+                </Fragment>
+              );
+            })
           )}
         </div>
       )}

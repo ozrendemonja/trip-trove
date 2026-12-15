@@ -2383,8 +2383,8 @@ export const InspectsAnUnconfirmedVisitDurationWithoutResendingIt: Story = {
     const cafe = within(
       await canvas.findByRole("article", { name: "Luna Cafe" })
     );
-    const name = cafe.getByRole("button", { name: "Luna Cafe" });
-    await user.click(name);
+    const details = cafe.getByRole("button", { name: "Details for Luna Cafe" });
+    await user.click(details);
     const dialog = within(
       await body.findByRole("dialog", { name: "Luna Cafe" })
     );
@@ -2399,14 +2399,14 @@ export const InspectsAnUnconfirmedVisitDurationWithoutResendingIt: Story = {
     await user.keyboard("{Escape}");
     await expect(visit).toHaveValue("45m");
     await user.click(inspect);
-    await waitFor(() => expect(name).toHaveFocus());
+    await waitFor(() => expect(details).toHaveFocus());
     await expect(cafe.getByText("Visit duration: 45m")).toBeVisible();
     await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
     await expect(visitDurationPuts).toHaveBeenCalledWith("45m");
   }
 };
 
-export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
+export const AttractionFactsOpenFromDetailsOrScheduledNames: Story = {
   parameters: {
     savedAttractions: [
       ...SAVED_ATTRACTIONS,
@@ -2423,6 +2423,10 @@ export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
         workingHours: "09:00-17:00",
         visitDuration: "45-60m",
         tripNote: "Try the side entrance"
+      });
+      Object.assign(saved.unscheduledAttractions[0], {
+        workingHours: "11:00-22:00",
+        tripNote: "Ask for a table outside"
       });
       server.get(itineraryUrl, () => saved, { timing: 0 });
       server.get("http://localhost:8080/attractions/5", () => museumCatalogue);
@@ -2452,17 +2456,21 @@ export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
     const cafe = within(
       await canvas.findByRole("article", { name: "Luna Cafe" })
     );
-    const cafeName = cafe.getByRole("button", { name: "Luna Cafe" });
+    const cafeDetails = cafe.getByRole("button", {
+      name: "Details for Luna Cafe"
+    });
     await user.click(cafe.getByRole("button", { name: "Add Luna Cafe" }));
     await dialogs.findByRole("menu");
     await expect(dialogs.queryByRole("dialog")).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     await user.click(cafe.getByText("Visit duration: 30m"));
     await expect(dialogs.queryByRole("dialog")).not.toBeInTheDocument();
-    await user.click(cafeName);
+    await user.click(cafeDetails);
     const poolFacts = await factsFor("Luna Cafe");
     await waitFor(() => expect(poolFacts.getByText("Eatery")).toBeVisible());
     await expect(poolFacts.getByText("Eatery: If passing by")).toBeVisible();
+    await expect(poolFacts.getByText("11:00-22:00")).toBeVisible();
+    await expect(poolFacts.getByText("Ask for a table outside")).toBeVisible();
     await expect(
       poolFacts.queryByText(/permanent.*clos/i)
     ).not.toBeInTheDocument();
@@ -2470,14 +2478,14 @@ export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
       poolFacts.queryByText("Planned length")
     ).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(cafeName).toHaveFocus());
+    await waitFor(() => expect(cafeDetails).toHaveFocus());
 
     await user.tab();
     await expect(
       cafe.getByRole("button", { name: "Add Luna Cafe" })
     ).toHaveFocus();
     await user.tab({ shift: true });
-    await expect(cafeName).toHaveFocus();
+    await expect(cafeDetails).toHaveFocus();
     await user.keyboard("{Enter}");
     const cafeFacts = await factsFor("Luna Cafe");
     const cafeTrip = within(
@@ -2491,7 +2499,9 @@ export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
       canvas.getByRole("button", { name: "Return to itinerary" })
     );
     await waitFor(() =>
-      expect(canvas.getByRole("button", { name: "Luna Cafe" })).toHaveFocus()
+      expect(
+        canvas.getByRole("button", { name: "Details for Luna Cafe" })
+      ).toHaveFocus()
     );
 
     const clock = canvas.getByRole("textbox", {
@@ -7308,6 +7318,99 @@ export const PagesThroughTheItineraryAt768Pixels: Story = {
   }
 };
 
+const lookupCafe = "Caffè & Musée des Arts et Traditions de Rome";
+const lookupAttractions: GetItineraryResponse["unscheduledAttractions"] = [
+  {
+    attractionId: 7,
+    name: "Galleria Borghese",
+    place: "Rome",
+    attractionGroup: "PRIMARY",
+    mustVisit: true,
+    category: "ART_MUSEUM",
+    infoFrom: "Lonely Planet",
+    visitDuration: "1h"
+  },
+  {
+    attractionId: 10,
+    name: "Villa Borghese",
+    place: "Rome",
+    attractionGroup: "PRIMARY",
+    mustVisit: false,
+    category: "PARK",
+    infoFrom: "Lonely Planet"
+  },
+  {
+    attractionId: 9,
+    name: "Pincio Terrace",
+    place: "Rome",
+    attractionGroup: "SECONDARY",
+    mustVisit: true,
+    category: "OTHER_LANDMARK",
+    infoFrom: "Lonely Planet",
+    visitDuration: "30m"
+  },
+  {
+    attractionId: 8,
+    name: lookupCafe,
+    place: "Rome",
+    attractionGroup: "SECONDARY",
+    mustVisit: false,
+    category: "EATERY",
+    infoFrom: "Lonely Planet",
+    workingHours: "11:00-20:00",
+    tripNote: "Ask for a table outside."
+  }
+];
+
+export const UnscheduledLookup: Story = {
+  parameters: {
+    savedAttractions: lookupAttractions.map((attraction) => ({
+      ...SAVED_ATTRACTIONS[0],
+      attractionId: attraction.attractionId,
+      attractionName: attraction.name,
+      cityName: attraction.place,
+      regionName: "Lazio",
+      countryName: "Italy",
+      attractionCategory: attraction.category,
+      attractionGroup: attraction.attractionGroup,
+      mustVisit: attraction.mustVisit
+    })),
+    configureTripServer: (server: Server) => {
+      const saved = itineraryFixture("2099-06-10", "2099-06-24", [
+        ...lookupAttractions
+      ]);
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.get("http://localhost:8080/attractions/8", () => ({
+        ...museumCatalogue,
+        attractionId: 8,
+        attractionName: lookupCafe,
+        attractionCategory: "EATERY"
+      }));
+      for (const id of [7, 9]) {
+        server.put(
+          `http://localhost:8080/trips/1/board/attractions/${id}`,
+          (_schema, request) => {
+            const move: MoveAttractionOnBoardRequest = JSON.parse(
+              request.requestBody
+            );
+            const cards = saved.unscheduledAttractions;
+            const source = cards.findIndex(
+              ({ attractionId }) => attractionId === id
+            );
+            const [moved] = cards.splice(source, 1);
+            const anchor = cards.findIndex(
+              ({ attractionId }) => attractionId === move.previousAttractionId
+            );
+            cards.splice(anchor + 1, 0, moved);
+            return new MirageResponse(204);
+          },
+          { timing: 0 }
+        );
+      }
+    }
+  }
+};
+
 export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
   parameters: {
     trip: ITINERARY_TRIP,
@@ -7391,8 +7494,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
     await expect(zoo).toHaveAccessibleName("Zurich Zoo");
     await expect(zoo).toHaveAccessibleDescription(/Must see/);
     await expect(
-      within(zoo).getByText("Working hours: 09:00-17:00")
-    ).toBeVisible();
+      within(zoo).queryByText("Working hours: 09:00-17:00")
+    ).not.toBeInTheDocument();
     await expect(
       within(zoo).getByText("Visit duration: 45-60 min")
     ).toBeVisible();
@@ -9890,7 +9993,9 @@ export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
     );
 
     await waitFor(() =>
-      expect(pool.getByRole("button", { name: "Luna Cafe" })).toHaveFocus()
+      expect(
+        pool.getByRole("button", { name: "Details for Luna Cafe" })
+      ).toHaveFocus()
     );
     await expect(
       pool.getByRole("button", { name: "Florence" })

@@ -3,12 +3,13 @@ import { expect, test } from "@playwright/test";
 const storyUrl = (story: string): string =>
   `http://localhost:6006/iframe.html?id=features-my-trip-mytrip--${story}&viewMode=story&embed=true`;
 
+const attractionFactsStory =
+  "attraction-facts-open-from-details-or-scheduled-names";
+
 test("Reveal the gap add button on hover or keyboard focus without moving the gap", async ({
   page
 }) => {
-  await page.goto(
-    storyUrl("attraction-facts-open-only-from-the-name-with-mouse-or-keyboard")
-  );
+  await page.goto(storyUrl(attractionFactsStory));
   await page.getByRole("button", { name: "Itinerary", exact: true }).click();
   const gap = page.getByText("1h 30m free");
   const add = page.getByRole("button", { name: "Add item after Museum" });
@@ -71,9 +72,7 @@ test("Grouped attraction actions stay on the row and appear on hover or keyboard
 test("An unscheduled attraction's add button appears on hover or keyboard focus and stays while its menu is open", async ({
   page
 }) => {
-  await page.goto(
-    storyUrl("attraction-facts-open-only-from-the-name-with-mouse-or-keyboard")
-  );
+  await page.goto(storyUrl(attractionFactsStory));
   await page.getByRole("button", { name: "Itinerary", exact: true }).click();
   const cafe = page.getByRole("article", { name: "Luna Cafe" });
   const add = cafe.getByRole("button", { name: "Add Luna Cafe" });
@@ -82,7 +81,7 @@ test("An unscheduled attraction's add button appears on hover or keyboard focus 
   await expect(add).toHaveCSS("opacity", "1");
   await page.getByRole("button", { name: "Itinerary", exact: true }).hover();
   await expect(add).toHaveCSS("opacity", "0");
-  await cafe.getByRole("button", { name: "Luna Cafe", exact: true }).focus();
+  await cafe.getByRole("button", { name: "Details for Luna Cafe" }).focus();
   await page.keyboard.press("Tab");
   await expect(add).toBeFocused();
   await expect(add).toHaveCSS("opacity", "1");
@@ -96,9 +95,7 @@ test("An unscheduled attraction's add button appears on hover or keyboard focus 
 test("An entry's start lock and actions appear on hover or keyboard focus while a fixed start stays visible", async ({
   page
 }) => {
-  await page.goto(
-    storyUrl("attraction-facts-open-only-from-the-name-with-mouse-or-keyboard")
-  );
+  await page.goto(storyUrl(attractionFactsStory));
   await page.getByRole("button", { name: "Itinerary", exact: true }).click();
   const museum = page.getByRole("listitem", { name: "Museum", exact: true });
   const lock = museum.getByRole("button", { name: "Lock start for Museum" });
@@ -137,7 +134,7 @@ test.describe("Touch-only itinerary", () => {
   for (const { title, story, button, menuItem } of [
     {
       title: "Tap the visible gap add button without hovering",
-      story: "attraction-facts-open-only-from-the-name-with-mouse-or-keyboard",
+      story: attractionFactsStory,
       button: "Add item after Museum",
       menuItem: "Other item..."
     },
@@ -149,7 +146,7 @@ test.describe("Touch-only itinerary", () => {
     },
     {
       title: "Tap an unscheduled attraction's add button without hovering",
-      story: "attraction-facts-open-only-from-the-name-with-mouse-or-keyboard",
+      story: attractionFactsStory,
       button: "Add Luna Cafe",
       menuItem: "Jun 10, 2099"
     }
@@ -186,9 +183,7 @@ test.describe("Touch-only itinerary", () => {
 test("Drag an unscheduled attraction card into a gap in the scaled comparison frame", async ({
   page
 }) => {
-  const url = storyUrl(
-    "attraction-facts-open-only-from-the-name-with-mouse-or-keyboard"
-  );
+  const url = storyUrl(attractionFactsStory);
   await page.setContent(`<iframe title="Current app" src="${url}"
     style="width:1440px;height:1100px;border:0;transform-origin:top left;transform:scale(.55)"></iframe>`);
   const app = page.frameLocator("iframe");
@@ -198,13 +193,13 @@ test("Drag an unscheduled attraction card into a gap in the scaled comparison fr
   await body.click();
   await expect(app.getByRole("dialog")).toHaveCount(0);
 
-  const name = cafe.getByRole("button", { name: "Luna Cafe", exact: true });
-  await name.click();
+  const details = cafe.getByRole("button", { name: "Details for Luna Cafe" });
+  await details.click();
   const facts = app.getByRole("dialog", { name: "Luna Cafe" });
   await expect(facts.getByText("Eatery", { exact: true })).toBeVisible();
   await expect(facts).toHaveCSS("opacity", "1");
   await facts.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(name).toBeFocused();
+  await expect(details).toBeFocused();
 
   await body.dragTo(app.getByText("1h 30m free"));
   const draft = app.getByRole("form", { name: "Add Luna Cafe" });

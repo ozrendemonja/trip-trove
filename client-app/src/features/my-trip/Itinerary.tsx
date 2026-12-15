@@ -83,7 +83,7 @@ import {
   MoveStartChoice
 } from "./ItineraryEntryActions";
 import {
-  attractionNameId,
+  attractionFactsTriggerId,
   canDropMember,
   dropSlot,
   gapSuggestion,
@@ -379,7 +379,7 @@ export const useItinerary = (
       tripId,
       id:
         attractionId !== undefined
-          ? attractionNameId(attractionId)
+          ? attractionFactsTriggerId(attractionId)
           : entryId === undefined
             ? dayTargetId(date)
             : entryTargetId(entryId)
@@ -394,7 +394,7 @@ export const useItinerary = (
         if (date && !visibleDays.some((day) => day.date === date)) {
           showDate(date);
         }
-        setFocusTarget({ tripId, id: attractionNameId(attractionId) });
+        setFocusTarget({ tripId, id: attractionFactsTriggerId(attractionId) });
       } else if (visibleDays[0]) {
         setFocusTarget({ tripId, id: dayTargetId(visibleDays[0].date) });
       }

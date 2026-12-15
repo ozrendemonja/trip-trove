@@ -7,6 +7,17 @@ html {
   flex-direction: column;
 }
 
+:where(.board-edit-control) {
+  box-sizing: border-box;
+  display: inline-block;
+  font-family: inherit;
+  line-height: normal;
+}
+
+.board-edit-control-space {
+  visibility: hidden;
+}
+
 .attraction[data-revealed-attraction="true"] {
   outline: 2px solid var(--colorBrandStroke1);
   outline-offset: 2px;
@@ -45,6 +56,32 @@ html {
   border: var(--strokeWidthThin) solid var(--colorNeutralStroke2);
   border-radius: var(--borderRadiusLarge);
   margin: 10px 10px 0;
+  container-type: inline-size;
+}
+
+.board-plan-summary {
+  margin-inline-start: auto;
+  color: var(--colorNeutralForeground2);
+  white-space: nowrap;
+}
+
+.board-plan-summary .board-plan-summary-scheduled {
+  color: var(--colorStatusSuccessForeground2);
+}
+
+@container (max-width: 390px) {
+  .board-toolbar:has(.board-plan-summary) .board-filters-toggle.fui-Button {
+    min-width: 24px;
+    padding-inline: 1px;
+  }
+
+  .board-toolbar:has(.board-plan-summary) .board-filters-toggle .fui-Button__icon {
+    margin-inline: 0;
+  }
+
+  .board-toolbar:has(.board-plan-summary) .board-filters-label {
+    display: none;
+  }
 }
 
 .filters-row {
@@ -121,4 +158,10 @@ html {
 
 @media (width < 600px) {
   .attraction-board { flex-direction: column; }
+  .board-edit-plan-layout .attraction-board {
+    flex-wrap: nowrap;
+  }
+  .board-edit-plan-layout .attraction-board-column {
+    min-width: 0;
+  }
 }

@@ -383,7 +383,7 @@ for (const scenario of [
   });
 }
 
-test("Unscheduled attractions fit beside the days and every card and add menu is tabbable", async ({
+test("Unscheduled attractions fit beside the days and every card action is tabbable", async ({
   page
 }) => {
   await page.setViewportSize({ width: 1120, height: 800 });
@@ -458,14 +458,16 @@ test("Unscheduled attractions fit beside the days and every card and add menu is
         group.getByRole("button", { name: place, exact: true })
       ).toBeFocused();
       for (const name of names) {
-        await page.keyboard.press("Tab");
-        await expect(
-          group.getByRole("button", { name, exact: true })
-        ).toBeFocused();
-        await page.keyboard.press("Tab");
-        await expect(
-          group.getByRole("button", { name: `Add ${name}`, exact: true })
-        ).toBeFocused();
+        const card = group.getByRole("article", { name, exact: true });
+        for (const action of [
+          card.getByRole("link", { name, exact: true }),
+          card.getByRole("button", { name: `Copy name: ${name}` }),
+          card.getByRole("button", { name: `Details for ${name}` }),
+          card.getByRole("button", { name: `Add ${name}`, exact: true })
+        ]) {
+          await page.keyboard.press("Tab");
+          await expect(action).toBeFocused();
+        }
       }
     }
   }

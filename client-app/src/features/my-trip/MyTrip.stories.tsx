@@ -2383,8 +2383,8 @@ export const InspectsAnUnconfirmedVisitDurationWithoutResendingIt: Story = {
     const cafe = within(
       await canvas.findByRole("article", { name: "Luna Cafe" })
     );
-    const name = cafe.getByRole("button", { name: "Luna Cafe" });
-    await user.click(name);
+    const details = cafe.getByRole("button", { name: "Details for Luna Cafe" });
+    await user.click(details);
     const dialog = within(
       await body.findByRole("dialog", { name: "Luna Cafe" })
     );
@@ -2399,14 +2399,14 @@ export const InspectsAnUnconfirmedVisitDurationWithoutResendingIt: Story = {
     await user.keyboard("{Escape}");
     await expect(visit).toHaveValue("45m");
     await user.click(inspect);
-    await waitFor(() => expect(name).toHaveFocus());
+    await waitFor(() => expect(details).toHaveFocus());
     await expect(cafe.getByText("Visit duration: 45m")).toBeVisible();
     await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
     await expect(visitDurationPuts).toHaveBeenCalledWith("45m");
   }
 };
 
-export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
+export const AttractionFactsOpenFromDetailsOrScheduledNames: Story = {
   parameters: {
     savedAttractions: [
       ...SAVED_ATTRACTIONS,
@@ -2423,6 +2423,10 @@ export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
         workingHours: "09:00-17:00",
         visitDuration: "45-60m",
         tripNote: "Try the side entrance"
+      });
+      Object.assign(saved.unscheduledAttractions[0], {
+        workingHours: "11:00-22:00",
+        tripNote: "Ask for a table outside"
       });
       server.get(itineraryUrl, () => saved, { timing: 0 });
       server.get("http://localhost:8080/attractions/5", () => museumCatalogue);
@@ -2452,17 +2456,21 @@ export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
     const cafe = within(
       await canvas.findByRole("article", { name: "Luna Cafe" })
     );
-    const cafeName = cafe.getByRole("button", { name: "Luna Cafe" });
+    const cafeDetails = cafe.getByRole("button", {
+      name: "Details for Luna Cafe"
+    });
     await user.click(cafe.getByRole("button", { name: "Add Luna Cafe" }));
     await dialogs.findByRole("menu");
     await expect(dialogs.queryByRole("dialog")).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     await user.click(cafe.getByText("Visit duration: 30m"));
     await expect(dialogs.queryByRole("dialog")).not.toBeInTheDocument();
-    await user.click(cafeName);
+    await user.click(cafeDetails);
     const poolFacts = await factsFor("Luna Cafe");
     await waitFor(() => expect(poolFacts.getByText("Eatery")).toBeVisible());
     await expect(poolFacts.getByText("Eatery: If passing by")).toBeVisible();
+    await expect(poolFacts.getByText("11:00-22:00")).toBeVisible();
+    await expect(poolFacts.getByText("Ask for a table outside")).toBeVisible();
     await expect(
       poolFacts.queryByText(/permanent.*clos/i)
     ).not.toBeInTheDocument();
@@ -2470,14 +2478,14 @@ export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
       poolFacts.queryByText("Planned length")
     ).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(cafeName).toHaveFocus());
+    await waitFor(() => expect(cafeDetails).toHaveFocus());
 
     await user.tab();
     await expect(
       cafe.getByRole("button", { name: "Add Luna Cafe" })
     ).toHaveFocus();
     await user.tab({ shift: true });
-    await expect(cafeName).toHaveFocus();
+    await expect(cafeDetails).toHaveFocus();
     await user.keyboard("{Enter}");
     const cafeFacts = await factsFor("Luna Cafe");
     const cafeTrip = within(
@@ -2491,7 +2499,9 @@ export const AttractionFactsOpenOnlyFromTheNameWithMouseOrKeyboard: Story = {
       canvas.getByRole("button", { name: "Return to itinerary" })
     );
     await waitFor(() =>
-      expect(canvas.getByRole("button", { name: "Luna Cafe" })).toHaveFocus()
+      expect(
+        canvas.getByRole("button", { name: "Details for Luna Cafe" })
+      ).toHaveFocus()
     );
 
     const clock = canvas.getByRole("textbox", {
@@ -3041,7 +3051,17 @@ function alternativeLine(list: HTMLElement): SVGPathElement {
 
 export const OpenAlternativeSpansTheConcurrentMainStops: Story = {
   parameters: {
-    savedAttractions: SAVED_ATTRACTIONS,
+    savedAttractions: [
+      ...SAVED_ATTRACTIONS,
+      {
+        ...SAVED_ATTRACTIONS[0],
+        attractionId: 8,
+        attractionName: "Luna Cafe",
+        attractionCategory: "EATERY",
+        attractionGroup: "SECONDARY",
+        mustVisit: false
+      }
+    ],
     configureTripServer: (server: Server) => {
       const saved = timelineWithScheduledLunaCafe(compositionTimeline(), {
         start: "09:00",
@@ -3063,9 +3083,8 @@ export const OpenAlternativeSpansTheConcurrentMainStops: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await setupUser().click(
-      await canvas.findByRole("button", { name: "Itinerary" })
-    );
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
     const path = await canvas.findByRole("list", { name: "Alternative path" });
     const rail = alternativeLine(path).getBoundingClientRect();
     const cafeMark = within(path)
@@ -3079,6 +3098,15 @@ export const OpenAlternativeSpansTheConcurrentMainStops: Story = {
     await expect(rail.bottom).toBeGreaterThan(
       garden.getBoundingClientRect().bottom
     );
+
+    await user.click(canvas.getByRole("button", { name: "Plan" }));
+    const day = await canvas.findByRole("link", {
+      name: "In itinerary \u00b7 Day 1"
+    });
+    await user.hover(day);
+    await expect(
+      await overlay(canvasElement).findByRole("tooltip")
+    ).toHaveTextContent(/09:00.*Alternative path/);
   }
 };
 
@@ -7290,6 +7318,99 @@ export const PagesThroughTheItineraryAt768Pixels: Story = {
   }
 };
 
+const lookupCafe = "Caffè & Musée des Arts et Traditions de Rome";
+const lookupAttractions: GetItineraryResponse["unscheduledAttractions"] = [
+  {
+    attractionId: 7,
+    name: "Galleria Borghese",
+    place: "Rome",
+    attractionGroup: "PRIMARY",
+    mustVisit: true,
+    category: "ART_MUSEUM",
+    infoFrom: "Lonely Planet",
+    visitDuration: "1h"
+  },
+  {
+    attractionId: 10,
+    name: "Villa Borghese",
+    place: "Rome",
+    attractionGroup: "PRIMARY",
+    mustVisit: false,
+    category: "PARK",
+    infoFrom: "Lonely Planet"
+  },
+  {
+    attractionId: 9,
+    name: "Pincio Terrace",
+    place: "Rome",
+    attractionGroup: "SECONDARY",
+    mustVisit: true,
+    category: "OTHER_LANDMARK",
+    infoFrom: "Lonely Planet",
+    visitDuration: "30m"
+  },
+  {
+    attractionId: 8,
+    name: lookupCafe,
+    place: "Rome",
+    attractionGroup: "SECONDARY",
+    mustVisit: false,
+    category: "EATERY",
+    infoFrom: "Lonely Planet",
+    workingHours: "11:00-20:00",
+    tripNote: "Ask for a table outside."
+  }
+];
+
+export const UnscheduledLookup: Story = {
+  parameters: {
+    savedAttractions: lookupAttractions.map((attraction) => ({
+      ...SAVED_ATTRACTIONS[0],
+      attractionId: attraction.attractionId,
+      attractionName: attraction.name,
+      cityName: attraction.place,
+      regionName: "Lazio",
+      countryName: "Italy",
+      attractionCategory: attraction.category,
+      attractionGroup: attraction.attractionGroup,
+      mustVisit: attraction.mustVisit
+    })),
+    configureTripServer: (server: Server) => {
+      const saved = itineraryFixture("2099-06-10", "2099-06-24", [
+        ...lookupAttractions
+      ]);
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.get("http://localhost:8080/attractions/8", () => ({
+        ...museumCatalogue,
+        attractionId: 8,
+        attractionName: lookupCafe,
+        attractionCategory: "EATERY"
+      }));
+      for (const id of [7, 9]) {
+        server.put(
+          `http://localhost:8080/trips/1/board/attractions/${id}`,
+          (_schema, request) => {
+            const move: MoveAttractionOnBoardRequest = JSON.parse(
+              request.requestBody
+            );
+            const cards = saved.unscheduledAttractions;
+            const source = cards.findIndex(
+              ({ attractionId }) => attractionId === id
+            );
+            const [moved] = cards.splice(source, 1);
+            const anchor = cards.findIndex(
+              ({ attractionId }) => attractionId === move.previousAttractionId
+            );
+            cards.splice(anchor + 1, 0, moved);
+            return new MirageResponse(204);
+          },
+          { timing: 0 }
+        );
+      }
+    }
+  }
+};
+
 export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
   parameters: {
     trip: ITINERARY_TRIP,
@@ -7373,8 +7494,8 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
     await expect(zoo).toHaveAccessibleName("Zurich Zoo");
     await expect(zoo).toHaveAccessibleDescription(/Must see/);
     await expect(
-      within(zoo).getByText("Working hours: 09:00-17:00")
-    ).toBeVisible();
+      within(zoo).queryByText("Working hours: 09:00-17:00")
+    ).not.toBeInTheDocument();
     await expect(
       within(zoo).getByText("Visit duration: 45-60 min")
     ).toBeVisible();
@@ -8654,22 +8775,47 @@ export const RemoveAllKeepsTheScheduledAttractionInTheCity: Story = {
   }
 };
 
+const planGardenName =
+  "Garden of the Royal Botanical Collection and Natural History Museum";
+const excludedCinema = "Cinecitta Studios";
+const niceStops = Array.from({ length: 10 }, (_, index) => ({
+  ...SAVED_ATTRACTIONS[0],
+  attractionId: 20 + index,
+  attractionName: `Nice stop ${index + 1}`,
+  cityName: "Nice",
+  attractionCategory: "HISTORIC_SITE"
+}));
+
 export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
   parameters: {
     trip: { ...ITINERARY_TRIP, hasItineraryEntries: true },
     savedAttractions: [
-      ...SAVED_ATTRACTIONS,
+      {
+        ...SAVED_ATTRACTIONS[0],
+        workingHours: "09:00-17:00",
+        visitTime: "45m",
+        note: "Arrive before the crowds."
+      },
       {
         ...SAVED_ATTRACTIONS[0],
         attractionId: 5,
-        attractionName: "Garden"
+        attractionName: planGardenName,
+        permanentlyClosedAt: "2025-06-18T10:00:00"
       },
       {
         ...SAVED_ATTRACTIONS[0],
         attractionId: 6,
         attractionName: "Unscheduled Museum",
         mustVisit: false
-      }
+      },
+      {
+        ...SAVED_ATTRACTIONS[0],
+        attractionId: 7,
+        attractionName: excludedCinema,
+        cityName: "Nice",
+        attractionGroup: "EXCLUDED"
+      },
+      ...niceStops
     ],
     configureTripServer: (server: Server) => {
       const saved = itineraryFixture("2025-06-10", "2025-06-24");
@@ -8702,7 +8848,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
       saved.days[10].entries.push({
         entryId: 42,
         attractionId: 5,
-        name: "Garden",
+        name: planGardenName,
         category: "PARK",
         infoFrom: "Lonely Planet",
         attractionGroup: "PRIMARY",
@@ -8715,44 +8861,99 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
           zone: "Europe/Rome"
         }
       });
+      niceStops.forEach(({ attractionId, attractionName }, index) => {
+        const { date, entries } = saved.days[index];
+        entries.push({
+          entryId: 100 + index,
+          attractionId,
+          name: attractionName,
+          category: "HISTORIC_SITE",
+          infoFrom: "Lonely Planet",
+          attractionGroup: "PRIMARY",
+          mustVisit: true,
+          fixedStart: false,
+          warnings: [],
+          timing: {
+            start: `${date}T12:00+02:00`,
+            end: `${date}T12:30+02:00`,
+            zone: "Europe/Rome"
+          }
+        });
+      });
       server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(
+        "http://localhost:8080/trips/1/attractions/visit-history",
+        () => [
+          {
+            attractionId: 5,
+            visits: [
+              {
+                tripId: 2,
+                tripName: "Spring visit to Monaco",
+                tripToDate: "2024-06-10",
+                rating: "EXCELLENT",
+                wouldVisitAgain: true
+              }
+            ]
+          }
+        ],
+        { timing: 0 }
+      );
     }
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const user = setupUser();
-    const scheduledStatus = /^Scheduled \u00b7 Day /;
-    await canvas.findByRole("link", { name: "Garden" });
+    const scheduledStatus = /^In itinerary \u00b7 Day /;
+    await canvas.findByRole("link", { name: planGardenName });
     await findCheckSign(canvasElement, "Not yet checked");
     await expect(
       canvas.getByRole("button", { name: "Review" })
     ).toHaveAttribute("aria-current", "step");
-    await expect(canvas.queryByText(scheduledStatus)).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("link", { name: scheduledStatus })
+    ).not.toBeInTheDocument();
+
+    await user.click(canvas.getByRole("button", { name: "Prepare" }));
+    await expect(
+      canvas.queryByRole("link", { name: scheduledStatus })
+    ).not.toBeInTheDocument();
 
     await user.click(canvas.getByRole("button", { name: "Edit" }));
-    await expect(canvas.queryByText(scheduledStatus)).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("link", { name: scheduledStatus })
+    ).not.toBeInTheDocument();
     const plan = canvas.getByRole("button", { name: "Plan" });
     await user.click(plan);
 
     const casino = canvas.getByRole("link", { name: "Casino of Monte-Carlo" });
-    await expect(
-      await within(casino.closest("li")!).findByRole("link", {
-        name: "Scheduled \u00b7 Day 1"
-      })
-    ).toBeVisible();
-    const garden = canvas.getByRole("link", { name: "Garden" });
+    const casinoDay = await within(casino.closest("li")!).findByRole("link", {
+      name: "In itinerary \u00b7 Day 1"
+    });
+    await expect(casinoDay).toHaveTextContent(/^Day 1$/);
+    const garden = canvas.getByRole("link", { name: planGardenName });
     const status = within(garden.closest("li")!).getByRole("link", {
-      name: "Scheduled \u00b7 Day 11"
+      name: "In itinerary \u00b7 Day 11"
     });
     const museum = canvas.getByRole("link", { name: "Unscheduled Museum" });
+    const itineraryCounts = (): HTMLElement =>
+      within(
+        canvas.getByRole("button", { name: "Filters on demand" }).parentElement!
+      ).getByRole("status");
+    const expectedCounts = /^12 in itinerary \u00b7 1 not in itinerary$/;
+    await expect(itineraryCounts()).toBeVisible();
+    await expect(itineraryCounts()).toHaveTextContent(expectedCounts);
+    await expect(museum).toHaveAccessibleDescription("Not in itinerary");
     await expect(
-      canvas.getByText("2 scheduled · 1 still to schedule")
-    ).toBeVisible();
+      canvas.getByRole("link", { name: excludedCinema })
+    ).not.toHaveAccessibleDescription("Not in itinerary");
     await expect(
-      within(museum.closest("li")!).getByText("Still to schedule")
-    ).toBeVisible();
+      within(museum.closest("li")!).queryByRole("link", {
+        name: scheduledStatus
+      })
+    ).not.toBeInTheDocument();
     await expect(
-      within(museum.closest("li")!).queryByText(scheduledStatus)
+      canvas.queryByText("Still to schedule")
     ).not.toBeInTheDocument();
 
     await user.click(canvas.getByRole("button", { name: "Filters on demand" }));
@@ -8761,11 +8962,12 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
       "true"
     );
     status.focus();
+    await expect(status).toHaveAccessibleDescription("Fri 20 Jun \u00b7 09:00");
     await user.keyboard("{Enter}");
     await expect(
       await canvas.findByRole("heading", { name: "Friday, Jun 20, 2025" })
     ).toBeVisible();
-    const entry = canvas.getByRole("listitem", { name: "Garden" });
+    const entry = canvas.getByRole("listitem", { name: planGardenName });
     await waitFor(() => expect(entry).toHaveFocus());
 
     await user.click(plan);
@@ -8776,9 +8978,14 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
       canvas.queryByRole("link", { name: "Unscheduled Museum" })
     ).not.toBeInTheDocument();
     await expect(
-      canvas.getByRole("link", { name: "Scheduled \u00b7 Day 11" })
+      canvas.getByRole("link", { name: "In itinerary \u00b7 Day 11" })
     ).toBeVisible();
+    await expect(itineraryCounts()).toHaveTextContent(expectedCounts);
   }
+};
+
+export const PlanScheduledCardsLayout: Story = {
+  parameters: PlanLinksToSavedEntriesAndKeepsTheBoardFilters.parameters
 };
 
 const planStatusTrip = {
@@ -8959,9 +9166,19 @@ export const AddsADishToLunchWithoutSchedulingAnotherStop: Story = {
     const dish = within(
       canvas.getByRole("link", { name: "Ravioli" }).closest("li")!
     );
+    const dishDay = await dish.findByRole("link", {
+      name: "In itinerary \u00b7 Day 1"
+    });
+    await user.hover(dishDay);
     await expect(
-      await dish.findByRole("link", { name: "Scheduled \u00b7 Day 1" })
-    ).toBeVisible();
+      await overlay(canvasElement).findByRole("tooltip")
+    ).toHaveTextContent(/10 Jun.*12:00.*With Lunch at Marco's/);
+    await expect(canvas.getByText("2 in itinerary")).toBeVisible();
+    await user.click(dishDay);
+    const focusedMeal = await canvas.findByRole("listitem", {
+      name: "Lunch at Marco's"
+    });
+    await waitFor(() => expect(focusedMeal).toHaveFocus());
     await user.click(canvas.getByRole("button", { name: "Edit" }));
     for (const name of ["Ravioli", "Limoncello"]) {
       const card = within(canvas.getByRole("link", { name }).closest("li")!);
@@ -9181,7 +9398,7 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
 
     await user.click(canvas.getByRole("button", { name: "Plan" }));
     const status = await canvas.findByRole("link", {
-      name: "Scheduled \u00b7 Day 1"
+      name: "In itinerary \u00b7 Day 1"
     });
     await user.click(status);
     const host = await canvas.findByRole("listitem", { name: "Piazza Navona" });
@@ -9776,7 +9993,9 @@ export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
     );
 
     await waitFor(() =>
-      expect(pool.getByRole("button", { name: "Luna Cafe" })).toHaveFocus()
+      expect(
+        pool.getByRole("button", { name: "Details for Luna Cafe" })
+      ).toHaveFocus()
     );
     await expect(
       pool.getByRole("button", { name: "Florence" })
@@ -10100,6 +10319,23 @@ export const CorrectsMissingDurationOnlyWhenAddingAGroupedAttraction: Story = {
   }
 };
 
+const savedMarketSteps: AttractionEntry = {
+  entryId: 51,
+  attractionId: 42,
+  name: "Market steps",
+  category: "HISTORIC_SITE",
+  infoFrom: "Lonely Planet",
+  attractionGroup: "SECONDARY",
+  mustVisit: false,
+  fixedStart: false,
+  warnings: [],
+  timing: {
+    start: "2099-06-10T09:00+02:00",
+    end: "2099-06-10T09:45+02:00",
+    zone: "Europe/Rome"
+  }
+};
+
 export const PlanUpdatesStatusAfterSchedulingAndRefresh: Story = {
   parameters: {
     trip: planStatusTrip,
@@ -10124,22 +10360,7 @@ export const PlanUpdatesStatusAfterSchedulingAndRefresh: Story = {
       server.post(
         schedulingUrl,
         () => {
-          saved.days[0].entries.push({
-            entryId: 51,
-            attractionId: 42,
-            name: "Market steps",
-            category: "HISTORIC_SITE",
-            infoFrom: "Lonely Planet",
-            attractionGroup: "SECONDARY",
-            mustVisit: false,
-            fixedStart: false,
-            warnings: [],
-            timing: {
-              start: "2099-06-10T09:00+02:00",
-              end: "2099-06-10T09:45+02:00",
-              zone: "Europe/Rome"
-            }
-          });
+          saved.days[0].entries.push(savedMarketSteps);
           saved.unscheduledAttractions = [];
           return new MirageResponse(204);
         },
@@ -10152,12 +10373,10 @@ export const PlanUpdatesStatusAfterSchedulingAndRefresh: Story = {
     const user = setupUser();
     const plan = await canvas.findByRole("button", { name: "Plan" });
     await user.click(plan);
-    await expect(
-      canvas.getByRole("link", { name: "Market steps" })
-    ).toBeVisible();
-    await expect(
-      canvas.queryByText(/^Scheduled \u00b7 Day /)
-    ).not.toBeInTheDocument();
+    const market = canvas.getByRole("link", { name: "Market steps" });
+    await waitFor(() =>
+      expect(market).toHaveAccessibleDescription("Not in itinerary")
+    );
 
     await user.click(canvas.getByRole("button", { name: "Itinerary" }));
     await user.click(
@@ -10175,7 +10394,7 @@ export const PlanUpdatesStatusAfterSchedulingAndRefresh: Story = {
     await user.tab();
     await canvas.findByRole("listitem", { name: "Market steps" });
     await user.click(plan);
-    const status = "Scheduled \u00b7 Day 1";
+    const status = "In itinerary \u00b7 Day 1";
     await expect(
       await canvas.findByRole("link", { name: status })
     ).toBeVisible();
@@ -10187,6 +10406,30 @@ export const PlanUpdatesStatusAfterSchedulingAndRefresh: Story = {
       await canvas.findByText(/Scheduled status may be out of date/)
     ).toBeVisible();
     await expect(canvas.getByRole("link", { name: status })).toBeVisible();
+    await expect(canvas.getByText("1 in itinerary")).toBeVisible();
+
+    const moved = itineraryFixture(
+      planStatusTrip.fromDate,
+      planStatusTrip.toDate
+    );
+    moved.timeZone = "Europe/Rome";
+    moved.days[1].entries.push({
+      ...savedMarketSteps,
+      timing: {
+        start: "2099-06-11T09:00+02:00",
+        end: "2099-06-11T09:45+02:00",
+        zone: "Europe/Rome"
+      }
+    });
+    server.get(itineraryUrl, () => moved, { timing: 0 });
+    await user.click(refresh);
+    const movedStatus = "In itinerary \u00b7 Day 2";
+    await expect(
+      await canvas.findByRole("link", { name: movedStatus })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("link", { name: status })
+    ).not.toBeInTheDocument();
 
     const updated = itineraryFixture(
       planStatusTrip.fromDate,
@@ -10197,11 +10440,14 @@ export const PlanUpdatesStatusAfterSchedulingAndRefresh: Story = {
     server.get(itineraryUrl, () => updated, { timing: 0 });
     canvasElement.ownerDocument.dispatchEvent(new Event("visibilitychange"));
     await waitFor(() =>
-      expect(canvas.queryByText(status)).not.toBeInTheDocument()
+      expect(
+        canvas.queryByRole("link", { name: movedStatus })
+      ).not.toBeInTheDocument()
     );
     await expect(
       canvas.getByRole("link", { name: "Market steps" })
-    ).toBeVisible();
+    ).toHaveAccessibleDescription("Not in itinerary");
+    await expect(canvas.getByText("0 in itinerary")).toBeVisible();
   }
 };
 
@@ -10864,9 +11110,11 @@ export const ReaddingAStagedRemovalRestoresTripData: Story = {
     await user.click(
       canvas.getByRole("button", { name: "Remove Larvotto Beach from trip" })
     );
+    const beachRemoval = await overlay(canvasElement).findByRole("alertdialog");
     await user.click(
-      await overlay(canvasElement).findByRole("button", { name: "Delete" })
+      await within(beachRemoval).findByRole("button", { name: "Delete" })
     );
+    await waitForModalToClose(canvasElement, beachRemoval);
     await expect(await canvas.findByText("All changes saved")).toBeVisible();
     await expect(
       canvas.queryByRole("button", { name: /Save to trip/ })
@@ -10874,8 +11122,11 @@ export const ReaddingAStagedRemovalRestoresTripData: Story = {
     await expect(canvas.getByText("Keep my trip note.")).toBeVisible();
     await user.click(canvas.getByRole("button", { name: "Edit" }));
     await user.click(canvas.getByRole("button", { name: "Plan" }));
+    const casino = canvas.getByRole("link", { name: "Casino of Monte-Carlo" });
     await expect(
-      await canvas.findByRole("link", { name: /Scheduled .*Day 2/ })
+      await within(casino.closest("li")!).findByRole("link", {
+        name: "In itinerary \u00b7 Day 2"
+      })
     ).toBeVisible();
   }
 };

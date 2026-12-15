@@ -1,6 +1,10 @@
-import type { Attraction, AttractionReviewData } from "./AttractionList.types";
+import type {
+  Attraction,
+  AttractionReviewData,
+  PlanAttractionStatus
+} from "./AttractionList.types";
 import type { VisitHistoryMap } from "../utils/Mapper";
-import type { ReactNode, Ref } from "react";
+import type { Ref } from "react";
 import type { PlanningFeedback } from "../../my-trip/useTripPlanningSave";
 
 export interface Column {
@@ -50,7 +54,11 @@ export interface BoardProps {
   onItineraryEntriesRemoved?: () => void;
   onPlaceOrderChange?: (places: string[]) => void;
   onPrepareDraftChange?: (draft: PrepareDraftState) => void;
-  renderScheduledStatus?: (attractionId: number) => ReactNode;
+  plan?: {
+    scheduledCount: number;
+    unscheduledCount: number;
+    forAttraction: (attractionId: number) => PlanAttractionStatus | undefined;
+  };
   revealedAttractionId?: number;
   initialReviewData?: Record<number, AttractionReviewData>; // pre-populated review ratings/notes/flags from DB
   initialSavedAttractionIds?: number[]; // attraction IDs already saved in DB (skip re-saving)

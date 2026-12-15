@@ -1,10 +1,11 @@
-import React, { useState, useRef, useEffect } from "react";
-import { Text } from "@fluentui/react-components";
+import React, { useState, useRef, useEffect, useId } from "react";
+import { Link, Text, Tooltip } from "@fluentui/react-components";
 import "../styles/AttractionItem.css";
 import { usePlanningDraft } from "../../my-trip/useTripPlanningWorkspace";
 import type { AttractionItemProps } from "./AttractionItem.types";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
 import { copyNameFormat } from "../utils/copyNameFormat";
+import { BoardEditButton } from "./BoardEditButton";
 import { AttractionReview } from "./AttractionReview";
 import VisitHistoryBadge from "./VisitHistoryBadge";
 import { isFoodOrDrink } from "../../continent/domain/Attraction.types";
@@ -17,7 +18,7 @@ const isFormSubmit = (e: React.KeyboardEvent): boolean =>
 
 const AttractionItem: React.FC<AttractionItemProps> = ({
   attraction,
-  scheduledStatus,
+  planStatus,
   columnId,
   locationHint,
   onUpdateNote,
@@ -26,10 +27,10 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   onToggleMustVisit,
   onTogglePermanentlyClosed,
   onDelete,
-  readOnly,
+  detailControls,
+  removeControls,
   planningDisabled,
   correction,
-  canManageAttractions,
   reviewMode,
   reviewState,
   onReviewChange,
@@ -40,6 +41,12 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
     planningDisabled && correction?.field !== "working-hours";
   const visitDisabled = planningDisabled && correction?.field !== "visit-time";
   const isExcluded = columnId?.includes("_excluded") ?? false;
+  const scheduled =
+    !isExcluded && planStatus?.kind === "scheduled" ? planStatus : undefined;
+  const unscheduled = !isExcluded && planStatus?.kind === "unscheduled";
+  const statusId = useId();
+  const readOnly = detailControls !== "active";
+  const includeDetailControls = detailControls !== "hidden";
   const nameClasses = [
     "attraction-name",
     attraction.mustVisit && !attraction.permanentlyClosedAt ? "must-visit" : "",
@@ -161,6 +168,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
 
   const containerClasses = [
     "attraction-item",
+    scheduled ? "plan-scheduled" : "",
     reviewState?.review && reviewMode && !isExcluded ? "in-trip" : "",
     attraction.permanentlyClosedAt ? "permanently-closed" : ""
   ]
@@ -177,6 +185,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
       target="_blank"
       rel="noopener noreferrer"
       title="Search on Google"
+      aria-describedby={unscheduled ? statusId : undefined}
     >
       {attraction.name}
     </a>
@@ -185,7 +194,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
     !isFoodOrDrink(attraction.category) &&
     (attraction.workingHours ||
       attraction.VisitTime ||
-      (!readOnly &&
+      (includeDetailControls &&
         (editingHours ||
           editingVisit ||
           onUpdateWorkingHours ||
@@ -267,11 +276,10 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
         ) : (
           attractionNameLink
         )}
-        {scheduledStatus}
-        {onToggleMustVisit && !readOnly && !attraction.permanentlyClosedAt && (
-          <button
-            type="button"
+        {onToggleMustVisit && !attraction.permanentlyClosedAt && (
+          <BoardEditButton
             className="mustvisit-toggle-btn"
+            mode={detailControls}
             disabled={planningDisabled}
             onClick={onToggleMustVisit}
             title={
@@ -279,7 +287,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
             }
           >
             {attraction.mustVisit ? "★" : "☆"}
-          </button>
+          </BoardEditButton>
         )}
         {attraction.isCountrywide && (
           <span
@@ -293,19 +301,44 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
         {visitHistory && visitHistory.length > 0 && (
           <VisitHistoryBadge visits={visitHistory} />
         )}
-        {onDelete && canManageAttractions && (
-          <button
-            type="button"
+        {onDelete && (
+          <BoardEditButton
             className="attraction-delete-btn"
+            mode={removeControls}
             disabled={planningDisabled}
             onClick={onDelete}
             title="Remove attraction from trip"
             aria-label={`Remove ${attraction.name} from trip`}
           >
             🗑
-          </button>
+          </BoardEditButton>
         )}
       </div>
+      {scheduled && (
+        <Tooltip
+          content={scheduled.description}
+          relationship="description"
+          withArrow
+        >
+          <Link
+            inline
+            className="plan-day-link"
+            href={scheduled.href}
+            aria-label={`In itinerary \u00b7 Day ${scheduled.dayNumber}`}
+            onClick={(event) => {
+              event.preventDefault();
+              scheduled.onOpen();
+            }}
+          >
+            Day {scheduled.dayNumber}
+          </Link>
+        </Tooltip>
+      )}
+      {unscheduled && (
+        <span id={statusId} hidden>
+          Not in itinerary
+        </span>
+      )}
       {(attraction.address || attraction.category) && (
         <div className="attraction-address-line">
           <span className="attraction-address-text">{attraction.address}</span>
@@ -323,45 +356,30 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
               {attraction.workingHours && (
                 <span className="hours-segment">
                   <span className="hours-text">{attraction.workingHours}</span>
-                  {!readOnly && onUpdateWorkingHours && (
-                    <button
-                      type="button"
+                  {onUpdateWorkingHours && (
+                    <BoardEditButton
                       className="hours-edit-btn"
+                      mode={detailControls}
                       disabled={hoursDisabled}
                       onClick={startEditHours}
                       title="Edit working hours"
                     >
                       ✎
-                    </button>
+                    </BoardEditButton>
                   )}
-                  {!readOnly &&
-                    !attraction.workingHours &&
-                    onUpdateWorkingHours && (
-                      <button
-                        type="button"
-                        className="hours-add-btn"
-                        disabled={hoursDisabled}
-                        onClick={startAddHours}
-                        title="Add working hours"
-                      >
-                        + hours
-                      </button>
-                    )}
                 </span>
               )}
-              {!attraction.workingHours &&
-                !readOnly &&
-                onUpdateWorkingHours && (
-                  <button
-                    type="button"
-                    className="hours-add-btn"
-                    disabled={hoursDisabled}
-                    onClick={startAddHours}
-                    title="Add working hours"
-                  >
-                    + hours
-                  </button>
-                )}
+              {!attraction.workingHours && onUpdateWorkingHours && (
+                <BoardEditButton
+                  className="hours-add-btn"
+                  mode={detailControls}
+                  disabled={hoursDisabled}
+                  onClick={startAddHours}
+                  title="Add working hours"
+                >
+                  + hours
+                </BoardEditButton>
+              )}
               {attraction.workingHours && attraction.VisitTime && (
                 <span className="hours-separator">|</span>
               )}
@@ -370,29 +388,29 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                   <span className="visit-time-text">
                     {attraction.VisitTime}
                   </span>
-                  {!readOnly && onUpdateVisitTime && (
-                    <button
-                      type="button"
+                  {onUpdateVisitTime && (
+                    <BoardEditButton
                       className="visit-edit-btn"
+                      mode={detailControls}
                       disabled={visitDisabled}
                       onClick={startEditVisit}
                       title="Edit visit time"
                     >
                       ✎
-                    </button>
+                    </BoardEditButton>
                   )}
                 </span>
               )}
-              {!attraction.VisitTime && !readOnly && onUpdateVisitTime && (
-                <button
-                  type="button"
+              {!attraction.VisitTime && onUpdateVisitTime && (
+                <BoardEditButton
                   className="visit-add-btn"
+                  mode={detailControls}
                   disabled={visitDisabled}
                   onClick={startAddVisit}
                   title="Add visit time"
                 >
                   + visit
-                </button>
+                </BoardEditButton>
               )}
             </>
           )}
@@ -482,7 +500,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
         attraction.infoFrom ||
         editing ||
         attraction.optimalVisitPeriod ||
-        (!readOnly && onUpdateNote)) && (
+        (includeDetailControls && onUpdateNote)) && (
         <div>
           {(editing || attraction.note || attraction.optimalVisitPeriod) && (
             <div className={`sticky-note${reviewMode ? " review-muted" : ""}`}>
@@ -568,20 +586,19 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
               )}
             </div>
           )}
-          {!readOnly &&
-            !editing &&
+          {!editing &&
             !attraction.note &&
             !attraction.optimalVisitPeriod &&
             onUpdateNote && (
-              <button
-                type="button"
+              <BoardEditButton
                 className="note-add-inline-btn"
+                mode={detailControls}
                 disabled={noteDisabled}
                 onClick={startAdd}
                 title="Add note"
               >
                 + Add note
-              </button>
+              </BoardEditButton>
             )}
           {attraction.infoFrom && (
             <div className="attraction-info-from">

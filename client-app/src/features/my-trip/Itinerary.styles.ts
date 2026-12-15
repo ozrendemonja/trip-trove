@@ -102,37 +102,38 @@ export const useClasses = makeStyles({
   unscheduledCard: {
     minWidth: 0,
     padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalXS} ${tokens.spacingVerticalSNudge} ${tokens.spacingHorizontalS}`,
+    rowGap: tokens.spacingVerticalXXS,
     boxShadow: "none",
+    "&[aria-current=true]": {
+      boxShadow: `inset 3px 0 ${tokens.colorBrandStroke1}`
+    },
     ":focus-visible": {
       outline: `2px solid ${tokens.colorStrokeFocus2}`,
       outlineOffset: "-2px"
     },
     "@media (hover: hover) and (pointer: fine)": {
-      "&:not(:hover):not(:focus-within) .fui-CardHeader__action [aria-haspopup=menu]:not([aria-expanded=true])":
+      "&:not(:hover):not(:focus-within) [aria-haspopup=menu]:not([aria-expanded=true])":
         {
           opacity: 0
         }
     }
   },
-  unscheduledCardHeader: {
-    rowGap: tokens.spacingVerticalXXS
+  unscheduledNameRow: {
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, max-content) auto",
+    justifyContent: "start",
+    alignItems: "start",
+    columnGap: tokens.spacingHorizontalXS,
+    "& > svg": { marginTop: tokens.spacingVerticalXS }
   },
   unscheduledName: {
-    "& svg": { alignSelf: "start", marginTop: tokens.spacingVerticalXXS },
-    "& .fui-Button": {
-      minHeight: 0,
-      fontSize: tokens.fontSizeBase300,
-      lineHeight: tokens.lineHeightBase300
-    }
+    marginTop: tokens.spacingVerticalXXS,
+    overflowWrap: "anywhere",
+    fontWeight: tokens.fontWeightSemibold,
+    lineHeight: tokens.lineHeightBase300
   },
   unscheduledSecondaryName: {
-    "& .fui-Button": { fontWeight: tokens.fontWeightRegular }
-  },
-  // The add button keeps to the name's line, so the facts below get the
-  // card's full width.
-  unscheduledAdd: {
-    gridRowStart: "1",
-    marginLeft: tokens.spacingHorizontalXS
+    fontWeight: tokens.fontWeightRegular
   },
   attractionName: {
     minWidth: 0,
@@ -164,10 +165,15 @@ export const useClasses = makeStyles({
     }
   },
   unscheduledFacts: {
-    display: "flex",
-    flexDirection: "column",
-    gridColumnEnd: "span 2",
-    color: tokens.colorNeutralForeground3
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto auto",
+    alignItems: "center",
+    columnGap: tokens.spacingHorizontalXXS,
+    color: tokens.colorNeutralForeground3,
+    "& > .fui-Button": {
+      minWidth: 0,
+      paddingInline: tokens.spacingHorizontalXS
+    }
   },
   factsSections: {
     display: "grid",

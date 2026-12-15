@@ -6,7 +6,8 @@ import {
   useState,
   type DragEvent,
   type HTMLAttributes,
-  type ReactElement
+  type ReactElement,
+  type RefObject
 } from "react";
 import type {
   AttractionEntry,
@@ -63,7 +64,7 @@ export type OpenTypedItem = (
   trigger: HTMLButtonElement
 ) => void;
 
-export const attractionNameId = (attractionId: number): string =>
+export const attractionFactsTriggerId = (attractionId: number): string =>
   `itinerary-attraction-${attractionId}`;
 
 const controlSelector =
@@ -134,45 +135,39 @@ function setCardDragImage(
   window.setTimeout(() => preview.remove(), 0);
 }
 
-export function useItineraryCard({
-  item,
-  blocked,
-  onGrab,
-  onRelease,
-  onOpenFacts,
-  onOpenItem,
-  description,
-  displayName
-}: {
+interface ItineraryCardDragOptions {
   item: DraggedItineraryItem;
   blocked: boolean;
   onGrab: (item: DraggedItineraryItem) => void;
   onRelease: () => void;
-  onOpenFacts: OpenAttractionFacts;
-  onOpenItem?: OpenTypedItem;
-  description?: string;
-  displayName?: string;
-}): {
-  interaction: Pick<
-    HTMLAttributes<HTMLElement>,
-    | "draggable"
-    | "onPointerDown"
-    | "onPointerUp"
-    | "onPointerCancel"
-    | "onDragStart"
-    | "onDragEnd"
-  > & { "data-itinerary-dragging"?: true };
-  nameButton: ReactElement;
+}
+
+type ItineraryCardInteraction = Pick<
+  HTMLAttributes<HTMLElement>,
+  | "draggable"
+  | "onPointerDown"
+  | "onPointerUp"
+  | "onPointerCancel"
+  | "onDragStart"
+  | "onDragEnd"
+> & { "data-itinerary-dragging"?: true };
+
+export function useItineraryCardDrag(
+  { item, blocked, onGrab, onRelease }: ItineraryCardDragOptions,
+  dragHandle?: RefObject<HTMLButtonElement | null>
+): {
+  interaction: ItineraryCardInteraction;
+  subject: ReturnType<typeof identifyCard>["subject"];
+  wasDragged: () => boolean;
 } {
   const classes = useClasses();
   const { key, subject } = identifyCard(item);
   const dragging = useContext(CarriedCard) === key;
-  const trigger = useRef<HTMLButtonElement>(null);
   const [pressedControl, setPressedControl] = useState(false);
   const didDrag = useRef(false);
   const isIndependentControl = (target: Element): boolean => {
     const control = target.closest(controlSelector);
-    return control !== null && control !== trigger.current;
+    return control !== null && control !== dragHandle?.current;
   };
   return {
     interaction: {
@@ -210,11 +205,36 @@ export function useItineraryCard({
       },
       onDragEnd: onRelease
     },
+    subject,
+    wasDragged: () => didDrag.current
+  };
+}
+
+export function useItineraryCard({
+  onOpenFacts,
+  onOpenItem,
+  description,
+  displayName,
+  ...drag
+}: ItineraryCardDragOptions & {
+  onOpenFacts: OpenAttractionFacts;
+  onOpenItem?: OpenTypedItem;
+  description?: string;
+  displayName?: string;
+}): { interaction: ItineraryCardInteraction; nameButton: ReactElement } {
+  const classes = useClasses();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const { interaction, subject, wasDragged } = useItineraryCardDrag(
+    drag,
+    trigger
+  );
+  return {
+    interaction,
     nameButton: (
       <Button
         id={
           "attractionId" in subject
-            ? attractionNameId(subject.attractionId)
+            ? attractionFactsTriggerId(subject.attractionId)
             : undefined
         }
         ref={trigger}
@@ -223,13 +243,13 @@ export function useItineraryCard({
         appearance="transparent"
         aria-haspopup="dialog"
         aria-description={description}
-        disabledFocusable={!("attractionId" in subject) && blocked}
+        disabledFocusable={!("attractionId" in subject) && drag.blocked}
         className={classes.attractionName}
         onClick={({ currentTarget, detail, defaultPrevented }) => {
-          if (defaultPrevented || (detail !== 0 && didDrag.current)) return;
+          if (defaultPrevented || (detail !== 0 && wasDragged())) return;
           if ("attractionId" in subject) {
             onOpenFacts(subject.attractionId, currentTarget);
-          } else if (!blocked) {
+          } else if (!drag.blocked) {
             onOpenItem?.(subject, currentTarget);
           }
         }}

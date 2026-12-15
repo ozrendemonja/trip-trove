@@ -131,34 +131,6 @@ function FactsSection({
   );
 }
 
-export function TripAttractionCardFacts({
-  attraction: { workingHours, visitDuration, tripNote },
-  showMissing = false
-}: {
-  attraction: ItineraryAttraction;
-  showMissing?: boolean;
-}): ReactElement {
-  return (
-    <>
-      {(showMissing || workingHours?.trim()) && (
-        <Caption1>
-          {workingHours?.trim()
-            ? `Working hours: ${workingHours}`
-            : "Working hours not recorded"}
-        </Caption1>
-      )}
-      {(showMissing || visitDuration?.trim()) && (
-        <Caption1>
-          {visitDuration?.trim()
-            ? `Visit duration: ${visitDuration}`
-            : "Visit duration not recorded"}
-        </Caption1>
-      )}
-      <TripAttractionNote note={tripNote} />
-    </>
-  );
-}
-
 export function TripAttractionNote({
   note
 }: {

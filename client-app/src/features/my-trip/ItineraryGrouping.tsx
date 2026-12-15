@@ -32,7 +32,7 @@ import type {
 import { readableFactValue, TripAttractionNote } from "./AttractionFactsDialog";
 import { useClasses } from "./Itinerary.styles";
 import {
-  attractionNameId,
+  attractionFactsTriggerId,
   useItineraryCard,
   type DraggedItineraryItem,
   type GroupMemberItem,
@@ -201,7 +201,7 @@ export function useItineraryGrouping(
       else
         document
           .getElementById(
-            attractionNameId(previous.candidate.attraction.attractionId)
+            attractionFactsTriggerId(previous.candidate.attraction.attractionId)
           )
           ?.focus();
     });

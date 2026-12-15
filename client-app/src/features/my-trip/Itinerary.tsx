@@ -83,7 +83,7 @@ import {
   MoveStartChoice
 } from "./ItineraryEntryActions";
 import {
-  attractionNameId,
+  attractionFactsTriggerId,
   canDropMember,
   dropSlot,
   gapSuggestion,
@@ -104,7 +104,7 @@ import {
   type ItineraryTimingEditing
 } from "./useItineraryTimingEdit";
 import { entryTargetId, TimelineEntry } from "./TimelineEntry";
-import { elapsedMinutes, freeTimeLabel } from "./itineraryClocks";
+import { elapsedMinutes, freeTimeLabel, localClock } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
 import {
   DayMoveFeedback,
@@ -161,6 +161,9 @@ export interface ItineraryTarget {
 type ScheduledEntryTarget = ItineraryTarget & {
   entryId: number;
   dayNumber: number;
+  startClock: string;
+  hostName?: string;
+  onAlternativePath: boolean;
 };
 
 type Day = GetItineraryResponse["days"][number];
@@ -313,9 +316,21 @@ export const useItinerary = (
     const byAttraction = new Map<number, ScheduledEntryTarget>();
     savedDays?.forEach(({ date, entries }, index) => {
       for (const entry of entries) {
-        const target = { date, entryId: entry.entryId, dayNumber: index + 1 };
+        const target = {
+          date,
+          entryId: entry.entryId,
+          dayNumber: index + 1,
+          startClock: localClock(entry.timing.start),
+          onAlternativePath: entry.alternativeId !== undefined
+        };
+        const hostId = isAttractionEntry(entry)
+          ? entry.attractionId
+          : undefined;
         for (const id of scheduledAttractionIds(entry))
-          byAttraction.set(id, target);
+          byAttraction.set(id, {
+            ...target,
+            hostName: id === hostId ? undefined : entry.name
+          });
       }
     });
     return byAttraction;
@@ -364,7 +379,7 @@ export const useItinerary = (
       tripId,
       id:
         attractionId !== undefined
-          ? attractionNameId(attractionId)
+          ? attractionFactsTriggerId(attractionId)
           : entryId === undefined
             ? dayTargetId(date)
             : entryTargetId(entryId)
@@ -379,7 +394,7 @@ export const useItinerary = (
         if (date && !visibleDays.some((day) => day.date === date)) {
           showDate(date);
         }
-        setFocusTarget({ tripId, id: attractionNameId(attractionId) });
+        setFocusTarget({ tripId, id: attractionFactsTriggerId(attractionId) });
       } else if (visibleDays[0]) {
         setFocusTarget({ tripId, id: dayTargetId(visibleDays[0].date) });
       }

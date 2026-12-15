@@ -10,7 +10,16 @@ import {
   Caption1Strong,
   Card,
   CardHeader,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
   Divider,
+  Field,
+  Input,
+  Link,
   List,
   ListItem,
   Menu,
@@ -21,17 +30,21 @@ import {
   MenuTrigger,
   Subtitle2,
   Text,
+  Tooltip,
   mergeClasses,
   type AccordionToggleEventHandler
 } from "@fluentui/react-components";
 import {
   Add16Regular,
+  Checkmark16Regular,
   Circle16Regular,
+  Copy16Regular,
   Food16Regular,
   Star16Filled,
   Star16Regular
 } from "@fluentui/react-icons";
 import {
+  useEffect,
   useId,
   useRef,
   useState,
@@ -40,12 +53,11 @@ import {
 } from "react";
 import type { GetItineraryResponse } from "../../clients/manager";
 import {
-  attractionNameId,
-  useItineraryCard,
+  attractionFactsTriggerId,
+  useItineraryCardDrag,
   type DraggedItineraryItem,
   type OpenAttractionFacts
 } from "./ItineraryDrag";
-import { TripAttractionCardFacts } from "./AttractionFactsDialog";
 import { useClasses } from "./Itinerary.styles";
 
 type Attraction = GetItineraryResponse["unscheduledAttractions"][number];
@@ -117,7 +129,11 @@ const AttractionCard = ({
   onMoveDown,
   onGrab,
   onRelease,
-  onOpenFacts
+  onOpenFacts,
+  lastLookedUp,
+  onSearch,
+  copied,
+  onCopyName
 }: {
   attraction: Attraction;
   days: Days;
@@ -129,18 +145,22 @@ const AttractionCard = ({
   onGrab: (item: DraggedItineraryItem) => void;
   onRelease: () => void;
   onOpenFacts: OpenAttractionFacts;
+  lastLookedUp: boolean;
+  onSearch: () => void;
+  copied: boolean;
+  onCopyName: (trigger: HTMLButtonElement) => void;
 }): ReactElement => {
   const classes = useClasses();
+  const nameId = useId();
   const factsId = useId();
   const addButton = useRef<HTMLButtonElement>(null);
-  const eatery = attraction.category === "EATERY";
+  const { attractionId, name, place, visitDuration } = attraction;
   const { Icon, tone, label } = attractionImportance(attraction);
-  const { interaction, nameButton } = useItineraryCard({
+  const { interaction } = useItineraryCardDrag({
     item: { kind: "pool", attraction },
     blocked: scheduleBlocked,
     onGrab,
-    onRelease,
-    onOpenFacts
+    onRelease
   });
   return (
     <Card
@@ -148,85 +168,104 @@ const AttractionCard = ({
       size="small"
       appearance="filled-alternative"
       focusMode="off"
-      aria-labelledby={attractionNameId(attraction.attractionId)}
+      aria-labelledby={nameId}
       aria-describedby={factsId}
+      aria-current={lastLookedUp || undefined}
       className={classes.unscheduledCard}
       {...interaction}
     >
-      <CardHeader
-        className={classes.unscheduledCardHeader}
-        header={{
-          className: mergeClasses(
-            classes.iconLabel,
+      <div className={classes.unscheduledNameRow}>
+        <Icon aria-hidden className={classes[tone]} />
+        <Link
+          inline
+          id={nameId}
+          href={`https://www.google.com/search?q=${encodeURIComponent(`${name} ${place}`)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          draggable={false}
+          className={mergeClasses(
             classes.unscheduledName,
             attraction.attractionGroup === "SECONDARY" &&
               classes.unscheduledSecondaryName
-          ),
-          children: (
-            <>
-              <Icon aria-hidden className={classes[tone]} />
-              {nameButton}
-            </>
-          )
-        }}
-        description={{
-          id: factsId,
-          className: classes.unscheduledFacts,
-          children: (
-            <>
-              <Caption1 className={eatery ? undefined : classes.visuallyHidden}>
-                {label}
-              </Caption1>
-              <TripAttractionCardFacts attraction={attraction} showMissing />
-            </>
-          )
-        }}
-        action={{
-          className: classes.unscheduledAdd,
-          children: (
-            <Menu>
-              <MenuTrigger disableButtonEnhancement>
-                <Button
-                  ref={addButton}
-                  id={`itinerary-add-${attraction.attractionId}`}
-                  appearance="subtle"
-                  size="small"
-                  icon={<Add16Regular />}
-                  aria-label={`Add ${attraction.name}`}
-                  aria-description="Choose a day or reorder within this city."
-                  disabledFocusable={scheduleBlocked}
-                />
-              </MenuTrigger>
-              <MenuPopover>
-                <MenuList className={classes.dateList}>
-                  {days.map((day) => (
-                    <MenuItem
-                      key={day.id}
-                      disabled={scheduleBlocked}
-                      onClick={() =>
-                        onSchedule(attraction, day, addButton.current)
-                      }
-                    >
-                      {formatDate(day.date)}
-                    </MenuItem>
-                  ))}
-                  {(onMoveUp || onMoveDown) && <MenuDivider />}
-                  {onMoveUp && (
-                    <MenuItem disabled={scheduleBlocked} onClick={onMoveUp}>
-                      Move up in this city
-                    </MenuItem>
-                  )}
-                  {onMoveDown && (
-                    <MenuItem disabled={scheduleBlocked} onClick={onMoveDown}>
-                      Move down in this city
-                    </MenuItem>
-                  )}
-                </MenuList>
-              </MenuPopover>
-            </Menu>
-          )
-        }}
-      />
+          )}
+          onClick={onSearch}
+          onAuxClick={({ button }) => {
+            if (button === 1) onSearch();
+          }}
+        >
+          {name}
+        </Link>
+        <Tooltip
+          content={copied ? "Copied" : "Copy name"}
+          relationship="description"
+        >
+          <Button
+            appearance="subtle"
+            size="small"
+            aria-label={`Copy name: ${name}`}
+            icon={copied ? <Checkmark16Regular /> : <Copy16Regular />}
+            onClick={({ currentTarget }) => onCopyName(currentTarget)}
+          />
+        </Tooltip>
+      </div>
+      <div className={classes.unscheduledFacts}>
+        <span id={factsId}>
+          <Caption1 className={classes.visuallyHidden}>{label}</Caption1>
+          {visitDuration?.trim() && (
+            <Caption1>Visit duration: {visitDuration}</Caption1>
+          )}
+        </span>
+        <Button
+          id={attractionFactsTriggerId(attractionId)}
+          appearance="subtle"
+          size="small"
+          aria-label={`Details for ${name}`}
+          aria-haspopup="dialog"
+          onClick={({ currentTarget }) =>
+            onOpenFacts(attractionId, currentTarget)
+          }
+        >
+          Details
+        </Button>
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <Button
+              ref={addButton}
+              id={`itinerary-add-${attractionId}`}
+              appearance="subtle"
+              size="small"
+              icon={<Add16Regular />}
+              aria-label={`Add ${name}`}
+              aria-description="Choose a day or reorder within this city."
+              disabledFocusable={scheduleBlocked}
+            />
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList className={classes.dateList}>
+              {days.map((day) => (
+                <MenuItem
+                  key={day.id}
+                  disabled={scheduleBlocked}
+                  onClick={() => onSchedule(attraction, day, addButton.current)}
+                >
+                  {formatDate(day.date)}
+                </MenuItem>
+              ))}
+              {(onMoveUp || onMoveDown) && <MenuDivider />}
+              {onMoveUp && (
+                <MenuItem disabled={scheduleBlocked} onClick={onMoveUp}>
+                  Move up in this city
+                </MenuItem>
+              )}
+              {onMoveDown && (
+                <MenuItem disabled={scheduleBlocked} onClick={onMoveDown}>
+                  Move down in this city
+                </MenuItem>
+              )}
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+      </div>
     </Card>
   );
 };
@@ -319,6 +358,51 @@ export const UnscheduledAttractions = ({
 }): ReactElement => {
   const classes = useClasses();
   const [insertion, setInsertion] = useState<{ id: number; side: DropSide }>();
+  const [lastLookupId, setLastLookupId] = useState<number>();
+  const [copyFeedback, setCopyFeedback] = useState<{
+    id: number;
+    name: string;
+    sequence: number;
+  }>();
+  const [copyFallback, setCopyFallback] = useState<{
+    name: string;
+    trigger: HTMLButtonElement;
+  }>();
+  useEffect(() => {
+    if (!copyFeedback) return;
+    const timer = window.setTimeout(() => setCopyFeedback(undefined), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copyFeedback]);
+
+  const copyName = async (
+    { attractionId, name }: Attraction,
+    trigger: HTMLButtonElement
+  ): Promise<void> => {
+    const clipboard = navigator.clipboard;
+    if (!clipboard?.writeText) {
+      setCopyFallback({ name, trigger });
+      return;
+    }
+    try {
+      await clipboard.writeText(name);
+    } catch {
+      setCopyFallback({ name, trigger });
+      return;
+    }
+    setLastLookupId(attractionId);
+    setCopyFeedback((previous) => ({
+      id: attractionId,
+      name,
+      sequence: (previous?.sequence ?? 0) + 1
+    }));
+  };
+  const closeCopyFallback = (): void => {
+    const trigger = copyFallback?.trigger;
+    setCopyFallback(undefined);
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    });
+  };
   return (
     <Card
       role="region"
@@ -348,9 +432,10 @@ export const UnscheduledAttractions = ({
           onReturnToPool ? (
             <Caption1>Drop here to review removal from the itinerary.</Caption1>
           ) : attractions.length > 0 ? (
-            <Caption1 className={classes.unscheduledHint}>
-              From your board. Drag one onto a day.
-            </Caption1>
+            <div className={classes.unscheduledHint}>
+              <Caption1 block>From your board. Drag one onto a day.</Caption1>
+              <Caption1 block>Names open Google in a new tab.</Caption1>
+            </div>
           ) : undefined
         }
       />
@@ -367,6 +452,11 @@ export const UnscheduledAttractions = ({
           </Button>
         </>
       )}
+      <span role="status" className={classes.visuallyHidden}>
+        {copyFeedback && (
+          <span key={copyFeedback.sequence}>Copied {copyFeedback.name}.</span>
+        )}
+      </span>
       <Accordion
         multiple
         collapsible
@@ -509,6 +599,19 @@ export const UnscheduledAttractions = ({
                                     onGrab={onGrab}
                                     onRelease={onRelease}
                                     onOpenFacts={onOpenFacts}
+                                    lastLookedUp={
+                                      lastLookupId === attraction.attractionId
+                                    }
+                                    onSearch={() =>
+                                      setLastLookupId(attraction.attractionId)
+                                    }
+                                    copied={
+                                      copyFeedback?.id ===
+                                      attraction.attractionId
+                                    }
+                                    onCopyName={(trigger) =>
+                                      void copyName(attraction, trigger)
+                                    }
                                   />
                                 </li>
                               );
@@ -524,6 +627,34 @@ export const UnscheduledAttractions = ({
           );
         })}
       </Accordion>
+      {copyFallback && (
+        <Dialog
+          open
+          onOpenChange={(_event, { open }) => !open && closeCopyFallback()}
+        >
+          <DialogSurface>
+            <DialogBody>
+              <DialogTitle>Copy attraction name</DialogTitle>
+              <DialogContent>
+                <Text block>
+                  Clipboard access is unavailable. Select and copy the name
+                  below.
+                </Text>
+                <Field label="Attraction name">
+                  <Input
+                    readOnly
+                    value={copyFallback.name}
+                    onFocus={({ currentTarget }) => currentTarget.select()}
+                  />
+                </Field>
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={closeCopyFallback}>Close</Button>
+              </DialogActions>
+            </DialogBody>
+          </DialogSurface>
+        </Dialog>
+      )}
     </Card>
   );
 };

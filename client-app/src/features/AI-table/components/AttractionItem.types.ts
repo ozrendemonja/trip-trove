@@ -1,15 +1,16 @@
-import type { ReactNode } from "react";
 import type {
   Attraction,
   AttractionListProps,
   AttractionReviewState,
+  PlanAttractionStatus,
   PlanningTextField
 } from "./AttractionList.types";
 import type { VisitHistoryEntry } from "../../my-trip/domain/VisitHistory.types";
+import type { BoardEditControlMode } from "./BoardEditButton";
 
 export interface AttractionItemProps {
   attraction: Attraction;
-  scheduledStatus?: ReactNode;
+  planStatus?: PlanAttractionStatus;
   placeholderHeight?: number;
   columnId?: string; // not used directly but reserved
   index?: number; // not used directly but reserved
@@ -20,10 +21,10 @@ export interface AttractionItemProps {
   onToggleMustVisit?: () => void;
   onTogglePermanentlyClosed?: (isClosed: boolean) => void;
   onDelete?: () => void;
-  readOnly?: boolean;
+  detailControls: BoardEditControlMode;
+  removeControls: BoardEditControlMode;
   planningDisabled?: boolean;
   correction?: { field: PlanningTextField; value: string };
-  canManageAttractions?: boolean;
   reviewMode?: boolean;
   reviewState?: AttractionReviewState;
   onReviewChange?: AttractionListProps["onReviewChange"];

@@ -11005,9 +11005,11 @@ export const ReaddingAStagedRemovalRestoresTripData: Story = {
     await user.click(
       canvas.getByRole("button", { name: "Remove Larvotto Beach from trip" })
     );
+    const beachRemoval = await overlay(canvasElement).findByRole("alertdialog");
     await user.click(
-      await overlay(canvasElement).findByRole("button", { name: "Delete" })
+      await within(beachRemoval).findByRole("button", { name: "Delete" })
     );
+    await waitForModalToClose(canvasElement, beachRemoval);
     await expect(await canvas.findByText("All changes saved")).toBeVisible();
     await expect(
       canvas.queryByRole("button", { name: /Save to trip/ })
@@ -11015,8 +11017,11 @@ export const ReaddingAStagedRemovalRestoresTripData: Story = {
     await expect(canvas.getByText("Keep my trip note.")).toBeVisible();
     await user.click(canvas.getByRole("button", { name: "Edit" }));
     await user.click(canvas.getByRole("button", { name: "Plan" }));
+    const casino = canvas.getByRole("link", { name: "Casino of Monte-Carlo" });
     await expect(
-      await canvas.findByRole("link", { name: /Scheduled .*Day 2/ })
+      await within(casino.closest("li")!).findByRole("link", {
+        name: "In itinerary \u00b7 Day 2"
+      })
     ).toBeVisible();
   }
 };

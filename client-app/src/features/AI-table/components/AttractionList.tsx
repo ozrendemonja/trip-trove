@@ -21,12 +21,12 @@ const AttractionList: React.FC<AttractionListProps> = ({
   onToggleMustVisit,
   onTogglePermanentlyClosed,
   onDeleteTask,
-  detailControls,
-  removeControls,
+  readOnly,
   planningDisabled,
   correction,
-  planStatusFor,
+  renderScheduledStatus,
   renderPlanningFeedback,
+  canManageAttractions,
   reviewMode,
   reviewStates,
   onReviewChange,
@@ -58,25 +58,29 @@ const AttractionList: React.FC<AttractionListProps> = ({
           >
             <AttractionItem
               attraction={attraction}
-              planStatus={planStatusFor?.(attraction.id)}
+              scheduledStatus={renderScheduledStatus?.(attraction.id)}
               locationHint={locationHint}
               columnId={columnId}
               index={idx}
-              onUpdateNote={(newNote) => onUpdateNote(columnId, idx, newNote)}
+              onUpdateNote={
+                !readOnly
+                  ? (newNote) => onUpdateNote(columnId, idx, newNote)
+                  : undefined
+              }
               onUpdateWorkingHours={
-                onUpdateWorkingHours
+                !readOnly && onUpdateWorkingHours
                   ? (newHours: string) =>
                       onUpdateWorkingHours(columnId, idx, newHours)
                   : undefined
               }
               onUpdateVisitTime={
-                onUpdateVisitTime
+                !readOnly && onUpdateVisitTime
                   ? (newVisit: string) =>
                       onUpdateVisitTime(columnId, idx, newVisit)
                   : undefined
               }
               onToggleMustVisit={
-                onToggleMustVisit
+                !readOnly && onToggleMustVisit
                   ? () => onToggleMustVisit(columnId, idx)
                   : undefined
               }
@@ -87,16 +91,18 @@ const AttractionList: React.FC<AttractionListProps> = ({
                   : undefined
               }
               onDelete={
-                onDeleteTask ? () => onDeleteTask(attraction.id) : undefined
+                canManageAttractions && onDeleteTask
+                  ? () => onDeleteTask(attraction.id)
+                  : undefined
               }
-              detailControls={detailControls}
-              removeControls={removeControls}
+              readOnly={readOnly}
               planningDisabled={planningDisabled}
               correction={
                 correction && correction.attractionId === attraction.id
                   ? correction
                   : undefined
               }
+              canManageAttractions={canManageAttractions}
               reviewMode={reviewMode}
               reviewState={reviewStates?.[attraction.id]}
               onReviewChange={onReviewChange}

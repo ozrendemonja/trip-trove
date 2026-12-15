@@ -61,7 +61,7 @@ export const useClasses = makeStyles({
     minWidth: 0
   },
   tripNavigation: {
-    "@media (max-width: 540px)": {
+    "@media (max-width: 420px)": {
       float: "none",
       position: "static",
       width: "100%",

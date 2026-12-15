@@ -51,10 +51,6 @@ one to **Unscheduled** does not shorten the meal. Food and Drink have no
 working-hours or visit-duration fields on the Edit board; Eatery and
 Beverage Spot keep both. Standalone scheduling still works as before.
 
-**Plan** keeps the same board layout, filters and collapsed cities as **Edit**.
-A soft green card with a **Day N** tag is in the itinerary. A permanently closed
-attraction keeps its warning even if it has a day tag. Hover over the tag or
-focus it with the keyboard to see the date, local start, and any host or
-alternative path. Select it to jump to the saved entry, including a meal that
-hosts a dish. The filter toolbar shows both trip-wide counts; excluded
-attractions count towards neither.
+**Plan** shows how many attractions are scheduled and how many still need a
+place. Look for **Still to schedule** on an eligible card, or select
+**Scheduled · Day N** to jump to its entry, including the meal hosting a dish.

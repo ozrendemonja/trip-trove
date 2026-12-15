@@ -104,7 +104,7 @@ import {
   type ItineraryTimingEditing
 } from "./useItineraryTimingEdit";
 import { entryTargetId, TimelineEntry } from "./TimelineEntry";
-import { elapsedMinutes, freeTimeLabel, localClock } from "./itineraryClocks";
+import { elapsedMinutes, freeTimeLabel } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
 import {
   DayMoveFeedback,
@@ -161,9 +161,6 @@ export interface ItineraryTarget {
 type ScheduledEntryTarget = ItineraryTarget & {
   entryId: number;
   dayNumber: number;
-  startClock: string;
-  hostName?: string;
-  onAlternativePath: boolean;
 };
 
 type Day = GetItineraryResponse["days"][number];
@@ -316,21 +313,9 @@ export const useItinerary = (
     const byAttraction = new Map<number, ScheduledEntryTarget>();
     savedDays?.forEach(({ date, entries }, index) => {
       for (const entry of entries) {
-        const target = {
-          date,
-          entryId: entry.entryId,
-          dayNumber: index + 1,
-          startClock: localClock(entry.timing.start),
-          onAlternativePath: entry.alternativeId !== undefined
-        };
-        const hostId = isAttractionEntry(entry)
-          ? entry.attractionId
-          : undefined;
+        const target = { date, entryId: entry.entryId, dayNumber: index + 1 };
         for (const id of scheduledAttractionIds(entry))
-          byAttraction.set(id, {
-            ...target,
-            hostName: id === hostId ? undefined : entry.name
-          });
+          byAttraction.set(id, target);
       }
     });
     return byAttraction;

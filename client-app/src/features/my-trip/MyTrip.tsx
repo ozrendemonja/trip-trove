@@ -1,4 +1,5 @@
 import {
+  Badge,
   Button,
   Dialog,
   DialogActions,
@@ -6,6 +7,7 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Link,
   MessageBar,
   MessageBarBody,
   Spinner,
@@ -45,7 +47,6 @@ import type {
   PrepareBoardHandle,
   PrepareDraftState
 } from "../AI-table/components/Board.types";
-import type { PlanAttractionStatus } from "../AI-table/components/AttractionList.types";
 import {
   mapServerResponseToTouristDestinations,
   buildVisitHistoryMap,
@@ -70,7 +71,6 @@ import {
   type ItineraryTarget
 } from "./Itinerary";
 import { entryTargetId } from "./TimelineEntry";
-import { formatShortItineraryDate } from "./itineraryDateLabel";
 import { ItineraryCheckControls } from "./ItineraryCheckControls";
 import { ItineraryDownload } from "./ItineraryDownload";
 import { ItineraryZoneReviewDialog } from "./ItineraryZoneDialogs";
@@ -559,33 +559,26 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     }
   };
 
-  const planStatusFor = (
-    attractionId: number
-  ): PlanAttractionStatus | undefined => {
+  const renderScheduledStatus = (attractionId: number): React.ReactNode => {
     const target = itinerary.scheduledEntries.get(attractionId);
-    if (!target) {
-      return remainingAttractions.has(attractionId)
-        ? { kind: "unscheduled" }
-        : undefined;
-    }
-    const {
-      date,
-      entryId,
-      dayNumber,
-      startClock,
-      hostName,
-      onAlternativePath
-    } = target;
-    const details = [formatShortItineraryDate(date), startClock];
-    if (hostName) details.push(`With ${hostName}`);
-    if (onAlternativePath) details.push("Alternative path");
-    return {
-      kind: "scheduled",
-      dayNumber,
-      description: details.join(" \u00b7 "),
-      href: `#${entryTargetId(entryId)}`,
-      onOpen: () => void changeMode("itinerary", target)
-    };
+    if (!target)
+      return remainingAttractions.has(attractionId) ? (
+        <Badge appearance="outline" color="informative">
+          Still to schedule
+        </Badge>
+      ) : null;
+    return (
+      <Link
+        inline
+        href={`#${entryTargetId(target.entryId)}`}
+        onClick={(event) => {
+          event.preventDefault();
+          void changeMode("itinerary", target);
+        }}
+      >
+        {`Scheduled \u00b7 Day ${target.dayNumber}`}
+      </Link>
+    );
   };
 
   const stay = (): void => {
@@ -727,6 +720,11 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
                   staleMessage="Scheduled status may be out of date."
                 />
               ))}
+            {planOpen && itinerary.saved && (
+              <Text as="p" weight="semibold">
+                {`${itinerary.scheduledEntries.size} scheduled \u00b7 ${remainingAttractions.size} still to schedule`}
+              </Text>
+            )}
             <Board
               key={tripId}
               ref={boardRef}
@@ -740,14 +738,8 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
               onItineraryEntriesRemoved={refreshAfterBoardRemoval}
               onPlaceOrderChange={setBoardPlaceOrder}
               onPrepareDraftChange={setPrepareDraft}
-              plan={
-                planOpen && itinerary.saved
-                  ? {
-                      scheduledCount: itinerary.scheduledEntries.size,
-                      unscheduledCount: remainingAttractions.size,
-                      forAttraction: planStatusFor
-                    }
-                  : undefined
+              renderScheduledStatus={
+                planOpen ? renderScheduledStatus : undefined
               }
               visitHistory={visitHistoryMap}
               mode={boardMode}

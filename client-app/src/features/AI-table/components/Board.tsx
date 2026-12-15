@@ -11,8 +11,6 @@ import React, {
 } from "react";
 import {
   Button,
-  Caption1,
-  Caption1Strong,
   Dialog,
   DialogActions,
   DialogBody,
@@ -56,7 +54,6 @@ import {
 } from "../utils/Mapper";
 import { setAttractionPermanentlyClosed } from "../../continent/infra/ManagerApi";
 import { BoardRemovalDialog } from "./BoardRemovalDialog";
-import { BoardEditButton, type BoardEditControlMode } from "./BoardEditButton";
 import { useBoardReviews } from "./useBoardReviews";
 import {
   itineraryRemovalFor,
@@ -183,7 +180,7 @@ const Board: React.FC<BoardProps> = ({
   onItineraryEntriesRemoved,
   onPlaceOrderChange,
   onPrepareDraftChange,
-  plan,
+  renderScheduledStatus,
   revealedAttractionId,
   visitHistory,
   mode: boardMode
@@ -205,12 +202,6 @@ const Board: React.FC<BoardProps> = ({
   // (like edit) but per-attraction detail edits are disabled.
   const isPrepare = boardMode === "prepare";
   const canManageAttractions = boardMode === "edit" || boardMode === "prepare";
-  const detailControls: BoardEditControlMode = !readOnly
-    ? "active"
-    : isPlanMode
-      ? "reserved"
-      : "hidden";
-  const removeControls = canManageAttractions ? "active" : detailControls;
   const persistImmediately = boardMode === "edit";
   const savedAttractionIdsRef = useRef<Set<number>>(
     new Set(initialSavedAttractionIds ?? [])
@@ -1523,10 +1514,7 @@ const Board: React.FC<BoardProps> = ({
   if (boardMode === "itinerary") return markedChange;
 
   return (
-    <div
-      className={`attraction-board-wrapper${detailControls !== "hidden" ? " board-edit-plan-layout" : ""}`}
-      ref={boardElementRef}
-    >
+    <div className="attraction-board-wrapper" ref={boardElementRef}>
       <Dialog
         open={inspectionOpen}
         onOpenChange={(_event, data) => {
@@ -1619,25 +1607,13 @@ const Board: React.FC<BoardProps> = ({
         <Button
           appearance="subtle"
           size="small"
-          className="board-filters-toggle"
           icon={<Filter20Regular />}
-          aria-label="Filters on demand"
-          title="Filters on demand"
           aria-expanded={filtersOpen}
           aria-controls={filtersOpen ? filtersId : undefined}
           onClick={() => setFiltersOpen((open) => !open)}
         >
-          <span className="board-filters-label">Filters on demand</span>
+          Filters on demand
         </Button>
-        {isPlanMode && plan && (
-          <Caption1 role="status" className="board-plan-summary">
-            <Caption1Strong className="board-plan-summary-scheduled">
-              {plan.scheduledCount} in itinerary
-            </Caption1Strong>
-            {" \u00b7 "}
-            {plan.unscheduledCount} not in itinerary
-          </Caption1>
-        )}
         {refreshStatus && (
           <MessageBar intent={refreshStatus === "stale" ? "warning" : "info"}>
             <MessageBarBody>
@@ -1747,16 +1723,18 @@ const Board: React.FC<BoardProps> = ({
                 {isCollapsed ? "▶" : "▼"}
               </button>
               <h1 className="city-title">{city.name}</h1>
-              <BoardEditButton
-                className="city-remove-all-btn"
-                mode={removeControls}
-                disabled={planning.blocked}
-                onClick={() => previewCityRemoval(city)}
-                title="Remove all unscheduled attractions from this location"
-                aria-label={`Remove all attractions from ${city.name}`}
-              >
-                🗑 Remove all
-              </BoardEditButton>
+              {canManageAttractions && (
+                <button
+                  type="button"
+                  className="city-remove-all-btn"
+                  disabled={planning.blocked}
+                  onClick={() => previewCityRemoval(city)}
+                  title="Remove all unscheduled attractions from this location"
+                  aria-label={`Remove all attractions from ${city.name}`}
+                >
+                  🗑 Remove all
+                </button>
+              )}
             </div>
             {!collapsedByCity[city.name] && (
               <div className="attraction-board">
@@ -1850,13 +1828,10 @@ const Board: React.FC<BoardProps> = ({
                         onDeleteTask={previewAttractionRemoval}
                         updateById={updateAttractionById}
                         upsertAttractions={upsertAttractions}
-                        detailControls={detailControls}
-                        removeControls={removeControls}
+                        readOnly={readOnly}
                         planningDisabled={planning.blocked}
                         correction={correction}
-                        planStatusFor={
-                          isPlanMode ? plan?.forAttraction : undefined
-                        }
+                        renderScheduledStatus={renderScheduledStatus}
                         renderPlanningFeedback={(attractionId) =>
                           planning.feedback?.proposal.subjectIds.includes(
                             attractionId
@@ -1864,6 +1839,7 @@ const Board: React.FC<BoardProps> = ({
                             ? markedChange
                             : null
                         }
+                        canManageAttractions={canManageAttractions}
                         reviewMode={reviewMode}
                         reviewStates={reviewStates}
                         onReviewChange={changeReview}

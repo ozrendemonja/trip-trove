@@ -1,6 +1,7 @@
 import { Rating } from "../../my-trip/domain/Trip.types";
 import type { VisitHistoryMap } from "../utils/Mapper";
 import type { ReactNode } from "react";
+import type { BoardEditControlMode } from "./BoardEditButton";
 
 export type PlanningTextField = "note" | "working-hours" | "visit-time";
 
@@ -20,6 +21,16 @@ export interface AttractionReviewState {
   review?: AttractionReviewData;
   error?: string;
 }
+
+export type PlanAttractionStatus =
+  | {
+      kind: "scheduled";
+      dayNumber: number;
+      description: string;
+      href: string;
+      onOpen: () => void;
+    }
+  | { kind: "unscheduled" };
 
 export interface Attraction {
   id: number; // internal identifier, not displayed
@@ -65,18 +76,16 @@ export interface AttractionListProps {
   onDeleteTask?: (attractionId: number) => void;
   updateById?: (attractionId: number, partial: Partial<Attraction>) => void; // optional helper
   upsertAttractions?: (columnId: string, newAttractions: Attraction[]) => void; // optional batch merge
-  readOnly?: boolean;
+  detailControls: BoardEditControlMode;
+  removeControls: BoardEditControlMode;
   planningDisabled?: boolean;
   correction?: {
     attractionId: number;
     field: PlanningTextField;
     value: string;
   };
-  renderScheduledStatus?: (attractionId: number) => ReactNode;
+  planStatusFor?: (attractionId: number) => PlanAttractionStatus | undefined;
   renderPlanningFeedback?: (attractionId: number) => ReactNode;
-  // Whether add/remove/move of attraction cards is allowed even when per-item
-  // detail edits are disabled (true in edit and prepare modes).
-  canManageAttractions?: boolean;
   reviewMode?: boolean;
   reviewStates?: Record<number, AttractionReviewState>;
   onReviewChange?: (attractionId: number, edit: AttractionReviewEdit) => void;

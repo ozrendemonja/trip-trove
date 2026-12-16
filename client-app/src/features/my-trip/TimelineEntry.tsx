@@ -5,13 +5,16 @@ import {
   Input,
   Popover,
   PopoverSurface,
+  Spinner,
   ToggleButton,
+  Tooltip,
   mergeClasses,
   type InputProps
 } from "@fluentui/react-components";
 import {
   Bed16Regular,
   CalendarLtr16Regular,
+  CheckmarkCircle16Filled,
   Food16Regular,
   LockClosed12Regular,
   LockOpen12Regular,
@@ -23,6 +26,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useRef,
   useState,
   type ReactElement
 } from "react";
@@ -64,6 +68,10 @@ const endDateLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC"
 });
 const endHint = "For another date, enter YYYY-MM-DD HH:mm.";
+const timingActivity = {
+  saving: "Saving entry change...",
+  loading: "Loading saved entry..."
+};
 
 const itemKinds = {
   TRANSPORT: { label: "Transport", Marker: VehicleBus20Regular },
@@ -81,6 +89,16 @@ const startLocks = {
   },
   open: { Icon: LockOpen12Regular, text: "Lock", title: "Lock this start time" }
 };
+
+type ClockSelection = Pick<
+  HTMLInputElement,
+  "value" | "selectionStart" | "selectionEnd" | "selectionDirection"
+> & { input: HTMLInputElement };
+
+function readClockSelection(input: HTMLInputElement): ClockSelection {
+  const { value, selectionStart, selectionEnd, selectionDirection } = input;
+  return { input, value, selectionStart, selectionEnd, selectionDirection };
+}
 
 export const entryTargetId = (entryId: number): string =>
   `itinerary-entry-${entryId}`;
@@ -123,6 +141,7 @@ export function TimelineEntry({
     field: "start" | "end";
     input: HTMLInputElement;
   }>();
+  const clockSelection = useRef<ClockSelection | undefined>(undefined);
   const [error, setError] = useState<{
     input: HTMLInputElement;
     field: TimingField;
@@ -178,19 +197,44 @@ export function TimelineEntry({
       return `${input.date} ${input.clock}`;
     return input?.clock;
   };
-  const status =
-    editing.pending?.entryId === entry.entryId && editing.pending.activity
-      ? editing.pending.activity === "saving"
-        ? "Saving entry change..."
-        : "Loading saved entry..."
-      : editing.feedback?.entryId === entry.entryId
-        ? editing.feedback.text
-        : undefined;
+  const pending =
+    editing.pending?.entryId === entry.entryId ? editing.pending : undefined;
+  const feedback =
+    editing.feedback?.entryId === entry.entryId ? editing.feedback : undefined;
+  const status = pending?.activity && timingActivity[pending.activity];
+  const timingStatus =
+    pending && !("action" in pending.edit) ? status : undefined;
+  const confirmation = feedback?.kind === "timing" ? feedback.text : undefined;
+  const message = timingStatus
+    ? undefined
+    : (status ?? (feedback?.kind === "message" ? feedback.text : undefined));
 
-  // Select the editable value, including after a saved clock reloads under focus.
+  // Select on focus, but preserve the user's selection when a save reloads the clock.
   useLayoutEffect(() => {
-    if (!blocked) focusedClock?.input.select();
-  }, [focusedClock, blocked]);
+    const input = focusedClock?.input;
+    if (!input) {
+      clockSelection.current = undefined;
+      return;
+    }
+    const previous = clockSelection.current;
+    if (previous?.input !== input) {
+      input.select();
+    } else if (previous.value !== input.value) {
+      const { selectionStart, selectionEnd, selectionDirection } = previous;
+      if (selectionStart === 0 && selectionEnd === previous.value.length) {
+        input.select();
+      } else if (selectionStart !== null && selectionEnd !== null) {
+        input.setSelectionRange(
+          selectionStart,
+          selectionEnd,
+          selectionDirection ?? undefined
+        );
+      }
+    } else {
+      return;
+    }
+    clockSelection.current = readClockSelection(input);
+  }, [focusedClock, start.clock, end.clock]);
 
   useEffect(() => {
     if (!error) return;
@@ -246,6 +290,11 @@ export function TimelineEntry({
       setDraft({ field, value, changed: true });
       editing.setClockInput(entry.entryId, field, value);
     },
+    onSelect: ({ currentTarget }) => {
+      if (field !== "length") {
+        clockSelection.current = readClockSelection(currentTarget);
+      }
+    },
     onKeyDown: (event) => {
       if (event.key === "Escape" && draft?.field === field) {
         event.preventDefault();
@@ -277,7 +326,7 @@ export function TimelineEntry({
         return;
       }
       setError(undefined);
-      void editing.save(entry.entryId, edit).then((failure) => {
+      void editing.saveTiming(entry, edit).then((failure) => {
         if (failure) {
           setError({ input, field, message: failure.message });
         }
@@ -324,7 +373,10 @@ export function TimelineEntry({
         {...interaction}
       >
         <div
-          className={classes.clocks}
+          className={mergeClasses(
+            classes.clocks,
+            confirmation && classes.savedClocks
+          )}
           data-clock-seconds={
             [start.clock, end.clock, draft?.value ?? ""].some(
               clockIncludesSeconds
@@ -386,23 +438,42 @@ export function TimelineEntry({
             onClick={() => {
               setLockError(undefined);
               void editing
-                .save(entry.entryId, { fixedStart: !entry.fixedStart })
+                .saveTiming(entry, { fixedStart: !entry.fixedStart })
                 .then((failure) => setLockError(failure?.message));
             }}
           >
             {startLock.text}
           </ToggleButton>
         </div>
-        <span
-          title={`Drag ${entry.name}`}
+        <div
+          title={confirmation ? undefined : `Drag ${entry.name}`}
           data-entry-marker={entry.entryId}
           className={mergeClasses(
             classes.timelineMarker,
             importance?.tone === "faint" && classes.faint
           )}
         >
-          {Marker && <Marker aria-hidden />}
-        </span>
+          {timingStatus ? (
+            <Spinner size="extra-tiny" aria-label={timingStatus} />
+          ) : confirmation ? (
+            <Tooltip
+              content={confirmation}
+              relationship="inaccessible"
+              withArrow
+            >
+              <CheckmarkCircle16Filled
+                role="img"
+                aria-label="Timing change saved"
+                className={classes.savedMarker}
+              />
+            </Tooltip>
+          ) : (
+            Marker && <Marker aria-hidden />
+          )}
+          <span role="status" className={classes.visuallyHidden}>
+            {timingStatus ?? confirmation}
+          </span>
+        </div>
         <div
           className={mergeClasses(
             classes.entryBody,
@@ -525,9 +596,9 @@ export function TimelineEntry({
       )}
       {(!timingAnchor || error?.field !== "length") && inputAlert}
       {lockAlert}
-      {status && (
+      {message && (
         <Caption1 role="status" className={classes.entryMessage}>
-          {status}
+          {message}
         </Caption1>
       )}
     </li>

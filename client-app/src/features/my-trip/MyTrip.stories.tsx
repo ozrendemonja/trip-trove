@@ -4591,17 +4591,33 @@ export const LocksAndUnlocksTheStartFromTheKeyboard: Story = {
     await expect(lock).toHaveAccessibleName("Fixed start for Museum");
     await expect(start).toHaveValue("09:00");
     await expect(end).toHaveValue("09:30");
+    const firstConfirmation = await museum.findByRole("img", {
+      name: "Timing change saved"
+    });
+    await expect(museum.getByRole("status")).toHaveTextContent(
+      "Museum. Start locked: Open \u2192 Fixed"
+    );
 
     await waitFor(() =>
       expect(lock).not.toHaveAttribute("aria-disabled", "true")
     );
     await expect(lock).toHaveFocus();
+    // Separate the two expiry windows so a stale timer would be observable.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await expect(firstConfirmation).toBeVisible();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(lock).toHaveAttribute("aria-pressed", "false"));
     await expect(lock).toHaveTextContent("Lock");
     await expect(lock).toHaveAccessibleName("Lock start for Museum");
     await expect(start).toHaveValue("09:00");
     await expect(end).toHaveValue("09:30");
+    const secondConfirmation = await museum.findByRole("img", {
+      name: "Timing change saved"
+    });
+    const unlockedAt = performance.now();
+    await expect(museum.getByRole("status")).toHaveTextContent(
+      "Museum. Start unlocked: Fixed \u2192 Open"
+    );
     await expect(timingPuts).toHaveBeenCalledTimes(2);
     await expect(timingPuts).toHaveBeenNthCalledWith(1, "42", {
       fixedStart: true
@@ -4621,8 +4637,143 @@ export const LocksAndUnlocksTheStartFromTheKeyboard: Story = {
     await waitFor(() =>
       expect(changes.getByText("Start lock changed")).toBeVisible()
     );
+    await waitFor(() => expect(secondConfirmation).not.toBeInTheDocument(), {
+      timeout: 6300
+    });
+    await expect(performance.now() - unlockedAt).toBeGreaterThan(5750);
   }
 };
+
+const clockFeedbackStory = (viewport: "desktop" | "phone"): Story => ({
+  globals: { viewport: { value: viewport, isRotated: false } },
+  parameters: {
+    viewport: {
+      options: {
+        desktop: {
+          name: "Desktop",
+          styles: { width: "1280px", height: "800px" }
+        },
+        phone: {
+          name: "Narrow phone",
+          styles: { width: "360px", height: "800px" }
+        }
+      }
+    },
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = compositionTimeline();
+      const [museum, garden] = saved.days[0].entries;
+      museum.timing.end = "2099-06-10T10:30+02:00";
+      garden.fixedStart = false;
+      garden.timing.start = "2099-06-10T10:30+02:00";
+      garden.timing.end = "2099-06-10T11:00+02:00";
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.put(
+        `${entryUrl}/start`,
+        () => {
+          museum.timing.start = "2099-06-10T09:10+02:00";
+          museum.timing.end = "2099-06-10T10:40+02:00";
+          garden.timing.start = "2099-06-10T10:40+02:00";
+          garden.timing.end = "2099-06-10T11:10+02:00";
+          server.get(itineraryUrl, () => saved, { timing: 900 });
+          return new MirageResponse(204);
+        },
+        { timing: 900 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const museumRow = await canvas.findByRole("listitem", { name: "Museum" });
+    const museum = within(museumRow);
+    const garden = canvas.getByRole("listitem", { name: "Garden" });
+    const start = museum.getByRole<HTMLInputElement>("textbox", {
+      name: "Start clock for Museum"
+    });
+    const end = museum.getByRole("textbox", { name: "End clock for Museum" });
+    const nextClock = within(garden).getByRole<HTMLInputElement>("textbox", {
+      name: "Start clock for Garden"
+    });
+    const marker = within(museum.getByTitle("Drag Museum"));
+    const normalClock = getComputedStyle(start.parentElement!).backgroundColor;
+    const nextRowOffset = (): number =>
+      garden.getBoundingClientRect().top -
+      museumRow.getBoundingClientRect().top;
+    const nextTop = nextRowOffset();
+    const confirmation = "Museum. Start time saved: 09:00 \u2192 09:10";
+    const savedTimingMarker = { name: "Timing change saved" };
+    await expect(
+      marker.queryByRole("img", savedTimingMarker)
+    ).not.toBeInTheDocument();
+
+    await user.clear(start);
+    await user.type(start, "09:10{Enter}");
+    await expect(
+      marker.getByRole("progressbar", { name: "Saving entry change..." })
+    ).toBeVisible();
+    await expect(
+      marker.queryByRole("img", savedTimingMarker)
+    ).not.toBeInTheDocument();
+    await expect(nextRowOffset()).toBe(nextTop);
+
+    await expect(
+      await marker.findByRole("progressbar", { name: "Loading saved entry..." })
+    ).toBeVisible();
+    await expect(
+      marker.queryByRole("img", savedTimingMarker)
+    ).not.toBeInTheDocument();
+    await expect(end).toHaveValue("10:30");
+    await expect(nextRowOffset()).toBe(nextTop);
+    await user.click(nextClock);
+    nextClock.setSelectionRange(0, 1);
+    fireEvent.keyUp(nextClock, { key: "Shift" });
+    const viewportTop = garden.getBoundingClientRect().top;
+
+    const check = await marker.findByRole("img", savedTimingMarker);
+    const confirmedAt = performance.now();
+    await expect(marker.getByRole("status")).toHaveTextContent(confirmation);
+    await expect(start).toHaveValue("09:10");
+    await expect(end).toHaveValue("10:40");
+    await expect(nextClock).toHaveValue("10:40");
+    await expect(
+      getComputedStyle(start.parentElement!).backgroundColor
+    ).not.toBe(normalClock);
+    await expect(nextRowOffset()).toBe(nextTop);
+    await expect(garden.getBoundingClientRect().top).toBe(viewportTop);
+    await expect(nextClock).toHaveFocus();
+    await expect([nextClock.selectionStart, nextClock.selectionEnd]).toEqual([
+      0, 1
+    ]);
+
+    await user.hover(check);
+    await expect(
+      await overlay(canvasElement).findByRole("tooltip")
+    ).toHaveTextContent(confirmation);
+    await user.unhover(check);
+    await waitFor(() => expect(check).not.toBeInTheDocument(), {
+      timeout: 6300
+    });
+    await expect(performance.now() - confirmedAt).toBeGreaterThan(5750);
+    await expect(museum.getByTitle("Drag Museum")).toBeVisible();
+    await expect(getComputedStyle(start.parentElement!).backgroundColor).toBe(
+      normalClock
+    );
+    await expect(nextRowOffset()).toBe(nextTop);
+    await expect(garden.getBoundingClientRect().top).toBe(viewportTop);
+    await expect(nextClock).toHaveFocus();
+    await expect([nextClock.selectionStart, nextClock.selectionEnd]).toEqual([
+      0, 1
+    ]);
+    await user.keyboard("2");
+    await expect(nextClock).toHaveValue("20:40");
+    await user.keyboard("{Escape}");
+  }
+});
+
+export const ConfirmsTimingAtTheClockOnDesktop = clockFeedbackStory("desktop");
+export const ConfirmsTimingAtTheClockOnPhone = clockFeedbackStory("phone");
 
 export const EditsSavedTimingAndShowsUpdatedFreeTime: Story = {
   parameters: {
@@ -4733,6 +4884,7 @@ export const EditsSavedTimingAndShowsUpdatedFreeTime: Story = {
     await expect(end).toHaveAccessibleDescription(/Planned length: 30 min\./);
 
     await waitFor(() => expect(end).not.toHaveAttribute("readonly"));
+    await user.clear(end);
     await user.keyboard("1015");
     await expect(end).toHaveFocus();
     await expect(end).toHaveValue("1015");
@@ -4742,6 +4894,17 @@ export const EditsSavedTimingAndShowsUpdatedFreeTime: Story = {
     });
     await waitFor(() => expect(gardenStart).toHaveValue("10:15"));
     await expect(end).toHaveValue("10:15");
+    await expect(museum.getByRole("status")).toHaveTextContent(
+      "Museum. End time saved: 09:40 \u2192 10:15"
+    );
+    await expect(
+      within(canvas.getByRole("listitem", { name: "Garden" })).queryByRole(
+        "img",
+        {
+          name: "Timing change saved"
+        }
+      )
+    ).not.toBeInTheDocument();
     await expect(end).toHaveAccessibleDescription(/Planned length: 65 min\./);
     await expect(canvas.queryByText(/m free$/)).not.toBeInTheDocument();
 
@@ -4756,9 +4919,15 @@ export const EditsSavedTimingAndShowsUpdatedFreeTime: Story = {
       "Enter a planned length in whole minutes"
     );
     await expect(timingPuts).toHaveBeenCalledTimes(2);
+    await expect(
+      museum.queryByRole("img", { name: "Timing change saved" })
+    ).not.toBeInTheDocument();
     await user.clear(length);
     await user.type(length, "30{Enter}");
     await expect(await canvas.findByText("35m free")).toBeVisible();
+    await expect(museum.getByRole("status")).toHaveTextContent(
+      "Museum. Planned length saved: 65 min \u2192 30 min"
+    );
     await expect(gardenStart).toHaveValue("10:15");
     await expect(timingPuts).toHaveBeenCalledTimes(3);
     await expect(timingPuts).toHaveBeenNthCalledWith(1, "start", "42", {
@@ -4863,6 +5032,9 @@ export const RejectsASavedClockThenAcceptsAnExplicitOvernightEnd: Story = {
     await expect(await museum.findByRole("alert")).toHaveTextContent(
       "Include the end date if it differs."
     );
+    await expect(
+      museum.queryByRole("img", { name: "Timing change saved" })
+    ).not.toBeInTheDocument();
     await expect(end).toHaveValue("23:30");
     await expect(end).toHaveAccessibleDescription(
       /Include the end date if it differs/
@@ -4891,6 +5063,9 @@ export const RejectsASavedClockThenAcceptsAnExplicitOvernightEnd: Story = {
     await user.type(end, "2099-06-11 01:00{Enter}");
     await expect(await museum.findByText("11 Jun")).toBeVisible();
     await expect(end).toHaveValue("01:00");
+    await expect(museum.getByRole("status")).toHaveTextContent(
+      "Museum. End time saved: 2099-06-10 23:30 \u2192 2099-06-11 01:00"
+    );
     await expect(end).toHaveAccessibleDescription(/Planned length: 120 min\./);
     await expect(timingPuts).toHaveBeenNthCalledWith(1, "end", "42", {
       endDate: "2099-06-10",
@@ -4902,6 +5077,103 @@ export const RejectsASavedClockThenAcceptsAnExplicitOvernightEnd: Story = {
     });
   }
 };
+
+function timingRecoveryStory(
+  writeStatus: number,
+  failedReloadStatuses: number[],
+  notice: string
+): Story {
+  return {
+    parameters: {
+      savedAttractions: SAVED_ATTRACTIONS,
+      configureTripServer: (server: Server) => {
+        timingPuts.mockClear();
+        const saved = savedTimeline(
+          "2099-06-10T09:00+02:00",
+          "2099-06-10T10:30+02:00"
+        );
+        const [museum] = saved.days[0].entries;
+        const readFailures: MirageResponse[] = [];
+        const replies = [
+          () => {
+            museum.timing.start = "2099-06-10T09:10+02:00";
+            museum.timing.end = "2099-06-10T10:40+02:00";
+            return new MirageResponse(204);
+          },
+          () => {
+            museum.timing.start = "2099-06-10T09:20+02:00";
+            museum.timing.end = "2099-06-10T10:50+02:00";
+            readFailures.push(
+              ...failedReloadStatuses.map(
+                (status) => new MirageResponse(status)
+              )
+            );
+            return new MirageResponse(writeStatus);
+          }
+        ];
+        server.get(itineraryUrl, () => readFailures.shift() ?? saved, {
+          timing: 0
+        });
+        server.put(
+          `${entryUrl}/start`,
+          () => {
+            timingPuts();
+            return replies.shift()?.() ?? new MirageResponse(500);
+          },
+          { timing: 0 }
+        );
+      }
+    },
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const user = setupUser();
+      await user.click(
+        await canvas.findByRole("button", { name: "Itinerary" })
+      );
+      const museum = within(
+        await canvas.findByRole("listitem", { name: "Museum" })
+      );
+      const start = museum.getByRole("textbox", {
+        name: "Start clock for Museum"
+      });
+      await user.clear(start);
+      await user.type(start, "09:10{Enter}");
+      const check = await museum.findByRole("img", {
+        name: "Timing change saved"
+      });
+
+      await user.clear(start);
+      await expect(check).not.toBeInTheDocument();
+      await user.type(start, "09:20{Enter}");
+      await expect(await canvas.findByText(notice)).toBeVisible();
+      await expect(start).toHaveValue("09:10");
+      await expect(
+        museum.queryByRole("img", { name: "Timing change saved" })
+      ).not.toBeInTheDocument();
+
+      await user.click(
+        canvas.getByRole("button", { name: "Inspect saved itinerary" })
+      );
+      await waitFor(() => expect(start).toHaveValue("09:20"));
+      await expect(
+        museum.queryByRole("img", { name: "Timing change saved" })
+      ).not.toBeInTheDocument();
+      await expect(timingPuts).toHaveBeenCalledTimes(2);
+    }
+  };
+}
+
+export const InspectsALostTimingReplyWithoutConfirming = timingRecoveryStory(
+  503,
+  [],
+  "The entry save couldn't be confirmed. Inspect the saved itinerary before editing again."
+);
+
+export const RecoversAFailedTimingReloadWithoutConfirming = timingRecoveryStory(
+  204,
+  [503],
+  "The entry change was saved, but the itinerary couldn't be refreshed."
+);
 
 export const ChecksAnEmptyItineraryExplicitly: Story = {
   parameters: {

@@ -16,12 +16,9 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
-  Divider,
   Field,
   Input,
   Link,
-  List,
-  ListItem,
   Menu,
   MenuDivider,
   MenuItem,
@@ -29,6 +26,7 @@ import {
   MenuPopover,
   MenuTrigger,
   Subtitle2,
+  Tag,
   Text,
   Tooltip,
   mergeClasses,
@@ -59,6 +57,7 @@ import {
   type OpenAttractionFacts
 } from "./ItineraryDrag";
 import { useClasses } from "./Itinerary.styles";
+import type { ItineraryScheduling } from "./useItineraryScheduling";
 
 type Attraction = GetItineraryResponse["unscheduledAttractions"][number];
 type DropSide = "before" | "after";
@@ -74,27 +73,19 @@ const importance = {
   passingBy: { label: "If passing by", Icon: Circle16Regular, tone: "faint" }
 } as const;
 
-const columns = [
-  {
-    group: "PRIMARY",
-    title: "Top Attractions",
+const importanceByGroup = {
+  PRIMARY: {
     marked: importance.mustSee,
     unmarked: importance.worthSeeing
   },
-  {
-    group: "SECONDARY",
-    title: "Secondary Spots",
+  SECONDARY: {
     marked: importance.fitNearby,
     unmarked: importance.passingBy
   }
-] as const;
+} as const;
 
 type Days = GetItineraryResponse["days"];
-type ScheduleAttraction = (
-  attraction: Attraction,
-  day: Days[number],
-  trigger: HTMLButtonElement | null
-) => void;
+type ScheduleAttraction = ItineraryScheduling["choose"];
 
 export const attractionImportance = ({
   attractionGroup,
@@ -107,7 +98,10 @@ export const attractionImportance = ({
   Star?: typeof Star16Regular;
   tone: (typeof importance)[keyof typeof importance]["tone"];
 } => {
-  const column = attractionGroup === "PRIMARY" ? columns[0] : columns[1];
+  const column =
+    attractionGroup === "PRIMARY"
+      ? importanceByGroup.PRIMARY
+      : importanceByGroup.SECONDARY;
   const mark = mustVisit ? column.marked : column.unmarked;
   const eatery = category === "EATERY";
   return {
@@ -246,7 +240,10 @@ const AttractionCard = ({
                 <MenuItem
                   key={day.id}
                   disabled={scheduleBlocked}
-                  onClick={() => onSchedule(attraction, day, addButton.current)}
+                  onClick={() => {
+                    const button = addButton.current;
+                    onSchedule(attraction, day, button && { button });
+                  }}
                 >
                   {formatDate(day.date)}
                 </MenuItem>
@@ -270,15 +267,21 @@ const AttractionCard = ({
   );
 };
 
+type CityAttractions = { primary: Attraction[]; secondary: Attraction[] };
+
 const groupByPlace = (
   attractions: Attraction[],
   boardPlaceOrder: readonly string[]
-): [string, Attraction[]][] => {
-  const places = new Map<string, Attraction[]>();
+): [string, CityAttractions][] => {
+  const places = new Map<string, CityAttractions>();
   for (const attraction of attractions) {
-    const cards = places.get(attraction.place);
-    if (cards) cards.push(attraction);
-    else places.set(attraction.place, [attraction]);
+    const { place, attractionGroup } = attraction;
+    if (attractionGroup === "EXCLUDED") continue;
+    const city = places.get(place) ?? { primary: [], secondary: [] };
+    city[attractionGroup === "PRIMARY" ? "primary" : "secondary"].push(
+      attraction
+    );
+    places.set(place, city);
   }
   // Keep the open board's place order; new places follow in server order.
   const position = new Map(
@@ -291,20 +294,29 @@ const groupByPlace = (
   );
 };
 
-const citySection = (
-  group: Attraction["attractionGroup"],
-  place: string
-): string => `${group}:${place}`;
-
 interface PoolSections {
+  headingId: string;
+  cityToggleId: (place: string) => string;
+  focusCity: (place: string) => void;
   openItems: (sections: string[]) => string[];
   onToggle: AccordionToggleEventHandler<string>;
   reveal: (attraction: Attraction) => void;
 }
 
 export function usePoolSections(): PoolSections {
+  const headingId = useId();
+  const cityToggleId = (place: string): string =>
+    `${headingId}-${encodeURIComponent(place)}`;
   const [collapsed, setCollapsed] = useState<string[]>([]);
   return {
+    headingId,
+    cityToggleId,
+    focusCity: (place) => {
+      const heading =
+        document.getElementById(cityToggleId(place)) ??
+        document.getElementById(headingId);
+      heading?.focus();
+    },
     openItems: (sections) => sections.filter((key) => !collapsed.includes(key)),
     onToggle: (_event, { value, openItems }) =>
       setCollapsed((current) =>
@@ -312,14 +324,8 @@ export function usePoolSections(): PoolSections {
           ? current.filter((key) => key !== value)
           : [...current, value]
       ),
-    reveal: ({ attractionGroup, place }) =>
-      setCollapsed((current) =>
-        current.filter(
-          (key) =>
-            key !== attractionGroup &&
-            key !== citySection(attractionGroup, place)
-        )
-      )
+    reveal: ({ place }) =>
+      setCollapsed((current) => current.filter((key) => key !== place))
   };
 }
 
@@ -358,6 +364,7 @@ export const UnscheduledAttractions = ({
 }): ReactElement => {
   const classes = useClasses();
   const [insertion, setInsertion] = useState<{ id: number; side: DropSide }>();
+  const places = groupByPlace(attractions, boardPlaceOrder);
   const [lastLookupId, setLastLookupId] = useState<number>();
   const [copyFeedback, setCopyFeedback] = useState<{
     id: number;
@@ -424,7 +431,12 @@ export const UnscheduledAttractions = ({
     >
       <CardHeader
         header={
-          <Subtitle2 as="h2" className={classes.unscheduledTitle}>
+          <Subtitle2
+            as="h2"
+            id={sections.headingId}
+            tabIndex={-1}
+            className={classes.unscheduledTitle}
+          >
             Unscheduled <Badge color="informative">{attractions.length}</Badge>
           </Subtitle2>
         }
@@ -460,168 +472,127 @@ export const UnscheduledAttractions = ({
       <Accordion
         multiple
         collapsible
-        openItems={sections.openItems(columns.map(({ group }) => group))}
+        openItems={sections.openItems(places.map(([place]) => place))}
         onToggle={sections.onToggle}
-        className={classes.unscheduledColumns}
+        className={classes.unscheduledCityList}
       >
-        {columns.map(({ group, title, marked, unmarked }) => {
-          const inColumn = attractions.filter(
-            (attraction) => attraction.attractionGroup === group
-          );
-          const places = groupByPlace(inColumn, boardPlaceOrder);
-          if (!places.length) return null;
+        {places.map(([place, { primary, secondary }]) => {
+          const cards = [...primary, ...secondary];
+          const mustSee = primary.filter(({ mustVisit }) => mustVisit).length;
           return (
-            <AccordionItem
-              value={group}
-              role="region"
-              aria-label={title}
-              key={group}
-            >
-              <Divider className={classes.unscheduledDivider} />
+            <AccordionItem value={place} key={place}>
               <AccordionHeader
                 as="h3"
                 size="small"
-                button={{ className: classes.unscheduledToggle }}
+                className={classes.unscheduledCityHeading}
+                button={{
+                  id: sections.cityToggleId(place),
+                  className: classes.unscheduledToggle
+                }}
               >
-                <span className={classes.unscheduledTitle}>
-                  <Body1Strong>{title}</Body1Strong>{" "}
-                  <Badge color="informative">{inColumn.length}</Badge>
-                </span>
+                <Body1Strong>{place}</Body1Strong>
+                <Tag
+                  as="span"
+                  size="extra-small"
+                  shape="circular"
+                  appearance="brand"
+                >
+                  {cards.length}
+                </Tag>
+                {mustSee > 0 && (
+                  <Caption1Strong className={classes.unscheduledMustSee}>
+                    <Star16Filled aria-hidden /> {mustSee} Must see
+                  </Caption1Strong>
+                )}
               </AccordionHeader>
               <AccordionPanel className={classes.unscheduledPanel}>
-                <div className={classes.unscheduledGroup}>
-                  <List className={classes.unscheduledLegend}>
-                    {[marked, unmarked].map(({ label, Icon, tone }) => (
-                      <ListItem key={label}>
-                        <Caption1 className={classes.iconLabel}>
-                          <Icon aria-hidden className={classes[tone]} /> {label}
-                        </Caption1>
-                      </ListItem>
-                    ))}
-                  </List>
-                  <Accordion
-                    multiple
-                    collapsible
-                    openItems={sections.openItems(
-                      places.map(([place]) => citySection(group, place))
-                    )}
-                    onToggle={sections.onToggle}
-                  >
-                    {places.map(([place, cards]) => (
-                      <AccordionItem
-                        value={citySection(group, place)}
-                        key={place}
+                {/* Fluent List expects grid navigation for focusable children. */}
+                <ul className={classes.unscheduledCards}>
+                  {cards.map((attraction, index) => {
+                    const { attractionId, attractionGroup } = attraction;
+                    const previous = cards[index - 1];
+                    const next = cards[index + 1];
+                    const canDrop =
+                      !scheduleBlocked &&
+                      draggedAttraction &&
+                      draggedAttraction.attractionId !== attractionId &&
+                      draggedAttraction.attractionGroup === attractionGroup &&
+                      draggedAttraction.place === place;
+                    return (
+                      <li
+                        key={attractionId}
+                        data-pool-insert={
+                          canDrop && insertion?.id === attractionId
+                            ? insertion.side
+                            : undefined
+                        }
+                        onDragOver={(event) => {
+                          if (!canDrop) return;
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = "move";
+                          setInsertion({
+                            id: attractionId,
+                            side: dropSide(event)
+                          });
+                        }}
+                        onDragLeave={(event) => {
+                          if (!(
+                            event.relatedTarget instanceof Node &&
+                            event.currentTarget.contains(event.relatedTarget)
+                          ))
+                            setInsertion(undefined);
+                        }}
+                        onDrop={(event) => {
+                          if (!canDrop) return;
+                          event.preventDefault();
+                          setInsertion(undefined);
+                          onReorder(
+                            draggedAttraction,
+                            attractionId,
+                            dropSide(event)
+                          );
+                        }}
                       >
-                        <AccordionHeader
-                          as="h4"
-                          size="small"
-                          button={{ className: classes.unscheduledToggle }}
-                        >
-                          <Caption1Strong className={classes.unscheduledCity}>
-                            {place}
-                          </Caption1Strong>
-                        </AccordionHeader>
-                        <AccordionPanel className={classes.unscheduledPanel}>
-                          {/* Fluent List expects grid navigation for focusable children. */}
-                          <ul className={classes.unscheduledCards}>
-                            {cards.map((attraction, index) => {
-                              const canDrop =
-                                !scheduleBlocked &&
-                                draggedAttraction &&
-                                draggedAttraction.attractionId !==
-                                  attraction.attractionId &&
-                                draggedAttraction.attractionGroup === group &&
-                                draggedAttraction.place === place;
-                              return (
-                                <li
-                                  key={attraction.attractionId}
-                                  data-pool-insert={
-                                    canDrop &&
-                                    insertion?.id === attraction.attractionId
-                                      ? insertion.side
-                                      : undefined
-                                  }
-                                  onDragOver={(event) => {
-                                    if (!canDrop) return;
-                                    event.preventDefault();
-                                    event.dataTransfer.dropEffect = "move";
-                                    setInsertion({
-                                      id: attraction.attractionId,
-                                      side: dropSide(event)
-                                    });
-                                  }}
-                                  onDragLeave={(event) => {
-                                    if (!(
-                                      event.relatedTarget instanceof Node &&
-                                      event.currentTarget.contains(
-                                        event.relatedTarget
-                                      )
-                                    ))
-                                      setInsertion(undefined);
-                                  }}
-                                  onDrop={(event) => {
-                                    if (!canDrop) return;
-                                    event.preventDefault();
-                                    setInsertion(undefined);
-                                    onReorder(
-                                      draggedAttraction,
-                                      attraction.attractionId,
-                                      dropSide(event)
-                                    );
-                                  }}
-                                >
-                                  <AttractionCard
-                                    attraction={attraction}
-                                    days={days}
-                                    formatDate={formatDate}
-                                    scheduleBlocked={scheduleBlocked}
-                                    onSchedule={onSchedule}
-                                    onMoveUp={
-                                      index > 0
-                                        ? () =>
-                                            onReorder(
-                                              attraction,
-                                              cards[index - 1].attractionId,
-                                              "before"
-                                            )
-                                        : undefined
-                                    }
-                                    onMoveDown={
-                                      index + 1 < cards.length
-                                        ? () =>
-                                            onReorder(
-                                              attraction,
-                                              cards[index + 1].attractionId,
-                                              "after"
-                                            )
-                                        : undefined
-                                    }
-                                    onGrab={onGrab}
-                                    onRelease={onRelease}
-                                    onOpenFacts={onOpenFacts}
-                                    lastLookedUp={
-                                      lastLookupId === attraction.attractionId
-                                    }
-                                    onSearch={() =>
-                                      setLastLookupId(attraction.attractionId)
-                                    }
-                                    copied={
-                                      copyFeedback?.id ===
-                                      attraction.attractionId
-                                    }
-                                    onCopyName={(trigger) =>
-                                      void copyName(attraction, trigger)
-                                    }
-                                  />
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </AccordionPanel>
-                      </AccordionItem>
-                    ))}
-                  </Accordion>
-                </div>
+                        <AttractionCard
+                          attraction={attraction}
+                          days={days}
+                          formatDate={formatDate}
+                          scheduleBlocked={scheduleBlocked}
+                          onSchedule={onSchedule}
+                          onMoveUp={
+                            previous?.attractionGroup === attractionGroup
+                              ? () =>
+                                  onReorder(
+                                    attraction,
+                                    previous.attractionId,
+                                    "before"
+                                  )
+                              : undefined
+                          }
+                          onMoveDown={
+                            next?.attractionGroup === attractionGroup
+                              ? () =>
+                                  onReorder(
+                                    attraction,
+                                    next.attractionId,
+                                    "after"
+                                  )
+                              : undefined
+                          }
+                          onGrab={onGrab}
+                          onRelease={onRelease}
+                          onOpenFacts={onOpenFacts}
+                          lastLookedUp={lastLookupId === attractionId}
+                          onSearch={() => setLastLookupId(attractionId)}
+                          copied={copyFeedback?.id === attractionId}
+                          onCopyName={(trigger) =>
+                            void copyName(attraction, trigger)
+                          }
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
               </AccordionPanel>
             </AccordionItem>
           );

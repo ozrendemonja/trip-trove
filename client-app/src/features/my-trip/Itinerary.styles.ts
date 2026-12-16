@@ -35,8 +35,8 @@ export const useClasses = makeStyles({
   unscheduledAttractions: {
     minWidth: 0,
     minHeight: 0,
+    maxHeight: "100dvh",
     contain: "size",
-    overflowY: "auto",
     overflowWrap: "anywhere",
     "@media (max-width: 600px)": {
       contain: "none",
@@ -57,31 +57,32 @@ export const useClasses = makeStyles({
     maxWidth: "100%",
     whiteSpace: "normal"
   },
-  unscheduledColumns: {
+  unscheduledCityList: {
     display: "grid",
-    rowGap: tokens.spacingVerticalM
+    gridTemplateColumns: "minmax(0, 1fr)",
+    alignContent: "start",
+    rowGap: tokens.spacingVerticalS,
+    overflowY: "auto",
+    minHeight: 0
   },
-  unscheduledDivider: {
-    marginBottom: tokens.spacingVerticalXS
+  unscheduledCityHeading: {
+    position: "sticky",
+    top: 0,
+    zIndex: 1,
+    backgroundColor: tokens.colorNeutralBackground1
   },
   unscheduledToggle: {
-    paddingLeft: 0
+    paddingInline: tokens.spacingHorizontalXXS,
+    columnGap: tokens.spacingHorizontalXS
   },
-  unscheduledCity: {
-    color: tokens.colorNeutralForeground3,
-    letterSpacing: "0.08em",
-    textTransform: "uppercase"
-  },
-  unscheduledLegend: {
-    display: "flex",
-    flexWrap: "wrap",
-    columnGap: tokens.spacingHorizontalS,
-    color: tokens.colorNeutralForeground3
-  },
-  unscheduledGroup: {
-    display: "grid",
-    minWidth: 0,
-    gap: tokens.spacingVerticalXS
+  unscheduledMustSee: {
+    display: "inline-flex",
+    alignItems: "center",
+    columnGap: tokens.spacingHorizontalXXS,
+    marginInlineStart: "auto",
+    whiteSpace: "nowrap",
+    color: tokens.colorStatusWarningForeground1,
+    "& svg": { flexShrink: 0 }
   },
   unscheduledPanel: {
     margin: 0

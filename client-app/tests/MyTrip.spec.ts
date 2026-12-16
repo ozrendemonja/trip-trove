@@ -388,14 +388,14 @@ test("Unscheduled attractions fit beside the days and every card action is tabba
 }) => {
   await page.setViewportSize({ width: 1120, height: 800 });
   await page.goto(
-    "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--shows-unscheduled-attractions-in-board-order"
+    "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--shows-unscheduled-attractions-in-board-order&viewMode=story&embed=true"
   );
   await page.getByRole("button", { name: "Itinerary", exact: true }).click();
   const unscheduled = page.getByRole("region", {
     name: "Unscheduled attractions"
   });
   const days = page.getByRole("region", { name: "Itinerary days" });
-  await expect(unscheduled.getByRole("article")).toHaveCount(5);
+  await expect(unscheduled.getByRole("article")).toHaveCount(6);
   await expect(days.getByRole("article")).toHaveCount(2);
   const dayCards = days.getByRole("article");
   expect(
@@ -433,41 +433,28 @@ test("Unscheduled attractions fit beside the days and every card action is tabba
   await page.getByRole("button", { name: "Review", exact: true }).focus();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Set initial time zone" })).toBeFocused();
-  for (const { title, cities } of [
+  for (const { heading, names } of [
     {
-      title: "Top Attractions",
-      cities: [
-        { place: "Zurich", names: ["Zurich Zoo", "Arcade"] },
-        { place: "Athens", names: ["Temple"] }
-      ]
+      heading: "Zurich 4 2 Must see",
+      names: ["Zurich Zoo", "Arcade", "Greenhouse", "Viewpoint"]
     },
-    {
-      title: "Secondary Spots",
-      cities: [
-        { place: "Zurich", names: ["Viewpoint"] },
-        { place: "Athens", names: ["Bistro"] }
-      ]
-    }
+    { heading: "Athens 1", names: ["Temple"] },
+    { heading: "Florence 1", names: ["Bistro"] }
   ]) {
-    const group = unscheduled.getByRole("region", { name: title });
     await page.keyboard.press("Tab");
-    await expect(group.getByRole("button", { name: title })).toBeFocused();
-    for (const { place, names } of cities) {
-      await page.keyboard.press("Tab");
-      await expect(
-        group.getByRole("button", { name: place, exact: true })
-      ).toBeFocused();
-      for (const name of names) {
-        const card = group.getByRole("article", { name, exact: true });
-        for (const action of [
-          card.getByRole("link", { name, exact: true }),
-          card.getByRole("button", { name: `Copy name: ${name}` }),
-          card.getByRole("button", { name: `Details for ${name}` }),
-          card.getByRole("button", { name: `Add ${name}`, exact: true })
-        ]) {
-          await page.keyboard.press("Tab");
-          await expect(action).toBeFocused();
-        }
+    await expect(
+      unscheduled.getByRole("button", { name: heading, exact: true })
+    ).toBeFocused();
+    for (const name of names) {
+      const card = unscheduled.getByRole("article", { name, exact: true });
+      for (const action of [
+        card.getByRole("link", { name, exact: true }),
+        card.getByRole("button", { name: `Copy name: ${name}` }),
+        card.getByRole("button", { name: `Details for ${name}` }),
+        card.getByRole("button", { name: `Add ${name}`, exact: true })
+      ]) {
+        await page.keyboard.press("Tab");
+        await expect(action).toBeFocused();
       }
     }
   }
@@ -495,12 +482,42 @@ test("Unscheduled attractions fit beside the days and every card action is tabba
   ).toBe(true);
 });
 
+test("The current city stays visible while its rows scroll and the itinerary refreshes", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 480, height: 640 });
+  await page.goto(
+    "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--shows-unscheduled-attractions-in-board-order&viewMode=story&embed=true"
+  );
+  await page.getByRole("button", { name: "Itinerary", exact: true }).click();
+  const pool = page.getByRole("region", { name: "Unscheduled attractions" });
+  const city = pool.getByRole("heading", { name: "Zurich 4 2 Must see" });
+  const zoo = pool.getByRole("article", { name: "Zurich Zoo" });
+  const cityTop = () => city.evaluate((el) => el.getBoundingClientRect().top);
+  const rowOffset = async () =>
+    (await zoo.evaluate((el) => el.getBoundingClientRect().top)) -
+    (await cityTop());
+  await zoo.hover();
+  const headingBeforeScroll = await cityTop();
+  const rowBeforeScroll = await rowOffset();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(rowOffset).toBeLessThan(rowBeforeScroll - 50);
+  expect(await cityTop()).toBeCloseTo(headingBeforeScroll, 0);
+
+  const scrolledRow = await rowOffset();
+  const refresh = page.getByRole("button", { name: "Refresh itinerary" });
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect.poll(rowOffset).toBeCloseTo(scrolledRow, 0);
+  await expect(city).toBeInViewport();
+});
+
 test("Without unscheduled attractions, a readable keyboard route leads to Prepare at 320px", async ({
   page
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto(
-    "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--goes-to-prepare-without-unscheduled-attractions"
+    "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--goes-to-prepare-without-unscheduled-attractions&viewMode=story&embed=true"
   );
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("button", { name: "Itinerary", exact: true }).click();

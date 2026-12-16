@@ -76,20 +76,83 @@ test("An unscheduled attraction's add button appears on hover or keyboard focus 
   await page.getByRole("button", { name: "Itinerary", exact: true }).click();
   const cafe = page.getByRole("article", { name: "Luna Cafe" });
   const add = cafe.getByRole("button", { name: "Add Luna Cafe" });
+  await cafe.scrollIntoViewIfNeeded();
   await expect(add).toHaveCSS("opacity", "0");
+  const name = cafe.getByRole("link", { name: "Luna Cafe", exact: true });
+  const namePosition = await name.boundingBox();
   await cafe.getByText("Visit duration: 30m").hover();
   await expect(add).toHaveCSS("opacity", "1");
-  await page.getByRole("button", { name: "Itinerary", exact: true }).hover();
+  expect(await name.boundingBox()).toEqual(namePosition);
+  const itinerary = page.getByRole("button", { name: "Itinerary", exact: true });
+  await itinerary.hover();
   await expect(add).toHaveCSS("opacity", "0");
   await cafe.getByRole("button", { name: "Details for Luna Cafe" }).focus();
   await page.keyboard.press("Tab");
   await expect(add).toBeFocused();
   await expect(add).toHaveCSS("opacity", "1");
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByRole("menuitem", { name: "Jun 10, 2099" })
-  ).toBeFocused();
+  const day = page.getByRole("menuitem", { name: "Jun 10, 2099" });
+  await expect(day).toBeFocused();
+  await day.hover();
   await expect(add).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Escape");
+  await expect(add).toBeFocused();
+  await itinerary.hover();
+  await page.keyboard.press("Tab");
+  await expect(add).toHaveCSS("opacity", "0");
+});
+
+test("After scheduling on a narrow screen, the traveller returns to the same city", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto(
+    storyUrl("schedules-four-attractions-without-reselecting-poznan")
+  );
+  await page.getByRole("button", { name: "Itinerary", exact: true }).click();
+  const pool = page.getByRole("region", { name: "Unscheduled attractions" });
+  const city = pool.getByRole("heading", { name: /^Pozna/ });
+  await pool.getByRole("button", { name: "Add Bamberka Fountain" }).click();
+  await page.getByRole("menuitem", { name: /Jun 10, 2099/ }).click();
+  const day = page.getByRole("article", { name: /Jun 10, 2099/ });
+  const clock = day
+    .getByRole("form", { name: "Add Bamberka Fountain" })
+    .getByLabel("Start clock");
+  await expect(clock).toBeFocused();
+  await clock.fill("09:00");
+  await clock.press("Enter");
+
+  await expect(
+    day.getByRole("listitem", { name: "Bamberka Fountain" })
+  ).toHaveCount(1);
+  await expect(city).toHaveAccessibleName(/9 4 Must see$/);
+  await expect(city).toBeInViewport();
+  await expect(city.getByRole("button")).toBeFocused();
+});
+
+test("Dragging an attraction to a day also keeps the traveller in its city", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1120, height: 640 });
+  await page.goto(
+    storyUrl("schedules-four-attractions-without-reselecting-poznan")
+  );
+  await page.getByRole("button", { name: "Itinerary", exact: true }).click();
+  const pool = page.getByRole("region", { name: "Unscheduled attractions" });
+  const day = page.getByRole("article", { name: /Jun 10, 2099/ });
+  await pool
+    .getByRole("article", { name: "Old Market Square" })
+    .dragTo(day.getByText("Drag attractions here"));
+  const clock = day
+    .getByRole("form", { name: "Add Old Market Square" })
+    .getByLabel("Start clock");
+  await expect(clock).toBeFocused();
+  await clock.fill("09:00");
+  await clock.press("Enter");
+
+  const city = pool.getByRole("heading", { name: /9 3 Must see$/ });
+  await expect(city.getByRole("button")).toBeFocused();
+  await expect(city).toBeInViewport();
 });
 
 test("An entry's start lock and actions appear on hover or keyboard focus while a fixed start stays visible", async ({

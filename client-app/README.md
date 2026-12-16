@@ -42,17 +42,19 @@ For an untimed reminder, use the day's **Add item > Day note...**. Once a
 note exists, select the pencil on the note (**Edit day note**) to change or
 clear it.
 
-In the **Unscheduled** panel, collapse **Top Attractions** or **Secondary
-Spots**, or collapse individual cities within either group. The panel and both
-groups show how many attractions they hold. Reopen a city to choose from its
-remaining attractions; collapsing it does not change the trip.
+**Unscheduled** lists cities in board order. Each city shows its remaining
+total and any remaining **Must see** attractions. Cities start expanded and
+collapse independently; the current city's heading stays visible as you scroll
+through its **Top Attractions** followed by its **Secondary Spots**.
 Drag a card onto a day or between two entries; a line marks where it will land.
 To add a card without dragging, hover over it or tab to its **+** and choose a
-day. On touchscreens the **+** stays visible.
+day. On touchscreens the **+** stays visible. After saving, focus returns to
+the same city's heading so you can continue adding attractions there.
 Within the same city and board group, drag a card above or below another
 card, or use **+ > Move up/down in this city**. The order is shared with
 Edit and Plan. To take a scheduled attraction off a day without removing it
-from the trip, drag it back into **Unscheduled** and confirm the removal.
+from the trip, drag it back into **Unscheduled** and confirm the removal. If
+it is still eligible, its city opens and focus returns to the attraction.
 Grouped attractions sit on a smaller line under **In this entry**. Hover over
 a grouped attraction or tab to it to reveal its actions. On touchscreens the
 menu button stays visible. Removing a member that returns to the unscheduled

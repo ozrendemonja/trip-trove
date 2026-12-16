@@ -102,3 +102,8 @@ focus it with the keyboard to see the date, local start, and any host or
 alternative path. Select it to jump to the saved entry, including a meal that
 hosts a dish. The filter toolbar shows both trip-wide counts; excluded
 attractions count towards neither.
+
+## Test logging
+
+CI keeps warning and error logs in the Jest and Storybook test runs. Test
+results and failure details are still reported, and local logging is unchanged.

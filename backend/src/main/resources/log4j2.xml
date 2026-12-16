@@ -9,6 +9,7 @@
 
     <Appenders>
         <Console name="Console">
+            <ThresholdFilter level="${env:TRIPTROVE_CONSOLE_LOG_LEVEL:-ALL}"/>
             <PatternLayout pattern="%d{yyyy-MM-dd HH:mm:ss,SSS} [%t] %-5p %C.%M():%L %X - %m%n"/>
         </Console>
 

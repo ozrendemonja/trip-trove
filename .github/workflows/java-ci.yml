@@ -32,6 +32,8 @@ jobs:
 
       - name: Build with Gradle Wrapper
         working-directory: ./backend
+        env:
+          TRIPTROVE_CONSOLE_LOG_LEVEL: WARN
         run: ./gradlew build
 
   storybook-tests:

@@ -30,6 +30,9 @@ Run the same backend validation used by CI:
 ./gradlew build --console=plain
 ```
 
+CI sets `TRIPTROVE_CONSOLE_LOG_LEVEL=WARN` for the Gradle build, keeping
+warnings and errors in test console output without changing local or file logging.
+
 ## Trip Planning Writes
 
 MVP assumes one user editing a trip in one browser tab. Concurrent editing

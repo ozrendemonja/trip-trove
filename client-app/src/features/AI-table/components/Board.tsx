@@ -205,7 +205,7 @@ const Board: React.FC<BoardProps> = ({
   onReloadSavedPlanning,
   onRefreshScheduledStatus,
   onItineraryEntriesRemoved,
-  onPlaceOrderChange,
+  onCitiesChange,
   onPrepareDraftChange,
   plan,
   revealedAttractionId,
@@ -495,8 +495,8 @@ const Board: React.FC<BoardProps> = ({
     onPlanningChange?.(planning.feedback);
   }, [onPlanningChange, planning.feedback]);
   useEffect(() => {
-    onPlaceOrderChange?.(cities.map((city) => city.name));
-  }, [cities, onPlaceOrderChange]);
+    onCitiesChange?.(cities);
+  }, [cities, onCitiesChange]);
   const categoryOptions = [
     "POINT_OF_INTEREST_AND_LANDMARK",
     "HISTORIC_SITE",

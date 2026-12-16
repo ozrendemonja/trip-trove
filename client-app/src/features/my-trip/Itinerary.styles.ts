@@ -275,6 +275,20 @@ export const useClasses = makeStyles({
     rowGap: tokens.spacingVerticalS,
     "& textarea": { whiteSpace: "pre-wrap" }
   },
+  transferModeField: {
+    display: "grid",
+    rowGap: tokens.spacingVerticalXXS,
+    minWidth: 0,
+    border: 0,
+    padding: 0,
+    margin: 0,
+    "& legend": { padding: 0, marginBottom: tokens.spacingVerticalXXS }
+  },
+  transferModeChoices: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: tokens.spacingHorizontalXS
+  },
   dateNumber: {
     position: "relative",
     overflow: "visible",

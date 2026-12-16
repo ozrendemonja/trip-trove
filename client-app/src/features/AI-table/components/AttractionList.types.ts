@@ -1,3 +1,4 @@
+import type { LocationResponse } from "../../../clients/manager";
 import { Rating } from "../../my-trip/domain/Trip.types";
 import type { VisitHistoryMap } from "../utils/Mapper";
 import type { ReactNode } from "react";
@@ -45,6 +46,7 @@ export interface Attraction {
   permanentlyClosedAt?: string;
   name: string;
   address: string;
+  location?: LocationResponse;
   category: string;
   infoFrom: string;
   catalogueTip?: string;

@@ -8,6 +8,7 @@ import {
   saveTrip,
   updateTripDetail,
   type GetItineraryResponse,
+  type LocationResponse,
   type TripRangeImpactResponse,
   type UpdateTripRangeRequest,
   GetTripResponse
@@ -39,6 +40,7 @@ export interface TripAttractionFromServer {
   isCountrywide: boolean;
   mainAttractionName?: string;
   attractionAddress?: string;
+  attractionLocation?: LocationResponse;
   attractionCategory: string;
   attractionType: string;
   mustVisit: boolean;

@@ -36,6 +36,7 @@ import type {
   GetItineraryResponse,
   ItineraryBoundaryRemovalResponse,
   ItineraryTransferRemovalResponse,
+  LocationResponse,
   MoveItineraryEntryRequest,
   RemoveItineraryEntryRequest
 } from "../../clients/manager";
@@ -76,6 +77,7 @@ import {
   TransfersToRemoveDialog,
   transferEditKind,
   transferEndpoint,
+  type BoundaryTarget,
   type TransferTarget
 } from "./ItineraryTransfer";
 import {
@@ -609,6 +611,7 @@ export const ItineraryDayPager = ({
 export const ItineraryContent = ({
   itinerary,
   boardPlaceOrder,
+  attractionLocations,
   onReorderPool,
   prepareBlocked,
   onPrepare,
@@ -617,6 +620,7 @@ export const ItineraryContent = ({
 }: {
   itinerary: ItineraryView;
   boardPlaceOrder: readonly string[];
+  attractionLocations: ReadonlyMap<number, LocationResponse>;
   onReorderPool: PrepareBoardHandle["reorderWithinColumn"];
   prepareBlocked: boolean;
   onPrepare: () => void;
@@ -744,6 +748,23 @@ export const ItineraryContent = ({
     target: TransferTarget;
     trigger: HTMLButtonElement;
   }>();
+  const editBoundaryTransfer = (
+    target: BoundaryTarget,
+    trigger: HTMLButtonElement
+  ): void => {
+    const { alternative, direction } = target;
+    const connectedId =
+      direction === "INCOMING"
+        ? alternative.split?.entryId
+        : alternative.reunionEntryId;
+    const connectedEntry =
+      connectedId === undefined
+        ? undefined
+        : days
+            .flatMap(({ entries }) => entries)
+            .find(({ entryId }) => entryId === connectedId);
+    setTransferEdit({ target: { ...target, connectedEntry }, trigger });
+  };
   const cancelMoveChoice = (): void => {
     if (!moveChoice) return;
     focusItineraryTarget({
@@ -1258,6 +1279,7 @@ export const ItineraryContent = ({
       {transferEdit && (
         <TransferEditor
           target={transferEdit.target}
+          attractionLocations={attractionLocations}
           editing={timingEditing}
           onClose={closeTransferEdit}
           onSaved={setActionStatus}
@@ -1792,10 +1814,10 @@ export const ItineraryContent = ({
                                         target={incoming}
                                         blocked={interactionBlocked}
                                         onEdit={(trigger) =>
-                                          setTransferEdit({
-                                            target: incoming,
+                                          editBoundaryTransfer(
+                                            incoming,
                                             trigger
-                                          })
+                                          )
                                         }
                                       />
                                       <div className={classes.gapItemActions}>
@@ -1932,7 +1954,7 @@ export const ItineraryContent = ({
                                 target={outgoing}
                                 blocked={interactionBlocked}
                                 onEdit={(trigger) =>
-                                  setTransferEdit({ target: outgoing, trigger })
+                                  editBoundaryTransfer(outgoing, trigger)
                                 }
                               />
                             )}

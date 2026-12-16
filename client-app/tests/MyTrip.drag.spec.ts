@@ -78,15 +78,19 @@ test("An unscheduled attraction's add button appears on hover or keyboard focus 
   const add = cafe.getByRole("button", { name: "Add Luna Cafe" });
   await cafe.scrollIntoViewIfNeeded();
   await expect(add).toHaveCSS("opacity", "0");
-  const name = cafe.getByRole("link", { name: "Luna Cafe", exact: true });
+  const name = cafe.getByRole("button", { name: "Luna Cafe", exact: true });
   const namePosition = await name.boundingBox();
   await cafe.getByText("Visit duration: 30m").hover();
   await expect(add).toHaveCSS("opacity", "1");
   expect(await name.boundingBox()).toEqual(namePosition);
-  const itinerary = page.getByRole("button", { name: "Itinerary", exact: true });
+  const itinerary = page.getByRole("button", {
+    name: "Itinerary",
+    exact: true
+  });
   await itinerary.hover();
   await expect(add).toHaveCSS("opacity", "0");
   await cafe.getByRole("button", { name: "Details for Luna Cafe" }).focus();
+  await name.focus();
   await page.keyboard.press("Tab");
   await expect(add).toBeFocused();
   await expect(add).toHaveCSS("opacity", "1");
@@ -227,9 +231,7 @@ test.describe("Touch-only itinerary", () => {
   }
 
   test("Tap an entry's start lock without hovering", async ({ page }) => {
-    await page.goto(
-      storyUrl("locks-and-unlocks-the-start-from-the-keyboard")
-    );
+    await page.goto(storyUrl("locks-and-unlocks-the-start-from-the-keyboard"));
     await page.getByRole("button", { name: "Itinerary", exact: true }).tap();
     const lock = page.getByRole("button", { name: "Lock start for Museum" });
     await expect(lock).toHaveCSS("opacity", "1");

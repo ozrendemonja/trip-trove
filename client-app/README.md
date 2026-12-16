@@ -42,6 +42,20 @@ For an untimed reminder, use the day's **Add item > Day note...**. Once a
 note exists, select the pencil on the note (**Edit day note**) to change or
 clear it.
 
+Select **Missing transfer** between entries to open a draft. New transfers
+start on **Walking**; use **Bus**, **Tram**, or **More** to change the mode.
+Walking can suggest editable minutes from a straight-line estimate at 4.5 km/h
+when both attractions have usable map pins. Otherwise, a positive gap can be
+shown as **Time between visits**, not as a verified journey time. If neither
+is available, enter the minutes yourself. An open end of an alternative path
+has no second visit to estimate from.
+
+**Distance (km)** starts blank and changing modes never changes it. You can
+leave it blank or enter a distance, including zero. Any walking distance
+estimated in day statistics stays separate. Only **Save transfer** (or form
+submission from the keyboard) saves your choices. Reopening a saved transfer
+shows the saved mode, minutes, distance and note.
+
 **Unscheduled** lists cities in board order. Each city shows its remaining
 total and any remaining **Must see** attractions. Cities start expanded and
 collapse independently; the current city's heading stays visible as you scroll

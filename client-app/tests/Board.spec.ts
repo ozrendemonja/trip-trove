@@ -74,7 +74,7 @@ test("Show filter dropdowns on demand", async ({ page }) => {
     page.getByRole("combobox", { name: "Countrywide" })
   ).toBeVisible();
   await expect(
-    page.getByRole("combobox", { name: "Must Visit" })
+    page.getByRole("combobox", { name: "Star status" })
   ).toBeVisible();
   await expect(page).toHaveScreenshot();
 });

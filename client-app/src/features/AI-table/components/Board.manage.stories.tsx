@@ -229,10 +229,16 @@ export const CollapsesAndExpandsCityAcrossModeSwitches: Story = {
   args: { initialCities: cityBoard },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
     const user = setupUser();
+    const help = { name: "About Excluded Attractions in Monaco" };
 
     await user.click(canvas.getByRole("button", { name: /Plan/i }));
+    await user.click(canvas.getByRole("button", help));
+    await body.findByRole("dialog", help);
     await user.click(canvas.getByRole("button", { name: "Collapse Monaco" }));
+    await expect(body.queryByRole("dialog", help)).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("button", help)).not.toBeInTheDocument();
 
     for (const name of ["Casino Square", "Larvotto Beach"]) {
       await expect(
@@ -246,5 +252,6 @@ export const CollapsesAndExpandsCityAcrossModeSwitches: Story = {
     for (const name of ["Casino Square", "Larvotto Beach"]) {
       await expect(canvas.getByRole("link", { name })).toBeInTheDocument();
     }
+    await expect(canvas.getByRole("button", help)).toBeEnabled();
   }
 };

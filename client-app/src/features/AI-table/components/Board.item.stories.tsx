@@ -192,9 +192,12 @@ export const TogglingMustVisitMarksAttractionAndPersistsToPlanMode: Story = {
       item.getByRole("link", { name: "Casino Square" })
     ).not.toHaveClass("must-visit");
 
-    await user.click(item.getByTitle("Mark must visit"));
+    const addStar = item.getByRole("button", { name: "Add star" });
+    await expect(addStar).toHaveAttribute("title", "Add star");
+    await user.click(addStar);
 
-    await expect(item.getByTitle("Unmark must visit")).toBeInTheDocument();
+    const removeStar = item.getByRole("button", { name: "Remove star" });
+    await expect(removeStar).toHaveAttribute("title", "Remove star");
     await expect(item.getByRole("link", { name: "Casino Square" })).toHaveClass(
       "must-visit"
     );
@@ -206,6 +209,13 @@ export const TogglingMustVisitMarksAttractionAndPersistsToPlanMode: Story = {
         { name: "Casino Square" }
       )
     ).toHaveClass("must-visit");
+    await expect(
+      item.queryByRole("button", { name: "Remove star" })
+    ).not.toBeInTheDocument();
+
+    await user.click(canvas.getByRole("button", { name: /Edit/i }));
+    await user.click(item.getByRole("button", { name: "Remove star" }));
+    await expect(item.getByRole("button", { name: "Add star" })).toBeVisible();
   }
 };
 

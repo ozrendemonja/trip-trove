@@ -1,3 +1,13 @@
+## Reading the trip board
+
+In Prepare, Edit, Plan and Review, expand a location to see what each column
+is for. Select the information button next to a heading to compare its
+starred and unstarred cases, even if the column is empty. Top Attractions
+take priority over Secondary Spots; a star adds priority within a column.
+
+Use the **Star status** filter to show **Starred**, **Not starred** or **Any**.
+In Edit, use **Add star** or **Remove star** on the card.
+
 ## Editing an itinerary
 
 To change a start or end time, click its clock on the left of the timeline

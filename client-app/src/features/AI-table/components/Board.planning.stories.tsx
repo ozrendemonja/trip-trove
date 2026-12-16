@@ -84,7 +84,9 @@ export const ConfirmsOneSaveBeforeAllowingTheNext: Story = {
       );
       await expect(feedback.getByText("Saving")).toBeVisible();
       await expect(feedback.queryByText("Saved")).not.toBeInTheDocument();
-      await expect(second.getByTitle("Mark must visit")).toBeDisabled();
+      await expect(
+        second.getByRole("button", { name: "Add star" })
+      ).toBeDisabled();
       await user.click(
         canvas.getByRole("button", { name: "Filters on demand" })
       );
@@ -95,9 +97,11 @@ export const ConfirmsOneSaveBeforeAllowingTheNext: Story = {
 
     await waitFor(async () => {
       await expect(first.getByText("Saved")).toBeVisible();
-      await expect(second.getByTitle("Mark must visit")).toBeEnabled();
+      await expect(
+        second.getByRole("button", { name: "Add star" })
+      ).toBeEnabled();
     });
-    await user.click(second.getByTitle("Mark must visit"));
+    await user.click(second.getByRole("button", { name: "Add star" }));
     await waitFor(() =>
       expect(second.getByRole("status")).toHaveTextContent("Saved")
     );
@@ -141,7 +145,9 @@ export const KeepsRejectedTextAvailableForCorrection: Story = {
     await user.type(first.getByRole("textbox"), invalidNote);
     await user.click(first.getByRole("button", { name: "Save" }));
     await first.findByText("The note is too long.");
-    await expect(second.getByTitle("Mark must visit")).toBeDisabled();
+    await expect(
+      second.getByRole("button", { name: "Add star" })
+    ).toBeDisabled();
 
     await user.click(first.getByRole("button", { name: "+ Add note" }));
     await expect(first.getByRole("textbox")).toHaveValue(invalidNote);
@@ -151,7 +157,9 @@ export const KeepsRejectedTextAvailableForCorrection: Story = {
 
     await first.findByText("Saved");
     await expect(first.getByText("Corrected trip note")).toBeVisible();
-    await expect(second.getByTitle("Mark must visit")).toBeEnabled();
+    await expect(
+      second.getByRole("button", { name: "Add star" })
+    ).toBeEnabled();
     await expect(requests).toEqual([
       { note: invalidNote },
       { note: "Corrected trip note" }
@@ -220,8 +228,9 @@ export const ReloadsSavedPlanningAfterAnUnconfirmedSave: Story = {
     await user.click(reloaded.getByRole("button", { name: "Cancel" }));
     await user.click(reloaded.getByRole("button", { name: "Discard change" }));
     await expect(
-      within(findAttractionCard(canvasElement, "Casino Square")).getByTitle(
-        "Mark must visit"
+      within(findAttractionCard(canvasElement, "Casino Square")).getByRole(
+        "button",
+        { name: "Add star" }
       )
     ).toBeEnabled();
     await expect(requests).toHaveLength(1);

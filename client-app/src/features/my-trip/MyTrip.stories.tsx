@@ -9463,7 +9463,9 @@ export const InspectsAnUnconfirmedBoardEditBeforeLeavingTheStep: Story = {
       })
     );
     await feedback.findByText("The save couldn't be confirmed.");
-    await expect(canvas.getByTitle("Unmark must visit")).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: "Remove star" })
+    ).toBeDisabled();
     await expect(
       canvas.queryByText("Arrive before lunch")
     ).not.toBeInTheDocument();
@@ -9530,19 +9532,21 @@ export const ReloadingSavedPlanningAlsoRefreshesUnscheduledAttractions: Story =
       const canvas = within(canvasElement);
       const user = setupUser();
       await findCheckSign(canvasElement, "Not yet checked");
-      await user.click(await canvas.findByTitle("Mark must visit"));
+      await user.click(await canvas.findByRole("button", { name: "Add star" }));
       await canvas.findByText("Save unconfirmed.");
 
       await user.click(
         canvas.getByRole("button", { name: "Reload saved planning" })
       );
       await canvas.findByText(/Saved planning couldn't be loaded/);
-      await expect(canvas.getByTitle("Mark must visit")).toBeDisabled();
+      await expect(
+        canvas.getByRole("button", { name: "Add star" })
+      ).toBeDisabled();
 
       await user.click(
         canvas.getByRole("button", { name: "Reload saved planning" })
       );
-      await canvas.findByTitle("Unmark must visit");
+      await canvas.findByRole("button", { name: "Remove star" });
       await expect(
         await findCheckSign(canvasElement, "Changed since last check")
       ).toBeVisible();
@@ -9675,7 +9679,7 @@ export const RevealsTheBoardCardAndReturnsToItsCurrentItineraryEntry: Story = {
       await canvas.findByRole("button", { name: "Filters on demand" })
     );
     await user.selectOptions(
-      canvas.getByRole("combobox", { name: "Must Visit" }),
+      canvas.getByRole("combobox", { name: "Star status" }),
       "true"
     );
     await expect(canvas.queryByRole("link", { name })).not.toBeInTheDocument();
@@ -9694,7 +9698,7 @@ export const RevealsTheBoardCardAndReturnsToItsCurrentItineraryEntry: Story = {
     const boardCard = cardLink.closest("li")!;
     await waitFor(() => expect(boardCard).toHaveFocus());
     await expect(
-      canvas.getByRole("combobox", { name: "Must Visit" })
+      canvas.getByRole("combobox", { name: "Star status" })
     ).toHaveValue("true");
     await expect(
       canvas.queryByRole("link", { name: "Garden" })
@@ -10138,7 +10142,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
 
     await user.click(canvas.getByRole("button", { name: "Filters on demand" }));
     await user.selectOptions(
-      canvas.getByRole("combobox", { name: "Must Visit" }),
+      canvas.getByRole("combobox", { name: "Star status" }),
       "true"
     );
     status.focus();
@@ -10152,7 +10156,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
 
     await user.click(plan);
     await expect(
-      canvas.getByRole("combobox", { name: "Must Visit" })
+      canvas.getByRole("combobox", { name: "Star status" })
     ).toHaveValue("true");
     await expect(
       canvas.queryByRole("link", { name: "Unscheduled Museum" })

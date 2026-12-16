@@ -1,13 +1,13 @@
 import { Meta, StoryObj } from "@storybook/react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import Board from "./Board";
 import { initialCities } from "../data/initialCities";
 import type { VisitHistoryMap } from "../utils/Mapper";
 import {
   BoardWithHeader,
-  oneAttractionBoard,
   setupUser,
   styleDecorator,
+  tripBoard,
   withServer
 } from "./Board.helpers";
 
@@ -62,6 +62,15 @@ export const ReviewMode: Story = {
 export const Empty: Story = {
   args: {
     initialCities: []
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByRole("button", { name: /^About .+ in / })
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByText("These take priority over Secondary Spots.")
+    ).not.toBeInTheDocument();
   }
 };
 
@@ -69,6 +78,110 @@ export const Empty: Story = {
 export const SingleCity: Story = {
   args: {
     initialCities: [initialCities[0]]
+  }
+};
+
+export const ExplainsColumnsInEveryExpandedLocation: Story = {
+  args: { initialCities: tripBoard },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const user = setupUser();
+    const columns = [
+      {
+        title: "Top Attractions",
+        description: "These take priority over Secondary Spots.",
+        starred: "Must visit. Plan your day around this stop.",
+        notStarred:
+          "Aim to visit. It’s OK to skip it if it’s closed or a starred Top attraction takes priority."
+      },
+      {
+        title: "Secondary Spots",
+        description: "Consider these when you’re nearby.",
+        starred:
+          "Worth a short detour. Try to fit it in while you’re in the area.",
+        notStarred:
+          "Only if passing by. Stop here if no nearby starred Secondary spot fits your schedule."
+      },
+      {
+        title: "Excluded Attractions",
+        description: "Leave these out of your itinerary for now.",
+        starred:
+          "First backup. Move it to Secondary Spots if you need another stop.",
+        notStarred: "Save it for another trip."
+      }
+    ];
+
+    const locations = ["Monaco", "Bavaria"];
+    const expectGuidance = async (
+      expanded: readonly string[]
+    ): Promise<void> => {
+      for (const { title, description } of columns) {
+        await expect(
+          canvas.getAllByRole("heading", { name: title })
+        ).toHaveLength(expanded.length);
+        const descriptions = canvas.getAllByText(description, { exact: true });
+        await expect(descriptions).toHaveLength(expanded.length);
+        for (const sentence of descriptions) {
+          await expect(sentence).toBeVisible();
+        }
+        for (const city of expanded) {
+          const button = canvas.getByRole("button", {
+            name: `About ${title} in ${city}`
+          });
+          await expect(button).toBeVisible();
+          await expect(button).toBeEnabled();
+        }
+      }
+    };
+
+    await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+    await expectGuidance(locations);
+    for (const city of locations) {
+      for (const { title, starred, notStarred } of columns) {
+        const name = `About ${title} in ${city}`;
+        await user.click(canvas.getByRole("button", { name }));
+        const dialog = await body.findByRole("dialog", { name });
+        await waitFor(() => expect(dialog).toBeVisible());
+        await expect(body.getAllByRole("dialog")).toHaveLength(1);
+        const rows = within(dialog).getAllByRole("listitem");
+        await expect(rows).toHaveLength(2);
+        await expect(rows[0].textContent?.replace(/^★\s*/, "")).toBe(starred);
+        await expect(rows[1].textContent?.replace(/^☆\s*/, "")).toBe(
+          notStarred
+        );
+        await expect(
+          within(rows[0]).getByRole("img", { name: "Starred" })
+        ).toHaveTextContent(/^★$/);
+        await expect(
+          within(rows[1]).getByRole("img", { name: "Not starred" })
+        ).toHaveTextContent(/^☆$/);
+        await user.click(canvas.getByRole("heading", { name: city }));
+        await waitFor(() =>
+          expect(body.queryByRole("dialog")).not.toBeInTheDocument()
+        );
+      }
+    }
+
+    await user.click(canvas.getByRole("button", { name: "Collapse Bavaria" }));
+    await expectGuidance(["Monaco"]);
+    for (const { title } of columns) {
+      await expect(
+        canvas.queryByRole("button", { name: `About ${title} in Bavaria` })
+      ).not.toBeInTheDocument();
+    }
+    await user.click(canvas.getByRole("button", { name: "Expand Bavaria" }));
+    await expectGuidance(locations);
+
+    for (const mode of ["Plan", "Review", "Prepare"]) {
+      const step = canvas.getByRole("button", { name: mode });
+      await user.click(step);
+      await expect(step).toHaveAttribute("aria-current", "step");
+      await expectGuidance(locations);
+      await expect(
+        canvas.queryByRole("button", { name: "Add star" })
+      ).not.toBeInTheDocument();
+    }
   }
 };
 

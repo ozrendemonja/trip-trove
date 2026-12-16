@@ -1,5 +1,5 @@
 import { Meta, StoryObj } from "@storybook/react";
-import { expect, fireEvent, within } from "storybook/test";
+import { expect, fireEvent, waitFor, within } from "storybook/test";
 import Board from "./Board";
 import type { Attraction } from "./AttractionList.types";
 import type { TouristDestination } from "./Board.types";
@@ -65,8 +65,7 @@ const boardWithOpposedAttractions: TouristDestination[] = [
 const Any = "any"; // shared "Any" option on every filter
 const Countrywide = "true"; // Countrywide filter
 const Local = "false";
-const MustVisit = "true"; // Must Visit filter
-const SkipWorthy = "false";
+const MustVisit = "true"; // Starred option
 const Traditional = "true"; // Traditional filter
 const Modern = "false";
 const Stable = "true"; // Stability filter
@@ -89,7 +88,7 @@ export const FiltersOpenOnDemandAndKeepSelection: Story = {
     await expect(filters).toHaveAttribute("aria-expanded", "true");
     await expect(canvas.getAllByRole("combobox")).toHaveLength(5);
     await user.selectOptions(
-      canvas.getByRole("combobox", { name: /Must Visit/ }),
+      canvas.getByRole("combobox", { name: "Star status" }),
       MustVisit
     );
     await expect(
@@ -104,7 +103,7 @@ export const FiltersOpenOnDemandAndKeepSelection: Story = {
     ).not.toBeInTheDocument();
     await user.click(filters);
     await expect(
-      canvas.getByRole("combobox", { name: /Must Visit/ })
+      canvas.getByRole("combobox", { name: "Star status" })
     ).toHaveValue(MustVisit);
     await user.click(canvas.getByRole("button", { name: "Reset Filters" }));
     await expect(
@@ -151,22 +150,63 @@ export const FiltersByCountrywide: Story = {
 };
 
 export const FiltersByMustVisit: Story = {
-  args: { initialCities: boardWithOpposedAttractions },
+  args: {
+    initialCities: [
+      {
+        name: "Monaco",
+        columns: [
+          {
+            id: "monaco_top",
+            title: "Top Attractions",
+            tasks: [attractionMatchingNegativeFilters]
+          },
+          { id: "monaco_secondary", title: "Secondary Spots", tasks: [] },
+          {
+            id: "monaco_excluded",
+            title: "Excluded Attractions",
+            tasks: [
+              { ...makeAttraction(3, "Old Town"), mustVisit: true },
+              attractionMatchingPositiveFilters
+            ]
+          }
+        ]
+      }
+    ]
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
     const user = setupUser();
     await user.click(canvas.getByRole("button", { name: "Filters on demand" }));
-    const select = canvas.getByRole("combobox", { name: /Must Visit/ });
+    const select = canvas.getByRole("combobox", { name: "Star status" });
+    const options = within(select);
 
-    await user.selectOptions(select, MustVisit);
-    await expect(
+    await user.selectOptions(
+      select,
+      options.getByRole("option", { name: "Starred" })
+    );
+    const starredCards = [
+      canvas.getByRole("link", { name: "Old Town" }),
       canvas.getByRole("link", { name: positiveAttractionName })
-    ).toBeInTheDocument();
+    ];
+    await expect(canvas.getAllByRole("link")).toEqual(starredCards);
     await expect(
       canvas.queryByRole("link", { name: negativeAttractionName })
     ).not.toBeInTheDocument();
 
-    await user.selectOptions(select, SkipWorthy);
+    const name = "About Top Attractions in Monaco";
+    await user.click(canvas.getByRole("button", { name }));
+    const help = await body.findByRole("dialog", { name });
+    await expect(within(help).getByText("Aim to visit.")).toBeInTheDocument();
+    await user.click(canvas.getByRole("heading", { name: "Monaco" }));
+    await waitFor(() => expect(help).not.toBeInTheDocument());
+    await expect(select).toHaveValue(MustVisit);
+    await expect(canvas.getAllByRole("link")).toEqual(starredCards);
+
+    await user.selectOptions(
+      select,
+      options.getByRole("option", { name: "Not starred" })
+    );
     await expect(
       canvas.getByRole("link", { name: negativeAttractionName })
     ).toBeInTheDocument();
@@ -174,7 +214,10 @@ export const FiltersByMustVisit: Story = {
       canvas.queryByRole("link", { name: positiveAttractionName })
     ).not.toBeInTheDocument();
 
-    await user.selectOptions(select, Any);
+    await user.selectOptions(
+      select,
+      options.getByRole("option", { name: "Any" })
+    );
     await expect(
       canvas.getByRole("link", { name: positiveAttractionName })
     ).toBeInTheDocument();
@@ -210,7 +253,7 @@ export const ReordersVisibleAttractionWithoutMovingFilteredCards: Story = {
     const user = setupUser();
     await user.click(canvas.getByRole("button", { name: "Filters on demand" }));
     const mustVisitFilter = canvas.getByRole("combobox", {
-      name: /Must Visit/
+      name: "Star status"
     });
     await user.selectOptions(mustVisitFilter, MustVisit);
 

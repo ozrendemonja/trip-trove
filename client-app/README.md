@@ -44,11 +44,14 @@ clear it.
 
 Select **Missing transfer** between entries to open a draft. New transfers
 start on **Walking**; use **Bus**, **Tram**, or **More** to change the mode.
-Walking can suggest editable minutes from a straight-line estimate at 4.5 km/h
-when both attractions have usable map pins. Otherwise, a positive gap can be
-shown as **Time between visits**, not as a verified journey time. If neither
-is available, enter the minutes yourself. An open end of an alternative path
-has no second visit to estimate from.
+With two usable map pins, the picker estimates whole minutes from the
+straight-line distance, rounding up. It assumes 4.5 km/h for **Walking**,
+15 for **Bus**, 20 for **Tram**, 30 for **Metro** and 25 for **Car**.
+These are rough estimates, not route or timetable data. When no estimate
+is available, any mode can suggest a positive gap as **Time between visits**.
+Otherwise minutes start blank, including at an open end of an alternative
+path. You can edit the minutes for each mode and switch back without losing
+your changes.
 
 **Distance (km)** starts blank and changing modes never changes it. You can
 leave it blank or enter a distance, including zero. Any walking distance

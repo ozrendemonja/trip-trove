@@ -3292,10 +3292,17 @@ export const SavesAndRemovesATransferWithOptionalDistance: Story = {
     );
     await expect(dialog.getByLabelText("Distance (km)")).toHaveValue("");
     const picker = within(dialog.getByRole("group", { name: "Mode" }));
+    const walking = picker.getByRole("button", {
+      name: "Walking 15 min",
+      pressed: true
+    });
+    const save = dialog.getByRole("button", { name: "Save transfer" });
+    const primaryBackground = getComputedStyle(save).backgroundColor;
+    await expect(walking).toHaveStyle({ backgroundColor: primaryBackground });
     await expect(picker.getAllByRole("button")).toEqual([
-      picker.getByRole("button", { name: "Walking 15 min", pressed: true }),
-      picker.getByRole("button", { name: "Bus", pressed: false }),
-      picker.getByRole("button", { name: "Tram", pressed: false }),
+      walking,
+      picker.getByRole("button", { name: "Bus 15 min", pressed: false }),
+      picker.getByRole("button", { name: "Tram 15 min", pressed: false }),
       picker.getByRole("button", { name: "More", pressed: false })
     ]);
     const minutes = dialog.getByRole("textbox", { name: "Minutes" });
@@ -3308,31 +3315,41 @@ export const SavesAndRemovesATransferWithOptionalDistance: Story = {
     const menu = within(await body.findByRole("menu", { name: "More" }));
     await expect(menu.getAllByRole("menuitemradio")).toEqual(
       ["Metro", "Car", "Train", "Boat", "Flight"].map((name) =>
-        menu.getByRole("menuitemradio", { name, checked: false })
+        menu.getByRole("menuitemradio", {
+          name: `${name} 15 min`,
+          checked: false
+        })
       )
     );
     await waitFor(() =>
-      expect(menu.getByRole("menuitemradio", { name: "Metro" })).toHaveFocus()
+      expect(
+        menu.getByRole("menuitemradio", { name: "Metro 15 min" })
+      ).toHaveFocus()
     );
     await user.keyboard("{Enter}");
-    await expect(minutes).toHaveValue("");
-    await expect(
-      dialog.getByRole("button", { name: "Save transfer" })
-    ).toBeDisabled();
+    await expect(minutes).toHaveValue("15");
+    await expect(dialog.getByText("Time between visits")).toBeVisible();
+    await expect(save).toBeEnabled();
     const more = picker.getByRole("button", { name: "Metro", pressed: true });
     await user.click(more);
     await expect(
-      await body.findByRole("menuitemradio", { name: "Metro", checked: true })
+      await body.findByRole("menuitemradio", {
+        name: "Metro 15 min",
+        checked: true
+      })
     ).toBeInTheDocument();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(more).toHaveFocus());
-    await user.click(picker.getByRole("button", { name: "Tram" }));
-    await expect(
-      picker.getByRole("button", { name: "Tram", pressed: true })
-    ).toBeInTheDocument();
-    await expect(minutes).toHaveValue("");
+    const tram = picker.getByRole("button", { name: "Tram 15 min" });
+    await user.click(tram);
+    await user.unhover(tram);
+    await expect(tram).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect(tram).toHaveStyle({ backgroundColor: primaryBackground })
+    );
+    await expect(minutes).toHaveValue("15");
     await expect(compositionWrites).not.toHaveBeenCalled();
-    await user.click(picker.getByRole("button", { name: "Walking 15 min" }));
+    await user.click(walking);
     await expect(minutes).toHaveValue("15");
     await user.clear(minutes);
     await user.type(minutes, "10");
@@ -3340,7 +3357,7 @@ export const SavesAndRemovesATransferWithOptionalDistance: Story = {
       dialog.getByLabelText("Transfer note"),
       "Use the side gate"
     );
-    await user.click(dialog.getByRole("button", { name: "Save transfer" }));
+    await user.click(save);
     const edit = await canvas.findByRole("button", {
       name: "Edit transfer from Museum to Garden"
     });
@@ -3365,9 +3382,12 @@ export const SavesAndRemovesATransferWithOptionalDistance: Story = {
       "Use the side gate"
     );
     await user.type(reopened.getByLabelText("Distance (km)"), "0");
-    await user.click(reopened.getByRole("button", { name: "Tram" }));
+    await user.click(reopened.getByRole("button", { name: "Tram 15 min" }));
+    await expect(
+      reopened.getByRole("textbox", { name: "Minutes" })
+    ).toHaveValue("15");
     await expect(reopened.getByLabelText("Distance (km)")).toHaveValue("0");
-    await user.click(reopened.getByRole("button", { name: "Walking" }));
+    await user.click(reopened.getByRole("button", { name: "Walking 10 min" }));
     await user.click(reopened.getByRole("button", { name: "Save transfer" }));
     await waitFor(() =>
       expect(edit).toHaveTextContent(/^Walking · 10m · 0 km$/)
@@ -3409,7 +3429,7 @@ export const SuggestsWalkingFromBoardPinsAndKeepsTransferDrafts: Story = {
         ...SAVED_ATTRACTIONS[0],
         attractionId: 6,
         attractionName: "Garden",
-        attractionLocation: { latitude: 0, longitude: 0.007 }
+        attractionLocation: { latitude: 0, longitude: 0.016 }
       }
     ] satisfies TripAttractionFromServer[],
     configureTripServer: (server: Server) => {
@@ -3475,7 +3495,7 @@ export const SuggestsWalkingFromBoardPinsAndKeepsTransferDrafts: Story = {
     const name = "Transfer from Museum to Garden";
     const dialog = within(await body.findByRole("dialog", { name }));
     await expect(
-      dialog.getByRole("button", { name: "Walking 11 min", pressed: true })
+      dialog.getByRole("button", { name: "Walking 24 min", pressed: true })
     ).toBeInTheDocument();
     await expect(
       dialog.getByText("Straight-line walking estimate at 4.5 km/h")
@@ -3483,13 +3503,35 @@ export const SuggestsWalkingFromBoardPinsAndKeepsTransferDrafts: Story = {
     const minutes = dialog.getByRole("textbox", { name: "Minutes" });
     const distance = dialog.getByLabelText("Distance (km)");
     const note = dialog.getByLabelText("Transfer note");
-    await expect(minutes).toHaveValue("11");
+    await expect(minutes).toHaveValue("24");
     await expect(distance).toHaveValue("");
     await user.type(distance, "1.123");
-    await user.click(dialog.getByRole("button", { name: "Bus" }));
-    await expect(minutes).toHaveValue("");
+    await user.click(dialog.getByRole("button", { name: "Tram 6 min" }));
+    await expect(minutes).toHaveValue("6");
+    await user.click(dialog.getByRole("button", { name: "More" }));
+    await user.click(
+      await body.findByRole("menuitemradio", { name: "Metro 4 min" })
+    );
+    await expect(minutes).toHaveValue("4");
+    await user.click(dialog.getByRole("button", { name: "Metro" }));
+    await user.click(
+      await body.findByRole("menuitemradio", { name: "Car 5 min" })
+    );
+    await expect(minutes).toHaveValue("5");
+    await user.click(dialog.getByRole("button", { name: "Car" }));
+    await user.click(
+      await body.findByRole("menuitemradio", { name: "Train 90 min" })
+    );
+    await expect(minutes).toHaveValue("90");
+    await expect(dialog.getByText("Time between visits")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Bus 8 min" }));
+    await expect(minutes).toHaveValue("8");
+    await expect(
+      dialog.getByText("Straight-line bus estimate at 15 km/h")
+    ).toBeVisible();
     await expect(distance).toHaveValue("1.123");
     await user.type(note, "Use the side gate");
+    await user.clear(minutes);
     await user.type(minutes, "91");
     await user.keyboard("{Control>}s{/Control}");
     await expect(
@@ -3498,7 +3540,7 @@ export const SuggestsWalkingFromBoardPinsAndKeepsTransferDrafts: Story = {
       )
     ).toBeInTheDocument();
     await expect(
-      dialog.getByRole("button", { name: "Bus", pressed: true })
+      dialog.getByRole("button", { name: "Bus 91 min", pressed: true })
     ).toBeInTheDocument();
     await expect(minutes).toHaveValue("91");
     await expect(distance).toHaveValue("1.123");
@@ -3529,6 +3571,9 @@ export const SuggestsWalkingFromBoardPinsAndKeepsTransferDrafts: Story = {
     await expect(
       newDraft.getByRole("textbox", { name: "Minutes" })
     ).toHaveValue("");
+    await expect(
+      newDraft.getByRole("button", { name: "Save transfer" })
+    ).toBeDisabled();
     await expect(newDraft.getByLabelText("Distance (km)")).toHaveValue("");
     await expect(newDraft.getByLabelText("Transfer note")).toHaveValue("");
     await user.click(newDraft.getByRole("button", { name: "Cancel" }));
@@ -3539,7 +3584,7 @@ export const SuggestsWalkingFromBoardPinsAndKeepsTransferDrafts: Story = {
     const savedDialog = await body.findByRole("dialog", { name });
     const reopened = within(savedDialog);
     await expect(
-      reopened.getByRole("button", { name: "Bus", pressed: true })
+      reopened.getByRole("button", { name: "Bus 12 min", pressed: true })
     ).toBeInTheDocument();
     await expect(
       reopened.getByRole("textbox", { name: "Minutes" })
@@ -3892,7 +3937,7 @@ export const EditsAnOpenAlternativeBoundaryTransfer: Story = {
       })
     );
     await expect(
-      reopened.getByRole("button", { name: "Bus", pressed: true })
+      reopened.getByRole("button", { name: "Bus 10 min", pressed: true })
     ).toBeInTheDocument();
     await expect(reopened.getByLabelText("Transfer note")).toHaveValue(
       "Via the square"

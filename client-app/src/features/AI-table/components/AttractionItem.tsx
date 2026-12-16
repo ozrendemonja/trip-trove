@@ -22,6 +22,9 @@ import PermanentlyClosedStatus, {
 const isFormSubmit = (e: React.KeyboardEvent): boolean =>
   isShortcut("form.submit", keyComboFromEvent(e));
 
+export const starActionLabel = (mustVisit: boolean): string =>
+  mustVisit ? "Remove star" : "Add star";
+
 const timeFields = [
   {
     field: "working-hours",
@@ -63,6 +66,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   const statusId = useId();
   const readOnly = detailControls !== "active";
   const includeDetailControls = detailControls !== "hidden";
+  const starAction = starActionLabel(attraction.mustVisit);
   const nameClasses = [
     "attraction-name",
     attraction.mustVisit && !attraction.permanentlyClosedAt ? "must-visit" : "",
@@ -233,9 +237,8 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
             mode={detailControls}
             disabled={planningDisabled}
             onClick={onToggleMustVisit}
-            title={
-              attraction.mustVisit ? "Unmark must visit" : "Mark must visit"
-            }
+            title={starAction}
+            aria-label={starAction}
           >
             {attraction.mustVisit ? "★" : "☆"}
           </BoardEditButton>

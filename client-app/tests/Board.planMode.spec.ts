@@ -44,8 +44,8 @@ for (const width of [1280, 541, 480, 421, 320]) {
     await page.getByRole("button", { name: "Collapse Nice" }).click();
     const filters = page.getByRole("button", { name: "Filters on demand" });
     await filters.click();
-    const mustVisit = page.getByRole("combobox", { name: "Must Visit" });
-    await mustVisit.selectOption("true");
+    const mustVisit = page.getByRole("combobox", { name: "Star status" });
+    await mustVisit.selectOption({ label: "Starred" });
     await mustVisit.blur();
     const garden = page.getByRole("link", { name: /^Garden of the Royal/ });
     const closedCard = page.locator(".attraction-item").filter({ has: garden });

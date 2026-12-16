@@ -30,6 +30,7 @@ import {
   ArrowClockwise20Regular,
   Filter20Regular
 } from "@fluentui/react-icons";
+import { starActionLabel } from "./AttractionItem";
 import AttractionList from "./AttractionList";
 import type { Attraction } from "./AttractionList.types";
 import "../styles/Board.css";
@@ -55,6 +56,7 @@ import {
   setPermanentClosureInCities
 } from "../utils/Mapper";
 import { setAttractionPermanentlyClosed } from "../../continent/infra/ManagerApi";
+import { BoardColumnHeader } from "./BoardColumnHeader";
 import { BoardRemovalDialog } from "./BoardRemovalDialog";
 import { BoardEditButton, type BoardEditControlMode } from "./BoardEditButton";
 import { useBoardReviews } from "./useBoardReviews";
@@ -1737,15 +1739,15 @@ const Board: React.FC<BoardProps> = ({
                 <option value="false">Local</option>
               </Select>
             </Field>
-            <Field label="Must Visit" size="small">
+            <Field label="Star status" size="small">
               <Select
                 size="small"
                 value={filters.mustVisit}
                 onChange={updateFilter("mustVisit")}
               >
                 <option value="any">Any</option>
-                <option value="true">Must visit</option>
-                <option value="false">Skip-Worthy Spots</option>
+                <option value="true">Starred</option>
+                <option value="false">Not starred</option>
               </Select>
             </Field>
             <Field label="Traditional" size="small">
@@ -1856,7 +1858,10 @@ const Board: React.FC<BoardProps> = ({
                         filteredTasks.map((task) => task.id)
                       )}
                     >
-                      <h2>{col.title}</h2>
+                      <BoardColumnHeader
+                        title={col.title}
+                        location={city.name}
+                      />
                       <AttractionList
                         attractions={filteredTasks}
                         highlightedAttractionIds={highlightedAttractionIds}
@@ -1894,9 +1899,7 @@ const Board: React.FC<BoardProps> = ({
                                 mustVisit: !filteredTasks[index].mustVisit
                               }
                             ],
-                            filteredTasks[index].mustVisit
-                              ? "Unmark must visit"
-                              : "Mark must visit"
+                            starActionLabel(filteredTasks[index].mustVisit)
                           )
                         }
                         onTogglePermanentlyClosed={

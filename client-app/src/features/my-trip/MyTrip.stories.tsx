@@ -25,7 +25,9 @@ import type {
   ItineraryTransferDto,
   MoveAttractionOnBoardRequest,
   MoveItineraryEntryRequest,
+  ScheduleAttractionRequest,
   TypedItineraryEntryResponse,
+  UnscheduledAttraction,
   UpdateGroupedAttractionContributionRequest,
   UpdateItineraryDayNoteRequest,
   UpdateItineraryTransferRequest,
@@ -8168,6 +8170,15 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               infoFrom: "Lonely Planet"
             },
             {
+              attractionId: 8,
+              name: "Greenhouse",
+              place: "Zurich",
+              attractionGroup: "PRIMARY",
+              mustVisit: true,
+              category: "PARK",
+              infoFrom: "Lonely Planet"
+            },
+            {
               attractionId: 3,
               name: "Temple",
               place: "Athens",
@@ -8188,7 +8199,7 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
             {
               attractionId: 4,
               name: "Bistro",
-              place: "Athens",
+              place: "Florence",
               attractionGroup: "SECONDARY",
               mustVisit: false,
               category: "EATERY",
@@ -8207,18 +8218,19 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
       await canvas.findByRole("region", { name: "Unscheduled attractions" })
     );
     await expect(
-      unscheduled.getByRole("heading", { level: 2, name: "Unscheduled 5" })
+      unscheduled.getByRole("heading", { level: 2, name: "Unscheduled 6" })
     ).toBeVisible();
     await expect(
       unscheduled.getByText("From your board. Drag one onto a day.")
     ).toBeVisible();
-    const top = within(
-      unscheduled.getByRole("region", { name: "Top Attractions" })
-    );
-    await expect(
-      top.getByRole("button", { name: "Top Attractions 3" })
-    ).toBeVisible();
-    const [zoo, arcade, temple] = top.getAllByRole("article");
+    const headings = unscheduled.getAllByRole("heading", { level: 3 });
+    await expect(headings).toHaveLength(3);
+    const [zurich, athens, florence] = headings;
+    await expect(zurich).toHaveAccessibleName("Zurich 4 2 Must see");
+    await expect(athens).toHaveAccessibleName("Athens 1");
+    await expect(florence).toHaveAccessibleName("Florence 1");
+    const [zoo, arcade, greenhouse, viewpoint, temple, bistro] =
+      unscheduled.getAllByRole("article");
     await expect(zoo).toHaveAccessibleName("Zurich Zoo");
     await expect(zoo).toHaveAccessibleDescription(/Must see/);
     await expect(
@@ -8229,108 +8241,213 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
     ).toBeVisible();
     await expect(arcade).toHaveAccessibleName("Arcade");
     await expect(arcade).toHaveAccessibleDescription(/Worth seeing/);
+    await expect(greenhouse).toHaveAccessibleName("Greenhouse");
+    await expect(viewpoint).toHaveAccessibleName("Viewpoint");
+    await expect(viewpoint).toHaveAccessibleDescription(/Fit in nearby/);
     await expect(temple).toHaveAccessibleName("Temple");
-    const secondary = within(
-      unscheduled.getByRole("region", { name: "Secondary Spots" })
-    );
-    await expect(
-      secondary.getByRole("button", { name: "Secondary Spots 2" })
-    ).toBeVisible();
-    await expect(
-      secondary.getByRole("article", { name: "Viewpoint" })
-    ).toHaveAccessibleDescription(/Fit in nearby/);
-    await expect(
-      secondary.getByRole("article", { name: "Bistro" })
-    ).toHaveAccessibleDescription(/Eatery.*If passing by/);
+    await expect(bistro).toHaveAccessibleName("Bistro");
+    await expect(bistro).toHaveAccessibleDescription(/Eatery.*If passing by/);
   }
 };
 
-export const CollapsesUnscheduledGroupsIndependently: Story = {
+export const CollapsesUnscheduledCitiesIndependently: Story = {
   parameters: ShowsUnscheduledAttractionsInBoardOrder.parameters,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
-    const top = within(
-      await canvas.findByRole("region", { name: "Top Attractions" })
+    const pool = within(
+      await canvas.findByRole("region", { name: "Unscheduled attractions" })
     );
-    const secondary = within(
-      canvas.getByRole("region", { name: "Secondary Spots" })
-    );
-    const topToggle = top.getByRole("button", { name: "Top Attractions 3" });
-    await user.click(topToggle);
-    await expect(topToggle).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() =>
-      expect(top.queryByRole("article")).not.toBeInTheDocument()
-    );
-    await user.click(secondary.getByRole("button", { name: "Add Bistro" }));
-    const firstDay = await overlay(canvasElement).findByRole("menuitem", {
-      name: /Jun 10, 2025/
-    });
-    await waitFor(() => expect(firstDay).toBeVisible());
-    await user.keyboard("{Escape}");
-    await user.click(
-      secondary.getByRole("button", { name: "Secondary Spots 2" })
-    );
-    await user.click(topToggle);
-    await waitFor(() =>
-      expect(top.getByRole("article", { name: "Zurich Zoo" })).toBeVisible()
-    );
-    await waitFor(() =>
-      expect(secondary.queryByRole("article")).not.toBeInTheDocument()
-    );
-  }
-};
-
-export const CollapsesCitiesWithinEachUnscheduledGroup: Story = {
-  parameters: ShowsUnscheduledAttractionsInBoardOrder.parameters,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const user = setupUser();
-    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
-    const top = within(
-      await canvas.findByRole("region", { name: "Top Attractions" })
-    );
-    const secondary = within(
-      canvas.getByRole("region", { name: "Secondary Spots" })
-    );
-
-    await user.click(top.getByRole("button", { name: "Zurich" }));
-    await waitFor(() =>
-      expect(
-        top.queryByRole("button", { name: "Add Zurich Zoo" })
-      ).not.toBeInTheDocument()
-    );
-    await expect(top.getByRole("article", { name: "Temple" })).toBeVisible();
-    await expect(
-      secondary.getByRole("article", { name: "Viewpoint" })
-    ).toBeVisible();
-    await user.click(top.getByRole("button", { name: "Athens" }));
-    const topToggle = top.getByRole("button", { name: "Top Attractions 3" });
-    await user.click(topToggle);
-    await waitFor(() =>
-      expect(
-        top.queryByRole("button", { name: "Zurich" })
-      ).not.toBeInTheDocument()
-    );
-    await user.click(topToggle);
-
-    const zurich = await top.findByRole("button", { name: "Zurich" });
+    const zurich = pool.getByRole("button", { name: "Zurich 4 2 Must see" });
+    const florence = pool.getByRole("button", { name: "Florence 1" });
+    await user.click(zurich);
     await expect(zurich).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() =>
+      expect(
+        pool.queryByRole("article", { name: "Zurich Zoo" })
+      ).not.toBeInTheDocument()
+    );
+    await expect(
+      pool.queryByRole("article", { name: "Viewpoint" })
+    ).not.toBeInTheDocument();
+    await expect(pool.getByRole("article", { name: "Temple" })).toBeVisible();
+    await expect(pool.getByRole("article", { name: "Bistro" })).toBeVisible();
+
+    await user.click(florence);
     zurich.focus();
     await user.keyboard("{Enter}");
     await waitFor(() =>
-      expect(top.getByRole("article", { name: "Arcade" })).toBeVisible()
+      expect(pool.getByRole("article", { name: "Viewpoint" })).toBeVisible()
     );
-    await expect(top.getByRole("button", { name: "Athens" })).toHaveAttribute(
-      "aria-expanded",
-      "false"
+    await expect(florence).toHaveAttribute("aria-expanded", "false");
+    await user.click(pool.getByRole("button", { name: "Add Zurich Zoo" }));
+    await waitFor(() =>
+      expect(
+        overlay(canvasElement).getByRole("menuitem", { name: /Jun 11, 2025/ })
+      ).toBeVisible()
     );
-    await user.click(top.getByRole("button", { name: "Add Zurich Zoo" }));
-    const nextDay = await overlay(canvasElement).findByRole("menuitem", {
-      name: /Jun 11, 2025/
-    });
-    await waitFor(() => expect(nextDay).toBeVisible());
+  }
+};
+
+const poznan = "Pozna\u0144";
+const poznanTrip = {
+  ...ITINERARY_TRIP,
+  tripName: poznan,
+  fromDate: "2099-06-10",
+  toDate: "2099-06-12"
+};
+
+export const SchedulesFourAttractionsWithoutReselectingPoznan: Story = {
+  parameters: {
+    trip: poznanTrip,
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const stops: UnscheduledAttraction[] = (
+        [
+          ["Gniezno Cathedral", "Gniezno", "PRIMARY", true],
+          ["Old Market Square", poznan, "PRIMARY", true],
+          ["Town Hall", poznan, "PRIMARY", true],
+          ["Pozna\u0144 Cathedral", poznan, "PRIMARY", true],
+          ["Imperial Castle", poznan, "PRIMARY", true],
+          ["Croissant Museum", poznan, "PRIMARY", false],
+          ["Palm House", poznan, "PRIMARY", false],
+          ["Citadel Park", poznan, "PRIMARY", false],
+          ["Bamberka Fountain", poznan, "SECONDARY", true],
+          ["Merchants' Houses", poznan, "SECONDARY", false],
+          ["Fawor Bakery", poznan, "SECONDARY", false],
+          ["Market Hall", "Wroclaw", "SECONDARY", false]
+        ] as const
+      ).map(([name, place, attractionGroup, mustVisit], index) => ({
+        attractionId: index + 1,
+        name,
+        place,
+        attractionGroup,
+        mustVisit,
+        category: "HISTORIC_SITE",
+        infoFrom: "Example trip",
+        visitDuration: "30m"
+      }));
+      const saved = itineraryFixture(poznanTrip.fromDate, poznanTrip.toDate);
+      saved.timeZone = "Europe/Warsaw";
+      const day = saved.days[0];
+      server.get(
+        itineraryUrl,
+        () => ({
+          ...saved,
+          unscheduledAttractions: stops.filter(
+            ({ attractionId }) =>
+              !day.entries.some((entry) => entry.attractionId === attractionId)
+          )
+        }),
+        { timing: 0 }
+      );
+      server.post(
+        schedulingUrl,
+        (_schema, request) => {
+          const { attractionId, date, startTime }: ScheduleAttractionRequest =
+            JSON.parse(request.requestBody);
+          const { place: _place, ...attraction } = stops[attractionId - 1];
+          const start = `${date}T${startTime}`;
+          const end = new Date(Date.parse(`${start}Z`) + 30 * 60_000)
+            .toISOString()
+            .slice(0, 16);
+          day.entries.push({
+            ...attraction,
+            entryId: attractionId,
+            fixedStart: false,
+            warnings: [],
+            timing: {
+              start: `${start}+02:00`,
+              end: `${end}+02:00`,
+              zone: "Europe/Warsaw"
+            }
+          });
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+      server.delete(
+        entryUrl,
+        (_schema, request) => {
+          day.entries = day.entries.filter(
+            ({ entryId }) => entryId !== Number(request.params.entryId)
+          );
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const dialogs = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const pool = within(
+      await canvas.findByRole("region", { name: "Unscheduled attractions" })
+    );
+    const city = within(
+      pool.getByRole("heading", { name: /^Pozna/ })
+    ).getByRole("button");
+    const gniezno = pool.getByRole("button", { name: "Gniezno 1 1 Must see" });
+    await user.click(gniezno);
+    await expect(city).toHaveAccessibleName(`${poznan} 10 4 Must see`);
+
+    for (const { name, clock, remaining } of [
+      { name: "Old Market Square", clock: "09:00", remaining: "9 3" },
+      { name: "Town Hall", clock: "09:30", remaining: "8 2" },
+      { name: "Bamberka Fountain", clock: "10:00", remaining: "7 2" },
+      { name: "Pozna\u0144 Cathedral", clock: "10:30", remaining: "6 1" }
+    ]) {
+      await user.click(pool.getByRole("button", { name: `Add ${name}` }));
+      await user.click(
+        await dialogs.findByRole("menuitem", { name: /Jun 10, 2099/ })
+      );
+      const draft = within(
+        await canvas.findByRole("form", { name: `Add ${name}` })
+      );
+      const start = draft.getByLabelText("Start clock");
+      await waitFor(() => expect(start).toHaveFocus());
+      await user.clear(start);
+      await user.type(start, clock);
+      await user.keyboard("{Enter}");
+      await expect(await canvas.findByRole("listitem", { name })).toBeVisible();
+      await expect(city).toHaveAccessibleName(
+        `${poznan} ${remaining} Must see`
+      );
+      await expect(city).toHaveAttribute("aria-expanded", "true");
+    }
+    const refresh = canvas.getByRole("button", { name: "Refresh itinerary" });
+    await user.click(refresh);
+    await waitFor(() => expect(refresh).toBeEnabled());
+    await expect(city).toHaveAccessibleName(`${poznan} 6 1 Must see`);
+    await expect(city).toHaveAttribute("aria-expanded", "true");
+    await expect(gniezno).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      pool.getByRole("button", { name: "Wroclaw 1" })
+    ).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(city);
+    await user.click(
+      canvas.getByRole("button", { name: "Actions for Town Hall" })
+    );
+    await user.click(
+      await dialogs.findByRole("menuitem", { name: "Remove from itinerary" })
+    );
+    const confirmation = within(
+      await dialogs.findByRole("dialog", { name: "Remove Town Hall?" })
+    );
+    await user.click(
+      confirmation.getByRole("button", { name: "Remove entry" })
+    );
+    await waitFor(() =>
+      expect(
+        pool.getByRole("button", { name: "Details for Town Hall" })
+      ).toHaveFocus()
+    );
+    await expect(city).toHaveAccessibleName(`${poznan} 7 2 Must see`);
+    await expect(gniezno).toHaveAttribute("aria-expanded", "false");
   }
 };
 
@@ -8355,6 +8472,13 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
         attractionId: 9,
         attractionName: "Pantheon",
         cityName: "Rome"
+      },
+      {
+        ...SAVED_ATTRACTIONS[0],
+        attractionId: 10,
+        attractionName: "Roman Forum",
+        cityName: "Rome",
+        attractionGroup: "SECONDARY"
       }
     ],
     configureTripServer: (server: Server) => {
@@ -8374,7 +8498,13 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
         place: "Florence"
       };
       const pantheon = { ...colosseum, attractionId: 9, name: "Pantheon" };
-      let savedUnscheduled = [colosseum, pantheon, uffizi];
+      const forum = {
+        ...pantheon,
+        attractionId: 10,
+        name: "Roman Forum",
+        attractionGroup: "SECONDARY"
+      } as const;
+      let savedUnscheduled = [colosseum, pantheon, forum, uffizi];
       server.put(
         "http://localhost:8080/trips/1/board/attractions/7",
         (_schema, request) => {
@@ -8387,7 +8517,7 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
             ({ attractionId }) => attractionId === move.previousAttractionId
           );
           rome.splice(previous + 1, 0, colosseum);
-          savedUnscheduled = [uffizi, ...rome];
+          savedUnscheduled = [uffizi, ...rome, forum];
           return new MirageResponse(204);
         },
         { timing: 0 }
@@ -8407,9 +8537,11 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
     const unscheduled = await canvas.findByRole("region", {
       name: "Unscheduled attractions"
     });
-    const [first, second, third] = within(unscheduled).getAllByRole("article");
+    const [first, second, forum, third] =
+      within(unscheduled).getAllByRole("article");
     await expect(first).toHaveAccessibleName("Colosseum");
     await expect(second).toHaveAccessibleName("Pantheon");
+    await expect(forum).toHaveAccessibleName("Roman Forum");
     await expect(third).toHaveAccessibleName("Uffizi");
 
     await user.click(canvas.getByRole("button", { name: "Edit" }));
@@ -8454,10 +8586,12 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
         refreshedUnscheduled.getAllByRole("article")[0]
       ).toHaveAccessibleName("Pantheon");
     });
-    const [, moved, florence] = refreshedUnscheduled.getAllByRole("article");
+    const [, moved, secondary, florence] =
+      refreshedUnscheduled.getAllByRole("article");
     await expect(moved).toHaveAccessibleName("Colosseum");
     await expect(florence).toHaveAccessibleName("Uffizi");
     dropItineraryItem(moved, florence);
+    dropItineraryItem(moved, secondary);
     await expect(boardMoves).toHaveBeenCalledTimes(1);
     dropItineraryItem(
       moved,
@@ -8475,6 +8609,36 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
         refreshedUnscheduled.getAllByRole("article")[0]
       ).toHaveAccessibleName("Colosseum")
     );
+    const popup = overlay(canvasElement);
+    const add = refreshedUnscheduled.getByRole("button", {
+      name: "Add Colosseum"
+    });
+    await user.click(add);
+    await user.click(
+      await popup.findByRole("menuitem", { name: "Move down in this city" })
+    );
+    await waitFor(() =>
+      expect(boardMoves).toHaveBeenNthCalledWith(3, "1", "7", {
+        targetGroup: "PRIMARY",
+        previousAttractionId: 9,
+        nextAttractionId: null
+      })
+    );
+    await waitFor(() =>
+      expect(
+        refreshedUnscheduled.getAllByRole("article")[0]
+      ).toHaveAccessibleName("Pantheon")
+    );
+    await user.click(add);
+    await waitFor(() =>
+      expect(
+        popup.getByRole("menuitem", { name: "Move up in this city" })
+      ).toBeVisible()
+    );
+    await expect(
+      popup.queryByRole("menuitem", { name: "Move down in this city" })
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
     await user.click(canvas.getByRole("button", { name: "Edit" }));
     const reordered = canvas
       .getByRole("heading", { name: "Rome" })
@@ -8483,7 +8647,7 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
       within(columnFor(reordered, "Top Attractions"))
         .getAllByRole("link")
         .map((card) => card.textContent)
-    ).toEqual(["Colosseum", "Pantheon"]);
+    ).toEqual(["Pantheon", "Colosseum"]);
   }
 };
 
@@ -10704,11 +10868,10 @@ export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
     const pool = within(
-      await canvas.findByRole("region", { name: "Secondary Spots" })
+      await canvas.findByRole("region", { name: "Unscheduled attractions" })
     );
-    await user.click(pool.getByRole("button", { name: "Rome" }));
-    await user.click(pool.getByRole("button", { name: "Florence" }));
-    await user.click(pool.getByRole("button", { name: "Secondary Spots 2" }));
+    await user.click(pool.getByRole("button", { name: "Rome 1" }));
+    await user.click(pool.getByRole("button", { name: "Florence 1" }));
     await user.click(
       canvas.getByRole("button", { name: "Actions for Luna Cafe" })
     );
@@ -10728,7 +10891,7 @@ export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
       ).toHaveFocus()
     );
     await expect(
-      pool.getByRole("button", { name: "Florence" })
+      pool.getByRole("button", { name: "Florence 1" })
     ).toHaveAttribute("aria-expanded", "false");
   }
 };

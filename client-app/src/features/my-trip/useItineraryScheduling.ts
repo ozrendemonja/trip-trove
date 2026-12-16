@@ -56,13 +56,18 @@ interface Context {
   workspace: PlanningWorkspace;
 }
 
+interface DraftOrigin {
+  button: HTMLButtonElement;
+  onScheduled?: () => void;
+}
+
 export interface ItineraryScheduling {
   draft?: EntryDraft;
   feedback?: string;
   choose: (
     attraction: Attraction,
     day: DayPath,
-    button: HTMLButtonElement | null,
+    origin: DraftOrigin | null,
     suggestion?: Suggestion
   ) => void;
   update: (field: Field, value: string) => void;
@@ -83,16 +88,17 @@ export function useItineraryScheduling({
   const [state, setDraft] = useState<EntryDraft>();
   const draft = state?.tripId === tripId ? state : undefined;
   const inFlight = useRef(false);
-  const trigger = useRef<HTMLButtonElement | null>(null);
+  const origin = useRef<DraftOrigin | null>(null);
   const [feedback, setFeedback] = useState<{ tripId: number; text: string }>();
 
-  // Return focus only after the draft unmounts, so cancelling cannot save on blur.
+  // Return focus after unmounting, so cancelling cannot save on blur.
   useEffect(() => {
     if (state) return;
-    const button = trigger.current;
-    trigger.current = null;
-    button?.focus();
-  }, [state]);
+    const source = origin.current;
+    origin.current = null;
+    if (feedback) source?.onScheduled?.();
+    else source?.button.focus();
+  }, [state, feedback]);
 
   const finish = (entryDraft: EntryDraft, date: string): void => {
     const { attractionId, visitDuration } = entryDraft.intent;
@@ -100,7 +106,6 @@ export function useItineraryScheduling({
     if (visitDuration !== undefined) {
       onDurationCorrected(attractionId, visitDuration);
     }
-    trigger.current = null;
     setDraft(undefined);
     setFeedback({
       tripId: entryDraft.tripId,
@@ -157,11 +162,11 @@ export function useItineraryScheduling({
   const choose = (
     attraction: Attraction,
     day: DayPath,
-    button: HTMLButtonElement | null,
+    source: DraftOrigin | null,
     suggestion?: Suggestion
   ): void => {
     if (tripId === undefined || draft || inFlight.current) return;
-    trigger.current = button;
+    origin.current = source;
     showDate(day.date);
     setFeedback(undefined);
     const inputs: Input[] = [];

@@ -199,21 +199,22 @@ test.describe("touch actions", () => {
     page
   }) => {
     const pool = await openUnscheduled(page);
-    const top = pool.getByRole("button", { name: "Top Attractions 2" });
-    await top.tap();
-
+    const city = pool.getByRole("button", { name: "Rome 4 1 Must see" });
+    const cityList = pool.locator(".fui-Accordion");
     const row = pool.getByRole("article", { name: cafe });
     const link = row.getByRole("link", { name: cafe });
     await link.scrollIntoViewIfNeeded();
-    const scrollBefore = await pool.evaluate((element) => element.scrollTop);
+    const scrollBefore = await cityList.evaluate(
+      (element) => element.scrollTop
+    );
     expect(scrollBefore).toBeGreaterThan(0);
     const opened = page.waitForEvent("popup");
     await link.tap();
     const search = await opened;
     await expect(search).toHaveURL(/^https:\/\/www\.google\.com\/search\?q=/);
     await search.close();
-    await expect(top).toHaveAttribute("aria-expanded", "false");
-    expect(await pool.evaluate((element) => element.scrollTop)).toBe(
+    await expect(city).toHaveAttribute("aria-expanded", "true");
+    expect(await cityList.evaluate((element) => element.scrollTop)).toBe(
       scrollBefore
     );
     await expect(link).toBeInViewport();
@@ -257,12 +258,17 @@ test("dragging the row body still starts scheduling and both groups can add and 
   await expect(pool.getByRole("status")).toBeEmpty();
   await expect(row).not.toHaveAttribute("aria-current", "true");
 
-  for (const { group, name, next } of [
-    { group: "Top Attractions", name: gallery, next: "Villa Borghese" },
-    { group: "Secondary Spots", name: "Pincio Terrace", next: cafe }
+  for (const { name, order } of [
+    {
+      name: gallery,
+      order: ["Villa Borghese", gallery, "Pincio Terrace", cafe]
+    },
+    {
+      name: "Pincio Terrace",
+      order: ["Villa Borghese", gallery, cafe, "Pincio Terrace"]
+    }
   ]) {
-    const section = pool.getByRole("region", { name: group });
-    const add = section.getByRole("button", { name: `Add ${name}` });
+    const add = pool.getByRole("button", { name: `Add ${name}` });
     await add.click();
     await page.getByRole("menuitem", { name: /Jun 10, 2099/ }).click();
     const draft = page.getByRole("form", { name: `Add ${name}` });
@@ -272,8 +278,6 @@ test("dragging the row body still starts scheduling and both groups can add and 
     await page
       .getByRole("menuitem", { name: "Move down in this city" })
       .click();
-    await expect(section.getByRole("article").first()).toHaveAccessibleName(
-      next
-    );
+    await expect(pool.getByRole("article").getByRole("link")).toHaveText(order);
   }
 });

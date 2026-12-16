@@ -666,6 +666,22 @@ export const ItineraryContent = ({
   const [hoveredGroup, setHoveredGroup] = useState<number>();
   const [actionStatus, setActionStatus] = useState("");
   const poolSections = usePoolSections();
+  const scheduleFromPool: typeof scheduling.choose = (
+    attraction,
+    day,
+    origin,
+    suggestion
+  ) => {
+    scheduling.choose(
+      attraction,
+      day,
+      origin && {
+        button: origin.button,
+        onScheduled: () => poolSections.focusCity(attraction.place)
+      },
+      suggestion
+    );
+  };
   const [removingEntryId, setRemovingEntryId] = useState<number>();
   const [memberChoice, setMemberChoice] = useState<GroupMemberChoice>();
   const [itemChoice, setItemChoice] = useState<ItemChoice>();
@@ -933,7 +949,7 @@ export const ItineraryContent = ({
             )
           : undefined;
         if (returned) poolSections.reveal(returned);
-        focusItineraryTarget({ date: day.date });
+        focusItineraryTarget({ date: day.date }, returned?.attractionId);
         setActionStatus(
           isStayEndpoint(entry)
             ? `The stay at ${entry.name} was removed from the itinerary.`
@@ -1071,10 +1087,10 @@ export const ItineraryContent = ({
       const button = event.currentTarget.ownerDocument.getElementById(
         `itinerary-add-${dragged.attraction.attractionId}`
       );
-      scheduling.choose(
+      scheduleFromPool(
         dragged.attraction,
         path,
-        button instanceof HTMLButtonElement ? button : null,
+        button instanceof HTMLButtonElement ? { button } : null,
         gapSuggestion(days, path, slot)
       );
     } else if (dragged.kind === "entry") {
@@ -1417,7 +1433,7 @@ export const ItineraryContent = ({
           days={days}
           formatDate={formatItineraryDate}
           scheduleBlocked={interactionBlocked}
-          onSchedule={scheduling.choose}
+          onSchedule={scheduleFromPool}
           onGrab={setDragged}
           onRelease={endDrag}
           onOpenFacts={openFacts}

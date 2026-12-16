@@ -410,9 +410,13 @@ test("Unscheduled attractions fit beside the days and every card action is tabba
   const pager = page.getByRole("navigation", {
     name: "Itinerary day navigation"
   });
-  await expect(pager.getByRole("button", { name: "Days 1–2 of 15" })).toBeVisible();
+  await expect(
+    pager.getByRole("button", { name: "Days 1–2 of 15" })
+  ).toBeVisible();
   await pager.getByRole("button", { name: "Next day" }).click();
-  await expect(pager.getByRole("button", { name: "Days 2–3 of 15" })).toBeVisible();
+  await expect(
+    pager.getByRole("button", { name: "Days 2–3 of 15" })
+  ).toBeVisible();
   await pager.getByRole("button", { name: "Previous day" }).click();
   await pager.getByRole("button", { name: "Days 1–2 of 15" }).click();
   await page.getByRole("menuitem", { name: "Friday, Jun 20, 2025" }).click();
@@ -432,7 +436,9 @@ test("Unscheduled attractions fit beside the days and every card action is tabba
 
   await page.getByRole("button", { name: "Review", exact: true }).focus();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Set initial time zone" })).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "Set initial time zone" })
+  ).toBeFocused();
   for (const { heading, names } of [
     {
       heading: "Zurich 4 2 Must see",
@@ -446,15 +452,25 @@ test("Unscheduled attractions fit beside the days and every card action is tabba
       unscheduled.getByRole("button", { name: heading, exact: true })
     ).toBeFocused();
     for (const name of names) {
-      const card = unscheduled.getByRole("article", { name, exact: true });
-      for (const action of [
-        card.getByRole("link", { name, exact: true }),
-        card.getByRole("button", { name: `Copy name: ${name}` }),
-        card.getByRole("button", { name: `Details for ${name}` }),
-        card.getByRole("button", { name: `Add ${name}`, exact: true })
-      ]) {
-        await page.keyboard.press("Tab");
-        await expect(action).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(
+        unscheduled.getByRole("button", { name, exact: true })
+      ).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(
+        unscheduled.getByRole("button", { name: `Add ${name}`, exact: true })
+      ).toBeFocused();
+      for (const name of names) {
+        const card = group.getByRole("article", { name, exact: true });
+        for (const action of [
+          card.getByRole("link", { name, exact: true }),
+          card.getByRole("button", { name: `Copy name: ${name}` }),
+          card.getByRole("button", { name: `Details for ${name}` }),
+          card.getByRole("button", { name: `Add ${name}`, exact: true })
+        ]) {
+          await page.keyboard.press("Tab");
+          await expect(action).toBeFocused();
+        }
       }
     }
   }

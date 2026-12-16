@@ -9,11 +9,17 @@ import {
   DialogTitle,
   Field,
   Input,
+  Menu,
+  MenuButton,
+  MenuItemRadio,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
   MessageBar,
   MessageBarBody,
-  Select,
   Text,
   Textarea,
+  ToggleButton,
   useId
 } from "@fluentui/react-components";
 import {
@@ -33,14 +39,17 @@ import type {
   ItineraryBoundaryRemovalResponse,
   ItineraryTransferDto,
   ItineraryTransferRemovalResponse,
+  LocationResponse,
   TransportRouteDto,
   UpdateItineraryBoundaryTransferRequest
 } from "../../clients/manager";
 import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
 import { useClasses } from "./Itinerary.styles";
 import { ItineraryTimeZoneInput } from "./ItineraryEntryDraft";
+import { elapsedMinutes } from "./itineraryClocks";
 import {
   boundaryTransfer,
+  isAttractionEntry,
   type BoundaryDirection,
   type ItineraryAlternative,
   type ItineraryEntry
@@ -74,7 +83,8 @@ const modes = {
   ...transportModes
 };
 
-const isMode = (value: string): value is Mode => Object.hasOwn(modes, value);
+const shortcutModes = ["WALKING", "BUS", "TRAM"] as const;
+const moreModes = ["METRO", "CAR", "TRAIN", "BOAT", "FLIGHT"] as const;
 
 export const permitsDestinationZone = (mode?: Mode): boolean =>
   mode !== undefined &&
@@ -96,14 +106,71 @@ export const transferLabel = ({
 const boundaryLabel = (direction: BoundaryDirection): string =>
   direction === "INCOMING" ? "Incoming transfer" : "Outgoing transfer";
 
-type BoundaryTarget = {
+export type BoundaryTarget = {
   alternative: ItineraryAlternative;
   direction: BoundaryDirection;
   endpoint: ItineraryEntry;
+  connectedEntry?: ItineraryEntry;
 };
 
 export type TransferTarget =
   { from: ItineraryEntry; to: ItineraryEntry } | BoundaryTarget;
+
+const walkingSpeedKmh = 4.5;
+const radians = (degrees: number): number => (degrees * Math.PI) / 180;
+
+function attractionPin(
+  entry: ItineraryEntry,
+  locations: ReadonlyMap<number, LocationResponse>
+): { latitude: number; longitude: number } | undefined {
+  if (!isAttractionEntry(entry)) return;
+  const { latitude, longitude } = locations.get(entry.attractionId) ?? {};
+  if (
+    typeof latitude === "number" &&
+    Math.abs(latitude) <= 90 &&
+    typeof longitude === "number" &&
+    Math.abs(longitude) <= 180
+  ) {
+    return { latitude, longitude };
+  }
+}
+
+function walkingSuggestion(
+  target: TransferTarget,
+  locations: ReadonlyMap<number, LocationResponse>
+): { minutes: number; label: string } | undefined {
+  const pair =
+    "from" in target
+      ? target
+      : target.connectedEntry &&
+        (target.direction === "INCOMING"
+          ? { from: target.connectedEntry, to: target.endpoint }
+          : { from: target.endpoint, to: target.connectedEntry });
+  if (!pair) return;
+  const { from, to } = pair;
+  const start = attractionPin(from, locations);
+  const end = attractionPin(to, locations);
+  if (start && end) {
+    const startLatitude = radians(start.latitude);
+    const endLatitude = radians(end.latitude);
+    const haversine =
+      Math.sin((endLatitude - startLatitude) / 2) ** 2 +
+      Math.cos(startLatitude) *
+        Math.cos(endLatitude) *
+        Math.sin(radians(end.longitude - start.longitude) / 2) ** 2;
+    const kilometres = 2 * 6_371 * Math.asin(Math.min(1, Math.sqrt(haversine)));
+    if (kilometres > 0) {
+      return {
+        minutes: Math.ceil((kilometres * 60) / walkingSpeedKmh),
+        label: `Straight-line walking estimate at ${walkingSpeedKmh} km/h`
+      };
+    }
+  }
+  const gap = Math.floor(elapsedMinutes(from.timing.end, to.timing.start));
+  if (Number.isFinite(gap) && gap > 0) {
+    return { minutes: gap, label: "Time between visits" };
+  }
+}
 
 export const transferEndpoint = (target: TransferTarget): ItineraryEntry =>
   "from" in target ? target.from : target.endpoint;
@@ -204,11 +271,13 @@ export function TransferLine({
 
 export function TransferEditor({
   target,
+  attractionLocations,
   editing,
   onClose,
   onSaved
 }: {
   target: TransferTarget;
+  attractionLocations: ReadonlyMap<number, LocationResponse>;
   editing: ItineraryTimingEditing;
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -224,8 +293,18 @@ export function TransferEditor({
     "from" in target
       ? target.from.outgoingTransfer
       : boundaryTransfer(target.alternative, target.direction);
-  const [mode, setMode] = useState<Mode | undefined>(existing?.mode);
-  const [minutes, setMinutes] = useState(existing?.minutes.toString() ?? "");
+  const [mode, setMode] = useState<Mode>(existing?.mode ?? "WALKING");
+  const [enteredMinutes, setEnteredMinutes] = useState(
+    existing?.minutes.toString()
+  );
+  const [suggestion] = useState(() =>
+    existing ? undefined : walkingSuggestion(target, attractionLocations)
+  );
+  const minutes =
+    enteredMinutes ??
+    (mode === "WALKING" ? (suggestion?.minutes.toString() ?? "") : "");
+  const moreMode = moreModes.find((choice) => choice === mode);
+  const MoreIcon = moreMode ? modes[moreMode].Icon : undefined;
   const [note, setNote] = useState(existing?.note ?? "");
   const [distance, setDistance] = useState(
     existing?.distanceKm?.toString() ?? ""
@@ -236,6 +315,7 @@ export function TransferEditor({
       : ""
   );
   const formId = useId("transfer-form");
+  const walkingHintId = useId("walking-hint");
   const form = useRef<HTMLFormElement>(null);
   const { pending, rejections } = editing;
   const canClose = !pending?.activity && pending?.recovery !== "unconfirmed";
@@ -249,7 +329,7 @@ export function TransferEditor({
   const minutesValid =
     /^\d+$/.test(minutes) && Number(minutes) <= 2_147_483_647;
   const distanceValid = !distance || /^\d{1,9}(\.\d{1,3})?$/.test(distance);
-  const valid = !!mode && minutesValid && note.length <= 512 && distanceValid;
+  const valid = minutesValid && note.length <= 512 && distanceValid;
   const canChooseDestination =
     !boundary &&
     endpoint.alternativeId === undefined &&
@@ -304,7 +384,7 @@ export function TransferEditor({
               className={classes.noteForm}
               onSubmit={(event) => {
                 event.preventDefault();
-                if (!valid || !mode || pending) return;
+                if (!valid || pending) return;
                 save({
                   mode,
                   minutes: Number(minutes),
@@ -313,22 +393,71 @@ export function TransferEditor({
                 });
               }}
             >
-              <Field label="Mode" required>
-                <Select
-                  value={mode ?? ""}
-                  disabled={!!pending}
-                  onChange={(_event, { value }) =>
-                    setMode(isMode(value) ? value : undefined)
-                  }
-                >
-                  <option value="">Choose a mode</option>
-                  {Object.entries(modes).map(([value, { label }]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              <fieldset
+                className={classes.transferModeField}
+                aria-describedby={suggestion ? walkingHintId : undefined}
+              >
+                <legend>
+                  <Text>Mode</Text>
+                </legend>
+                <div className={classes.transferModeChoices}>
+                  {shortcutModes.map((choice) => {
+                    const { label, Icon } = modes[choice];
+                    return (
+                      <ToggleButton
+                        key={choice}
+                        type="button"
+                        size="small"
+                        appearance={mode === choice ? "primary" : "secondary"}
+                        checked={mode === choice}
+                        disabled={!!pending}
+                        icon={<Icon />}
+                        onClick={() => setMode(choice)}
+                      >
+                        {choice === "WALKING" && suggestion
+                          ? `${label} ${suggestion.minutes} min`
+                          : label}
+                      </ToggleButton>
+                    );
+                  })}
+                  <Menu checkedValues={{ mode: moreMode ? [moreMode] : [] }}>
+                    <MenuTrigger disableButtonEnhancement>
+                      <MenuButton
+                        type="button"
+                        size="small"
+                        appearance={moreMode ? "primary" : "secondary"}
+                        aria-pressed={!!moreMode}
+                        disabled={!!pending}
+                        icon={MoreIcon ? <MoreIcon /> : undefined}
+                      >
+                        {moreMode ? modes[moreMode].label : "More"}
+                      </MenuButton>
+                    </MenuTrigger>
+                    <MenuPopover>
+                      <MenuList>
+                        {moreModes.map((choice) => {
+                          const { label, Icon } = modes[choice];
+                          return (
+                            <MenuItemRadio
+                              key={choice}
+                              name="mode"
+                              value={choice}
+                              icon={<Icon />}
+                              disabled={!!pending}
+                              onClick={() => setMode(choice)}
+                            >
+                              {label}
+                            </MenuItemRadio>
+                          );
+                        })}
+                      </MenuList>
+                    </MenuPopover>
+                  </Menu>
+                </div>
+                {suggestion && (
+                  <Caption1 id={walkingHintId}>{suggestion.label}</Caption1>
+                )}
+              </fieldset>
               <Field
                 label="Minutes"
                 required
@@ -342,7 +471,7 @@ export function TransferEditor({
                   inputMode="numeric"
                   value={minutes}
                   disabled={!!pending}
-                  onChange={(_event, { value }) => setMinutes(value)}
+                  onChange={(_event, { value }) => setEnteredMinutes(value)}
                 />
               </Field>
               <Field

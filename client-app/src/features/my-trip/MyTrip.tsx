@@ -29,7 +29,10 @@ import {
   useParams,
   type BlockerFunction
 } from "react-router";
-import type { UpdateTripRangeRequest } from "../../clients/manager";
+import type {
+  LocationResponse,
+  UpdateTripRangeRequest
+} from "../../clients/manager";
 import Navigation from "../../shared/navigation/Navigation";
 import {
   fetchTripById,
@@ -154,7 +157,21 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     (boardSave?.state === "error" &&
       (!!boardSave.unconfirmed ||
         !boardSave.proposal.allowRetryAfterRejection));
-  const [boardPlaceOrder, setBoardPlaceOrder] = useState<string[]>([]);
+  const [boardCities, setBoardCities] = useState<TouristDestination[]>([]);
+  const { boardPlaceOrder, attractionLocations } = useMemo(() => {
+    const locations = new Map<number, LocationResponse>();
+    for (const { columns } of boardCities) {
+      for (const { tasks } of columns) {
+        for (const { id, location } of tasks) {
+          if (location) locations.set(id, location);
+        }
+      }
+    }
+    return {
+      boardPlaceOrder: boardCities.map(({ name }) => name),
+      attractionLocations: locations
+    };
+  }, [boardCities]);
   const boardRef = useRef<PrepareBoardHandle>(null);
   const addAttractionsButton = useRef<HTMLButtonElement>(null);
   const focusPrepareAction = useRef(false);
@@ -738,7 +755,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
               onReloadSavedPlanning={reloadSavedItinerary}
               onRefreshScheduledStatus={planOpen ? checkForUpdates : undefined}
               onItineraryEntriesRemoved={refreshAfterBoardRemoval}
-              onPlaceOrderChange={setBoardPlaceOrder}
+              onCitiesChange={setBoardCities}
               onPrepareDraftChange={setPrepareDraft}
               plan={
                 planOpen && itinerary.saved
@@ -759,6 +776,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
               <ItineraryContent
                 itinerary={itinerary}
                 boardPlaceOrder={boardPlaceOrder}
+                attractionLocations={attractionLocations}
                 onReorderPool={(id, anchorId, side) =>
                   boardRef.current?.reorderWithinColumn(id, anchorId, side) ??
                   Promise.resolve(false)

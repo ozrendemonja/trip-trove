@@ -8685,7 +8685,9 @@ export const SchedulesFourAttractionsWithoutReselectingPoznan: Story = {
       confirmation.getByRole("button", { name: "Remove entry" })
     );
     await waitFor(() =>
-      expect(pool.getByRole("button", { name: /^Town Hall$/ })).toHaveFocus()
+      expect(
+        pool.getByRole("button", { name: "Details for Town Hall" })
+      ).toHaveFocus()
     );
     await expect(city).toHaveAccessibleName(`${poznan} 7 2 Must see`);
     await expect(gniezno).toHaveAttribute("aria-expanded", "false");

@@ -58,12 +58,16 @@ export const ItineraryEntryDraft = ({
 }): ReactElement => {
   const classes = useClasses();
   const headingId = useId();
+  const allocationId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const { intent, inputs, activity, unconfirmed, message } = draft;
   const disabled =
     !!activity || !!unconfirmed || !!draft.transfersToRemove || blocked;
   const durationRequired = inputs.includes("VISIT_DURATION");
+  const duration = durationRequired
+    ? intent.visitDuration
+    : draft.attraction.visitDuration;
   const zoneRequired = inputs.includes("TIME_ZONE");
   const hasOtherInputs = durationRequired || zoneRequired;
   const valid =
@@ -100,6 +104,7 @@ export const ItineraryEntryDraft = ({
         }
       >
         <Input
+          aria-describedby={duration && allocationId}
           type="time"
           step={intent.startTime?.length === 8 ? 1 : undefined}
           value={intent.startTime ?? ""}
@@ -137,6 +142,7 @@ export const ItineraryEntryDraft = ({
           }
         >
           <Input
+            aria-describedby={duration && allocationId}
             value={draft.durationInput ?? ""}
             disabled={disabled}
             onChange={(_event, { value }) =>
@@ -151,6 +157,11 @@ export const ItineraryEntryDraft = ({
           disabled={disabled}
           onChange={(value) => scheduling.update("timeZone", value)}
         />
+      )}
+      {duration && (
+        <Text id={allocationId} size={200}>
+          Planned length: {duration.maxMinutes} min
+        </Text>
       )}
       {message && (
         <MessageBar intent={unconfirmed ? "warning" : "error"}>

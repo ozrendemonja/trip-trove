@@ -79,7 +79,7 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({"45,45,09:45", "120,120,11:00", "90,90,10:30",
-            "120,180,12:00", "90,120,11:00", "0,0,09:00", "0,5,09:05"})
+            "120,180,12:00", "90,120,11:00", "60,120,11:00", "0,0,09:00", "0,5,09:05"})
     void anEntryUsesTheUpperBoundOfTheSourceDuration(int minMinutes, int maxMinutes, String endClock) throws Exception {
         seedBoard("2027-03-28", "2027-03-28");
         setVisitDuration(1, minMinutes, maxMinutes);
@@ -221,7 +221,9 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
 
         schedule(new ScheduleAttractionRequest(
                 1L, LocalDate.of(2027, 3, 28), "09:00", "Europe/Belgrade", correction))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost" + ITINERARY))
+                .andExpect(content().string(""));
         itinerary().andExpect(jsonPath("$.timeZone").value("Europe/Belgrade"))
                 .andExpect(jsonPath("$.days[0].entries[0].visitDuration.minMinutes").value(minMinutes))
                 .andExpect(jsonPath("$.days[0].entries[0].visitDuration.maxMinutes").value(45))
@@ -230,6 +232,14 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].visitDuration.minMinutes").value(minMinutes))
                 .andExpect(jsonPath("$[0].visitDuration.maxMinutes").value(45));
+
+        setVisitDuration(1, 60, 90);
+
+        itinerary().andExpect(jsonPath("$.days[0].entries[0].visitDuration.minMinutes").value(60))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.maxMinutes").value(90))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-28T09:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-28T09:45+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].warnings", contains("PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE")));
     }
 
     @Test

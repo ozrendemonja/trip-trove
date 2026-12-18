@@ -40,8 +40,8 @@ public record WorkingHours(Map<DayOfWeek, WorkingDay> week, WorkingHoursSeason s
     }
 
     static void requireCalendarDate(LocalDate date) {
-        if (date == null || date.getYear() < 1 || date.getYear() > 9999) {
-            throw new IllegalArgumentException("Expected a date in calendar years 1 through 9999");
+        if (date == null || date.getYear() < 1990 || date.getYear() > 2099) {
+            throw new IllegalArgumentException("Expected a date in calendar years 1990 through 2099");
         }
     }
 }

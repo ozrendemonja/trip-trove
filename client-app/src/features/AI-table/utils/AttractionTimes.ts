@@ -1,11 +1,22 @@
-import type { VisitDurationDto } from "../../../clients/manager";
+import type {
+  VisitDurationDto,
+  WorkingHoursDto
+} from "../../../clients/manager";
 import {
   durationLabel,
   isLocalClock,
   readPlannedMinutes
 } from "../../my-trip/itineraryClocks";
+import {
+  formatWorkingWeek,
+  parseWorkingWeek,
+  readHoursClock
+} from "./WorkingHours";
 
-export type AttractionTimeField = "working-hours" | "visit-time";
+export type AttractionTimeEdit =
+  | { field: "working-hours"; week: WorkingHoursDto["week"] | null }
+  | { field: "visit-time"; visitDuration: VisitDurationDto | null };
+export type AttractionTimeField = AttractionTimeEdit["field"];
 
 interface TimeSuggestion {
   label: string;
@@ -13,8 +24,7 @@ interface TimeSuggestion {
 }
 
 type TimeInterpretation =
-  | { kind: "ready"; value: string }
-  | { kind: "as-written"; value: string }
+  | { kind: "ready"; value: string; edit: AttractionTimeEdit }
   | { kind: "suggestions"; suggestions: readonly TimeSuggestion[] }
   | { kind: "mixed"; activeValue: string }
   | { kind: "access-condition" }
@@ -23,12 +33,6 @@ type TimeInterpretation =
 const rangeSeparator = /\s*(?:[-\u2010-\u2015\u2212]|\bto\b)\s*/i;
 const accessCondition =
   /\b(?:appointments?|reservations?|advance booking|on request|(?:guided )?tours? only)\b/i;
-const weekday =
-  "(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)s?";
-const weekdays = `${weekday}(?:\\s*(?:[-\u2010-\u2015,]|\\bto\\b|\\band\\b)\\s*${weekday})*`;
-const hoursByDay = new RegExp(`^${weekdays}(?:\\s+|:\\s*)(.+)$`, "i");
-const hoursExcept = new RegExp(`^(.+)\\s+except\\s+${weekdays}$`, "i");
-const closedDays = new RegExp(`^closed\\s+${weekdays}$`, "i");
 const openAllDay = "Open 24 hours";
 const hourExamples = [
   { label: "10.00 \u2013 17.00", value: "10:00\u201317:00" },
@@ -56,67 +60,14 @@ const earlyClosings = ["00:00", "01:00", "02:00"];
 const canExtendHour = (text: string): boolean => /^[012]$/.test(text);
 const suggestion = (value: string): TimeSuggestion => ({ label: value, value });
 
-function readClock(text: string): string | undefined {
-  const match =
-    /^(\d{1,2})(?:\s*[:.]\s*(\d{2}))?\s*(?:([ap])\.?\s*m\.?)?$/i.exec(text);
-  if (!match) return;
-  let hour = Number(match[1]);
-  if (match[3]) {
-    if (hour < 1 || hour > 12) return;
-    hour = (hour % 12) + (match[3].toLowerCase() === "p" ? 12 : 0);
-  }
-  const clock = `${String(hour).padStart(2, "0")}:${match[2] ?? "00"}`;
-  return isLocalClock(clock) ? clock : undefined;
-}
-
-function readClockRange(
-  text: string
-): { start: string; end: string; partialEnd: boolean } | undefined {
-  const [from, to, ...rest] = text.split(rangeSeparator);
-  if (rest.length || !to) return;
-  const start = readClock(from);
-  const end = readClock(to);
-  if (start && end) return { start, end, partialEnd: canExtendHour(to) };
-}
-
-function readWorkingHours(text: string): string | undefined {
-  if (/^(?:24\s*\/\s*7|(?:open\s+)?24\s*(?:h|hours?))$/i.test(text))
-    return openAllDay;
-  const range = readClockRange(text);
-  if (range && !range.partialEnd && range.start !== range.end)
-    return `${range.start}\u2013${range.end}`;
-}
-
-function readOpeningPeriods(text: string): string | undefined {
-  const parts = text.split(/\s*[,;\u00b7]\s*/);
-  if (parts.length === 1) return readWorkingHours(text);
-  const ranges = parts.map(readWorkingHours);
-  if (ranges.every((range) => range && range !== openAllDay)) {
-    return ranges.join(" \u00b7 ");
-  }
-}
-
-function isLegacyWeekdayText(text: string): boolean {
-  if (closedDays.test(text)) return true;
-  const hours = hoursByDay.exec(text)?.[1] ?? hoursExcept.exec(text)?.[1];
-  return hours !== undefined && !!readOpeningPeriods(hours.trim());
-}
-
-export function rankWorkingHours(
-  hours: readonly (string | undefined)[]
-): string[] {
-  const counts = new Map<string, number>();
-  for (const raw of hours) {
-    const range = raw && readWorkingHours(raw.trim());
-    if (range && range !== openAllDay)
-      counts.set(range, (counts.get(range) ?? 0) + 1);
-  }
-  return [...counts].sort((a, b) => b[1] - a[1]).map(([range]) => range);
+function interpretedWeek(text: string): string | undefined {
+  const week = parseWorkingWeek(text);
+  return week && formatWorkingWeek(week);
 }
 
 function clockPrefix(text: string): string | undefined {
   const match = /^(\d{1,2})\s*[:.]\s*([0-5]?)$/.exec(text);
-  if (match && readClock(match[1])) {
+  if (match && isLocalClock(readHoursClock(match[1]) ?? "")) {
     return `${match[1].padStart(2, "0")}:${match[2]}`;
   }
 }
@@ -130,8 +81,8 @@ function completeWorkingHours(
   const leadingHour = to === undefined && canExtendHour(from);
   const start = leadingHour
     ? ["09:00", "10:00", "20:00"][Number(from)]
-    : (readClock(from) ?? clockPrefix(from)?.padEnd(5, "0"));
-  if (!start) return [];
+    : (readHoursClock(from) ?? clockPrefix(from)?.padEnd(5, "0"));
+  if (!start || !isLocalClock(start)) return [];
   const startPrefix = leadingHour ? from : (clockPrefix(from) ?? start);
   const endPrefix = !to || canExtendHour(to) ? (to ?? "") : clockPrefix(to);
   if (endPrefix === undefined) return [];
@@ -217,7 +168,9 @@ export function parseVisitDuration(raw: string): VisitDurationDto | undefined {
   return readVisitDuration(durationNotation(raw.trim()));
 }
 
-export function formatVisitDuration(duration?: VisitDurationDto | null): string {
+export function formatVisitDuration(
+  duration?: VisitDurationDto | null
+): string {
   if (!duration) return "";
   const { minMinutes, maxMinutes } = duration;
   const minimum = durationLabel(minMinutes);
@@ -247,14 +200,16 @@ function readCombinedTimes(
       [left, right],
       [right, left]
     ]) {
-      const workingHours = readOpeningPeriods(hours);
       const notation = durationNotation(duration);
-      if (!workingHours || !/[hm]/.test(notation)) continue;
+      if (!/[hm]/.test(notation)) continue;
       const durationText = formatVisitDuration(readVisitDuration(notation));
       if (!durationText) continue;
+      const workingHours = interpretedWeek(hours);
+      if (!workingHours) continue;
       if (
         result &&
-        (result.workingHours !== workingHours || result.duration !== durationText)
+        (result.workingHours !== workingHours ||
+          result.duration !== durationText)
       )
         return;
       result = { workingHours, duration: durationText };
@@ -276,21 +231,30 @@ export function interpretAttractionTime(
     };
   }
   if (accessCondition.test(text)) return { kind: "access-condition" };
-  const value =
-    field === "working-hours"
-      ? readOpeningPeriods(text)
-      : formatVisitDuration(parseVisitDuration(text));
-  if (value) return { kind: "ready", value };
+  if (field === "working-hours") {
+    const week = parseWorkingWeek(text);
+    if (week)
+      return {
+        kind: "ready",
+        value: formatWorkingWeek(week),
+        edit: { field, week }
+      };
+  } else {
+    const visitDuration = parseVisitDuration(text);
+    if (visitDuration) {
+      return {
+        kind: "ready",
+        value: formatVisitDuration(visitDuration),
+        edit: { field, visitDuration }
+      };
+    }
+  }
   const pair = readCombinedTimes(text);
   if (pair) {
     return {
       kind: "mixed",
-      activeValue:
-        field === "working-hours" ? pair.workingHours : pair.duration
+      activeValue: field === "working-hours" ? pair.workingHours : pair.duration
     };
-  }
-  if (field === "working-hours" && isLegacyWeekdayText(text)) {
-    return { kind: "as-written", value: text };
   }
   return field === "working-hours"
     ? interpretWorkingHours(text, ranked)

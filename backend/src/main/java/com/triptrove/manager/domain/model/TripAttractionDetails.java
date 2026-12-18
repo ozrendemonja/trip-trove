@@ -10,5 +10,5 @@ public record TripAttractionDetails(Long attractionId, String attractionName, St
                                     LocalDate recorded, VisitPeriod optimalVisitPeriod,
                                     LocalDateTime permanentlyClosedAt, TripAttractionStatus status, Rating rating,
                                     String note, String reviewNote, TripAttractionGroup attractionGroup,
-                                    boolean mustVisit, String workingHours, VisitDuration visitDuration, boolean wouldVisitAgain) {
+                                    boolean mustVisit, WorkingHours workingHours, VisitDuration visitDuration, boolean wouldVisitAgain) {
 }

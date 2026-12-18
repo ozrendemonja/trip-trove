@@ -14,17 +14,20 @@ import {
   Textarea
 } from "@fluentui/react-components";
 import { Dismiss16Regular } from "@fluentui/react-icons";
+import type { WorkingHoursDto } from "../../../clients/manager";
 import {
   interpretAttractionTime,
+  type AttractionTimeEdit,
   type AttractionTimeField
 } from "../utils/AttractionTimes";
+import { groupWorkingWeek } from "../utils/WorkingHours";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
 
 export const attractionTimeCopy = {
   "working-hours": {
     label: "Working hours",
     suggestions: "Suggested working hours",
-    invalid: "Enter a valid range, for example 09:00-17:00.",
+    invalid: "Enter complete opening ranges and resolve any conflicting days, for example Tue-Sun 09:00-17:00.",
     remove: "Remove working hours"
   },
   "visit-time": {
@@ -39,10 +42,11 @@ interface Props {
   field: AttractionTimeField;
   initialDraft: string;
   hasSavedValue: boolean;
+  savedHours?: WorkingHoursDto;
   rankedHours: readonly string[];
   tripNote: string;
   disabled?: boolean;
-  onSave: (value: string | null) => void;
+  onSave: (edit: AttractionTimeEdit) => void;
   onSaveNote?: (note: string) => void;
   onCancel: () => void;
 }
@@ -51,6 +55,7 @@ export function AttractionTimeEditor({
   field,
   initialDraft,
   hasSavedValue,
+  savedHours,
   rankedHours,
   tripNote,
   disabled,
@@ -71,12 +76,14 @@ export function AttractionTimeEditor({
   const interpretation = interpretAttractionTime(field, draft, rankedHours);
   const suggestions =
     interpretation.kind === "suggestions" ? interpretation.suggestions : [];
-  const value =
-    interpretation.kind === "ready" || interpretation.kind === "as-written"
-      ? interpretation.value
-      : undefined;
-  const hasDetails =
-    field === "working-hours" && interpretation.kind === "ready";
+  const ready = interpretation.kind === "ready" ? interpretation : undefined;
+  const value = ready?.value;
+  const week = ready?.edit.field === "working-hours" ? ready.edit.week : undefined;
+  const exceptionCount = Object.keys(savedHours?.exceptions ?? {}).length;
+  const retainedRules = [
+    savedHours?.season && "the seasonal change",
+    exceptionCount > 0 && `${exceptionCount} date ${exceptionCount === 1 ? "exception" : "exceptions"}`
+  ].filter(Boolean).join(" and ");
   const invalid = interpretation.kind === "invalid";
   const hasAccessCondition = interpretation.kind === "access-condition";
   const validationMessage =
@@ -87,12 +94,9 @@ export function AttractionTimeEditor({
         : hasAccessCondition
           ? "This line describes an access condition, not opening hours."
           : undefined;
-  const hint =
-    interpretation.kind === "as-written"
-      ? "Working hours will be saved as written."
-      : interpretation.kind === "suggestions" && draft.trim()
-        ? "Choose a suggestion or finish the range."
-        : undefined;
+  const hint = interpretation.kind === "suggestions" && draft.trim()
+    ? "Choose a suggestion or finish the range."
+    : undefined;
 
   useLayoutEffect(() => {
     if (reviewingNote) {
@@ -115,6 +119,13 @@ export function AttractionTimeEditor({
     setDraft(text);
     setCopyFeedback(undefined);
     inputRef.current?.focus();
+  };
+  const saveSuggestion = (text: string): void => {
+    const suggested = interpretAttractionTime(field, text, []);
+    if (suggested.kind !== "ready") {
+      throw new Error("Cannot save an invalid time suggestion.");
+    }
+    onSave(suggested.edit);
   };
   const copyOriginal = async (text: string): Promise<void> => {
     const clipboard = navigator.clipboard;
@@ -213,7 +224,7 @@ export function AttractionTimeEditor({
           shape="circular"
           title={`Save ${suggestedValue}`}
           disabled={disabled}
-          onClick={() => onSave(suggestedValue)}
+          onClick={() => saveSuggestion(suggestedValue)}
         >
           {label}
         </Button>
@@ -248,7 +259,7 @@ export function AttractionTimeEditor({
               if (event.nativeEvent.isComposing) return;
               if (isShortcut("form.submit", keyComboFromEvent(event))) {
                 event.preventDefault();
-                if (!disabled && value) onSave(value);
+                if (!disabled && ready) onSave(ready.edit);
               }
             }}
           />
@@ -266,6 +277,9 @@ export function AttractionTimeEditor({
           )}
         </div>
       </Field>
+      {retainedRules && value && (
+        <Text block size={200}>Saving the week keeps {retainedRules}.</Text>
+      )}
       {suggestions.length > 1 && choices}
       {interpretation.kind === "mixed" && (
         <div className="attraction-time-actions">
@@ -333,7 +347,7 @@ export function AttractionTimeEditor({
           size="small"
           className="attraction-time-confirm"
           disabled={disabled || !value}
-          onClick={() => value && onSave(value)}
+          onClick={() => ready && onSave(ready.edit)}
         >
           Save{" "}
           {value && (
@@ -345,7 +359,7 @@ export function AttractionTimeEditor({
         <Button type="button" size="small" onClick={onCancel}>
           Cancel
         </Button>
-        {hasDetails && (
+        {week && (
           <Button
             type="button"
             size="small"
@@ -363,20 +377,22 @@ export function AttractionTimeEditor({
             size="small"
             appearance="subtle"
             disabled={disabled}
-            onClick={() => onSave(null)}
+            onClick={() => onSave(field === "working-hours" ? { field, week: null } : { field, visitDuration: null })}
           >
             {copy.remove}
           </Button>
         )}
       </div>
-      {hasDetails && (
+      {week && (
         <div
           id={detailsId}
           role="group"
           aria-label="Working hours details"
           hidden={!detailsOpen}
         >
-          <Text size={200}>Every day: the same opening hours apply.</Text>
+          {detailsOpen && groupWorkingWeek(week).map(({ days, hours }) => (
+            <Text key={days} block size={200}>{days}: {hours}</Text>
+          ))}
         </div>
       )}
     </div>

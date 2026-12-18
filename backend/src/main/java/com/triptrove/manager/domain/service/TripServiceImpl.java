@@ -326,7 +326,7 @@ public class TripServiceImpl implements TripService {
 
     @Override
     @Transactional
-    public void updateAttractionWorkingHours(Long tripId, Long attractionId, String workingHours) {
+    public void updateAttractionWorkingHours(Long tripId, Long attractionId, WorkingHours workingHours) {
         log.atInfo().log("Updating working hours for attraction '{}' under trip '{}'", attractionId, tripId);
         var attraction = tripAttractionRepo.findByTripIdAndAttractionId(tripId, attractionId).orElseThrow(() -> new BaseApiException("Attraction not found in trip", BaseApiException.ErrorCode.RESOURCE_NOT_FOUND, attractionId, tripId));
         attraction.setWorkingHours(workingHours);

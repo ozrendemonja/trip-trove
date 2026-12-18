@@ -5,6 +5,7 @@ import "../styles/AttractionItem.css";
 import { usePlanningDraft } from "../../my-trip/useTripPlanningWorkspace";
 import type { AttractionItemProps } from "./AttractionItem.types";
 import { formatVisitDuration, type AttractionTimeField } from "../utils/AttractionTimes";
+import { formatWeeklyHours } from "../utils/WorkingHours";
 import {
   AttractionTimeEditor,
   attractionTimeCopy
@@ -310,6 +311,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
             <AttractionTimeEditor
               field={timeEdit.field}
               initialDraft={timeEdit.draft}
+              savedHours={timeEdit.field === "working-hours" ? attraction.workingHours : undefined}
               rankedHours={rankedHours}
               tripNote={attraction.note}
               disabled={
@@ -320,8 +322,8 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                   ? !!attraction.workingHours
                   : !!attraction.visitDuration
               }
-              onSave={(value) => {
-                if (onUpdateTime?.(timeEdit.field, value)) finishTimeEdit();
+              onSave={(change) => {
+                if (onUpdateTime?.(change)) finishTimeEdit();
               }}
               onSaveNote={
                 onUpdateNote &&
@@ -343,7 +345,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
           ) : (
             timeFields.map(({ field, add }) => {
               const value = field === "working-hours"
-                ? attraction.workingHours
+                ? formatWeeklyHours(attraction.workingHours)
                 : formatVisitDuration(attraction.visitDuration);
               const name = attractionTimeCopy[field].label.toLowerCase();
               const action = `${value ? "Edit" : "Add"} ${name}`;

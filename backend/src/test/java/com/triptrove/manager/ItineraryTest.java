@@ -46,6 +46,7 @@ import java.util.stream.Stream;
 
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.emptyOrNullString;
+import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -370,7 +371,8 @@ class ItineraryTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.unscheduledAttractions[1].name").value("Arcade"))
                 .andExpect(jsonPath("$.unscheduledAttractions[1].attractionGroup").value("PRIMARY"))
                 .andExpect(jsonPath("$.unscheduledAttractions[1].mustVisit").value(false))
-                .andExpect(jsonPath("$.unscheduledAttractions[1].workingHours").value("09:00-17:00"))
+                .andExpect(jsonPath("$.unscheduledAttractions[1].workingHours.week.MONDAY.periods[0]",
+                        equalTo(Map.of("opens", "09:00", "closes", "17:00"))))
                 .andExpect(jsonPath("$.unscheduledAttractions[1].visitDuration.minMinutes").value(45))
                 .andExpect(jsonPath("$.unscheduledAttractions[1].visitDuration.maxMinutes").value(60))
                 .andExpect(jsonPath("$.unscheduledAttractions[3].category").value("EATERY"))

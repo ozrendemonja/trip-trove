@@ -304,13 +304,16 @@ public class TripController {
     @ResponseStatus(value = HttpStatus.NO_CONTENT)
     @Operation(summary = "Update attraction working hours under trip", responses = {
             @ApiResponse(description = "Attraction working hours updated successfully", responseCode = "204"),
+            @ApiResponse(description = "Missing or invalid working hours calendar", responseCode = "400", content =
+                    {@Content(mediaType = "application/json", schema =
+                    @Schema(implementation = ErrorResponse.class))}),
             @ApiResponse(description = "Attraction not found under trip", responseCode = "404", content =
                     {@Content(mediaType = "application/json", schema =
                     @Schema(implementation = ErrorResponse.class))})
     })
     public void updateAttractionWorkingHours(@PathVariable Long id, @PathVariable Long attractionId,
             @RequestBody @Valid UpdateTripAttractionWorkingHoursRequest request) {
-        tripService.updateAttractionWorkingHours(id, attractionId, request.workingHours());
+        tripService.updateAttractionWorkingHours(id, attractionId, request.toDomain());
     }
 
     @PutMapping("/{id:\\d+}/attractions/{attractionId:\\d+}/visit-time")

@@ -12,6 +12,7 @@ import type {
   MovedDayClockChange,
   MovedDayStayChange
 } from "../../clients/manager";
+import { formatWeeklyHours, isAlwaysOpen } from "../AI-table/utils/WorkingHours";
 import { transferLabel, transportModes } from "./ItineraryTransfer";
 import { clockOffset, localClock, utcOffsetLabel } from "./itineraryClocks";
 import {
@@ -120,11 +121,10 @@ function recheckRows(
   for (const entry of day.entries) {
     if (isAttractionEntry(entry)) {
       for (const attraction of [entry, ...(entry.groupedAttractions ?? [])]) {
-        const hours = attraction.workingHours?.trim();
-        if (hours && hours.toLowerCase() !== "always open") {
+        if (attraction.workingHours && !isAlwaysOpen(attraction.workingHours)) {
           rows.push({
             key: `hours-${attraction.attractionId}`,
-            label: `${attraction.name}: ${hours}`
+            label: `${attraction.name}: ${formatWeeklyHours(attraction.workingHours)}`
           });
         }
       }

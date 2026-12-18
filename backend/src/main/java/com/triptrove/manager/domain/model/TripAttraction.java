@@ -3,6 +3,8 @@ package com.triptrove.manager.domain.model;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -70,8 +72,9 @@ public class TripAttraction {
     @Column(name = "must_visit")
     private boolean mustVisit;
 
-    @Column(name = "working_hours", length = 128)
-    private String workingHours;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "working_hours_calendar")
+    private WorkingHours workingHours;
 
     @Embedded
     private VisitDuration visitDuration;

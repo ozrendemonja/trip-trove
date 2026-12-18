@@ -264,10 +264,11 @@ final class KeysetTestFixtures {
     static void populateTripBoardDetails(EntityManager entityManager) {
         entityManager.createNativeQuery("""
                 UPDATE trip_attraction
-                SET attraction_id = 5, working_hours = '09:00-17:00', visit_duration_min_minutes = 60, visit_duration_max_minutes = 60,
+                SET attraction_id = 5, working_hours_calendar = CAST(:calendar AS JSONB),
+                    visit_duration_min_minutes = 60, visit_duration_max_minutes = 60,
                     review_note = 'Worth returning', would_visit_again = true
                 WHERE id = 3
-                """).executeUpdate();
+                """).setParameter("calendar", WorkingHoursFixtures.json(WorkingHoursFixtures.daily("09:00", "17:00"))).executeUpdate();
     }
 
     static void populateTripBoardWithDistinctRelationships(EntityManager entityManager, int size) {
@@ -292,14 +293,15 @@ final class KeysetTestFixtures {
         trips(entityManager, size);
         entityManager.createNativeQuery("""
                 INSERT INTO trip_attraction(id, trip_id, attraction_id, created_on, status,
-                    attraction_group, board_position, must_visit, working_hours,
+                    attraction_group, board_position, must_visit, working_hours_calendar,
                     visit_duration_min_minutes, visit_duration_max_minutes, note,
                     review_note, would_visit_again)
                 SELECT id, 1, id, TIMESTAMP '2026-09-28 12:00:00', 'PLANNED',
-                    'PRIMARY', id, true, '09:00-17:00', 90, 90, 'Trip note',
+                    'PRIMARY', id, true, CAST(:calendar AS JSONB), 90, 90, 'Trip note',
                     'Review note', true
                 FROM generate_series(1, :size) AS generated(id)
-                """).setParameter("size", size).executeUpdate();
+                """).setParameter("size", size)
+                .setParameter("calendar", WorkingHoursFixtures.json(WorkingHoursFixtures.daily("09:00", "17:00"))).executeUpdate();
     }
 
     static void populateBucketListDetails(EntityManager entityManager) {

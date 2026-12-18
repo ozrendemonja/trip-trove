@@ -47,7 +47,7 @@ export function mapSavedTripAttractionsToBoard(
       optimalVisitPeriod: item.optimalVisitPeriod
         ? `${item.optimalVisitPeriod.fromDate} - ${item.optimalVisitPeriod.toDate}`
         : undefined,
-      workingHours: item.workingHours || undefined,
+      workingHours: item.workingHours,
       visitDuration: item.visitDuration
     });
     columns.set(columnTitle, tasks);

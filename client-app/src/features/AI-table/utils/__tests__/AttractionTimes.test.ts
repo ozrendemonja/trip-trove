@@ -1,28 +1,33 @@
 import {
   interpretAttractionTime,
   parseVisitDuration,
-  rankWorkingHours,
   type AttractionTimeField
 } from "../AttractionTimes";
+import { dailyWorkingHours } from "../../data/workingHoursFixtures";
+import {
+  formatWorkingWeek,
+  parseWorkingWeek,
+  rankWorkingHours
+} from "../WorkingHours";
 
 test.each([
   {
     input: "09",
-    ranges: ["09:00\u201319:00", "09:00\u201317:00", "09:00\u201318:00"]
+    ranges: ["09:00\u201319:00", "09:00\u201317:00", "09:00\u201321:30"]
   },
   {
     input: "09-2",
-    ranges: ["09:00\u201320:00", "09:00\u201322:00", "09:00\u201323:00"]
+    ranges: ["09:00\u201321:30", "09:00\u201320:00", "09:00\u201322:00"]
   },
   { input: "22-2", ranges: ["22:00\u201323:00"] },
   { input: "open", ranges: ["Open 24 hours"] }
 ])("offers choices but no ready value for '$input'", ({ input, ranges }) => {
   const ranked = rankWorkingHours([
-    "09:00-17:00",
-    "9.00 \u2013 19.00",
-    "9 am to 7 pm",
-    "08:00-20:00",
-    "09:00-16:00 except Mondays"
+    dailyWorkingHours({ opens: "09:00", closes: "17:00" }),
+    dailyWorkingHours({ opens: "09:00", closes: "19:00" }),
+    dailyWorkingHours({ opens: "09:00", closes: "19:00" }),
+    dailyWorkingHours({ opens: "08:00", closes: "20:00" }),
+    dailyWorkingHours({ opens: "09:00", closes: "21:30" })
   ]);
   expect(interpretAttractionTime("working-hours", input, ranked)).toEqual({
     kind: "suggestions",
@@ -37,23 +42,179 @@ test.each([
   ["24/7", "Open 24 hours"],
   ["09-12 \u00b7 13-17", "09:00\u201312:00 \u00b7 13:00\u201317:00"]
 ])("interprets '%s' as working hours '%s'", (input, workingHours) => {
-  expect(interpretAttractionTime("working-hours", input, [])).toEqual({
+  expect(interpretAttractionTime("working-hours", input, [])).toMatchObject({
     kind: "ready",
     value: workingHours
   });
 });
 
-test.each([
-  "09:00-17:00 except Mondays",
-  "24/7 except Mondays",
-  "Tue-Sun 09-17",
-  "Closed Mondays"
-])("keeps the complete legacy wording '%s' as written", (input) => {
-  expect(interpretAttractionTime("working-hours", input, [])).toEqual({
-    kind: "as-written",
-    value: input
+test("previews the complete qualified week rather than dropping the closed day", () => {
+  expect(
+    interpretAttractionTime(
+      "working-hours",
+      "Monday \u2013 closed, 9:30 a.m. \u2013 4 p.m",
+      []
+    )
+  ).toMatchObject({
+    kind: "ready",
+    value: "Mon Closed; Tue-Sun 09:30\u201316:00"
   });
 });
+
+test.each<[string, [string, string][]]>([
+  [
+    "9h30-13h00 i 14h30- 18h00",
+    [
+      ["09:30", "13:00"],
+      ["14:30", "18:00"]
+    ]
+  ],
+  ["9:30 AM \u2013 6:30 PM", [["09:30", "18:30"]]],
+  [
+    "9:00h-13:00h, 14:00h \u2013 17:00h",
+    [
+      ["09:00", "13:00"],
+      ["14:00", "17:00"]
+    ]
+  ],
+  ["9:00 a.m. \u2013 18:30 p.m.", [["09:00", "18:30"]]],
+  ["9.00am \u2013 4.00pm", [["09:00", "16:00"]]],
+  [
+    "8:00 AM \u2013 12:30 PM and 1:30 PM \u2013 6:30 PM",
+    [
+      ["08:00", "12:30"],
+      ["13:30", "18:30"]
+    ]
+  ],
+  ["8\u202Fam\u20136:30\u202Fpm", [["08:00", "18:30"]]],
+  ["7:30 - 16:00", [["07:30", "16:00"]]],
+  ["19:00 - 21:00", [["19:00", "21:00"]]],
+  [
+    "12h-15h / 19h-22h",
+    [
+      ["12:00", "15:00"],
+      ["19:00", "22:00"]
+    ]
+  ],
+  ["12:00 - 23:00", [["12:00", "23:00"]]],
+  [
+    "12:00 - 15:00 i 19:30 - 22:30",
+    [
+      ["12:00", "15:00"],
+      ["19:30", "22:30"]
+    ]
+  ],
+  ["12-15", [["12:00", "15:00"]]],
+  ["12-00", [["12:00", "24:00"]]],
+  ["11:30 - 14:00", [["11:30", "14:00"]]],
+  ["11:00 - 21:00", [["11:00", "21:00"]]],
+  ["11:00 - 17:30", [["11:00", "17:30"]]],
+  ["11\u202Fam\u20133:30\u202Fpm", [["11:00", "15:30"]]],
+  ["10am\u20135pm", [["10:00", "17:00"]]],
+  ["10:30 - 18:00", [["10:30", "18:00"]]],
+  ["10:00 - 18:00", [["10:00", "18:00"]]],
+  ["10:00\u201319:45", [["10:00", "19:45"]]],
+  ["10:00-20:00", [["10:00", "20:00"]]],
+  ["10:00-18:00", [["10:00", "18:00"]]],
+  ["10.00 \u2013 17.00", [["10:00", "17:00"]]],
+  ["09h00 - 17h30", [["09:00", "17:30"]]],
+  ["09:30-14:00", [["09:30", "14:00"]]],
+  ["08:00 - 20:00", [["08:00", "20:00"]]],
+  ["07-19", [["07:00", "19:00"]]],
+  ["05:00 - 21:00", [["05:00", "21:00"]]]
+])("interprets A1 sample '%s' as a complete daily week", (input, ranges) => {
+  expect(parseWorkingWeek(input)).toEqual(
+    dailyWorkingHours(...ranges.map(([opens, closes]) => ({ opens, closes })))
+      .week
+  );
+});
+
+test.each(["00-24h", "00-24", "24/7", "Open 24 hours"])(
+  "interprets '%s' as whole local days",
+  (input) => {
+    expect(parseWorkingWeek(input)).toEqual(
+      dailyWorkingHours({ span: "00-24" }).week
+    );
+  }
+);
+
+test("expands the two weekday-qualified A1 examples without losing their closed days", () => {
+  expect(
+    parseWorkingWeek("Monday to Saturday from 9:00 AM to 11:00 PM")
+  ).toEqual({
+    ...dailyWorkingHours({ opens: "09:00", closes: "23:00" }).week,
+    SUNDAY: { state: "CLOSED" }
+  });
+  expect(
+    parseWorkingWeek("Monday \u2013 closed, 9:30 a.m. \u2013 4 p.m")
+  ).toEqual({
+    ...dailyWorkingHours({ opens: "09:30", closes: "16:00" }).week,
+    MONDAY: { state: "CLOSED" }
+  });
+});
+
+test.each([
+  ["Tue-Sun 09-17", { periods: [{ opens: "09:00", closes: "17:00" }] }],
+  [
+    "09:00-17:00 except Mondays",
+    { periods: [{ opens: "09:00", closes: "17:00" }] }
+  ],
+  ["24/7 except Mondays", { periods: [{ span: "00-24" }] }],
+  ["Closed Monday", { state: "UNKNOWN" }]
+])("keeps the Monday qualification in '%s'", (input, otherDay) => {
+  expect(parseWorkingWeek(input)).toEqual({
+    MONDAY: { state: "CLOSED" },
+    TUESDAY: otherDay,
+    WEDNESDAY: otherDay,
+    THURSDAY: otherDay,
+    FRIDAY: otherDay,
+    SATURDAY: otherDay,
+    SUNDAY: otherDay
+  });
+});
+
+test.each([
+  "Daily 09-17, Mon-Fri 09-18, Fri 10-14, Sun closed",
+  "Fri 10-14, Sun closed, Mon-Fri 09-18, Daily 09-17"
+])("applies daily, group and weekday rules by specificity in '%s'", (input) => {
+  const weekdays = { periods: [{ opens: "09:00", closes: "18:00" }] };
+  expect(parseWorkingWeek(input)).toEqual({
+    MONDAY: weekdays,
+    TUESDAY: weekdays,
+    WEDNESDAY: weekdays,
+    THURSDAY: weekdays,
+    FRIDAY: { periods: [{ opens: "10:00", closes: "14:00" }] },
+    SATURDAY: { periods: [{ opens: "09:00", closes: "17:00" }] },
+    SUNDAY: { state: "CLOSED" }
+  });
+});
+
+test("reopening a split overnight week retains distinct periods and their admission clocks", () => {
+  const week = {
+    ...dailyWorkingHours({
+      opens: "20:00",
+      closes: "02:00",
+      lastAdmission: "01:00"
+    }).week,
+    TUESDAY: {
+      periods: [
+        { opens: "09:00", closes: "12:00" },
+        { opens: "14:00", closes: "18:00", lastAdmission: "17:00" }
+      ]
+    },
+    SUNDAY: { state: "UNKNOWN" as const }
+  };
+  expect(parseWorkingWeek(formatWorkingWeek(week))).toEqual(week);
+});
+
+test.each(["20:00-00:00", "20:00-24:00", "20-00"])(
+  "normalizes the midnight end in '%s'",
+  (input) => {
+    expect(parseWorkingWeek(input)).toEqual(
+      dailyWorkingHours({ opens: "20:00", closes: "24:00" }).week
+    );
+  }
+);
 
 test.each([
   ["45", "45m", 45, 45],
@@ -80,13 +241,16 @@ test.each([
   ["0", "0m", 0, 0],
   ["0m", "0m", 0, 0],
   ["0-5m", "0m-5m", 0, 5]
-])("interprets '%s' as '%s' with both inclusive bounds", (input, label, minMinutes, maxMinutes) => {
-  expect(parseVisitDuration(input)).toEqual({ minMinutes, maxMinutes });
-  expect(interpretAttractionTime("visit-time", input, [])).toEqual({
-    kind: "ready",
-    value: label
-  });
-});
+])(
+  "interprets '%s' as '%s' with both inclusive bounds",
+  (input, label, minMinutes, maxMinutes) => {
+    expect(parseVisitDuration(input)).toEqual({ minMinutes, maxMinutes });
+    expect(interpretAttractionTime("visit-time", input, [])).toMatchObject({
+      kind: "ready",
+      value: label
+    });
+  }
+);
 
 test.each([
   "75-30 min",
@@ -147,7 +311,17 @@ test.each([
   "09-87",
   "09-12 \u00b7 13-87",
   "09-17 (unverified)",
-  "Tue-Sun 09-"
+  "Tue-Sun 09-",
+  "Sat 09-17, Sat 10-14",
+  "Sat 10-14, Sat 09-17",
+  "Mon-Fri 09-17, Tue-Sun 10-14",
+  "Daily 09-17; Daily 10-14",
+  "24:00-02:00",
+  "00:00-00:00",
+  "18:30 a.m. - 21:00",
+  "09-12, 14-18 @09:00",
+  "-09-17",
+  "09-17,"
 ])("does not infer working hours from an unsupported line '%s'", (input) => {
   expect(interpretAttractionTime("working-hours", input, [])).toEqual({
     kind: "invalid"

@@ -26,6 +26,7 @@ import type {
   UnscheduledAttraction
 } from "../../clients/manager";
 import { copyNameFormat } from "../AI-table/utils/copyNameFormat";
+import { formatWeeklyHours } from "../AI-table/utils/WorkingHours";
 import type { Trip } from "./domain/Trip.types";
 import {
   clockDate,
@@ -478,7 +479,7 @@ function entryLine(
   if (isAttractionEntry(entry)) {
     runs.push(...entryFact(`  ${categoryLabels[entry.category]}`));
     if (entry.workingHours)
-      runs.push(lineBreak(), ...entryFact(`Radno vreme ${entry.workingHours}`));
+      runs.push(lineBreak(), ...entryFact(`Radno vreme ${formatWeeklyHours(entry.workingHours)}`));
   }
   if (isStayEndpoint(entry)) {
     const rules = stayRules(entry);

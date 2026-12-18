@@ -1,4 +1,7 @@
 import type { TouristDestination } from "../components/Board";
+import { dailyWorkingHours } from "./workingHoursFixtures";
+
+const louvreHours = dailyWorkingHours({ opens: "09:00", closes: "18:00" });
 
 export const initialCities: TouristDestination[] = [
   {
@@ -32,7 +35,14 @@ export const initialCities: TouristDestination[] = [
             category: "ART_MUSEUM",
             infoFrom: "Official site; audio guide",
             note: "Closed Tue; arrive early; focus on Denon wing",
-            workingHours: "09:00–18:00 (Fri late 21:00)",
+            workingHours: {
+              ...louvreHours,
+              week: {
+                ...louvreHours.week,
+                TUESDAY: { state: "CLOSED" },
+                FRIDAY: { periods: [{ opens: "09:00", closes: "21:00" }] }
+              }
+            },
             visitDuration: { minMinutes: 180, maxMinutes: 240 }
           },
           {
@@ -45,8 +55,7 @@ export const initialCities: TouristDestination[] = [
             address: "6 Parvis Notre-Dame, 75004 Paris",
             category: "RELIGIOUS_SITE",
             infoFrom: "City updates",
-            note: "Restoration ongoing; view from Pont au Double",
-            workingHours: "Exterior accessible; interior reopening timeline",
+            note: "Restoration ongoing; view from Pont au Double\n\nExterior accessible; interior reopening timeline",
             visitDuration: { minMinutes: 30, maxMinutes: 45 }
           }
         ]
@@ -91,9 +100,8 @@ export const initialCities: TouristDestination[] = [
             address: "Quai de la Bourdonnais, 75007 Paris",
             category: "WATER_BASED_ACTIVITY",
             infoFrom: "Operators websites",
-            note: "Night cruise for lights; sit starboard for Eiffel views",
+            note: "Night cruise for lights; sit starboard for Eiffel views\n\nFrequent departures; evening best",
             optimalVisitPeriod: "01 Jan - 30 Mar",
-            workingHours: "Frequent departures; evening best",
             visitDuration: { minMinutes: 60, maxMinutes: 60 }
           }
         ]

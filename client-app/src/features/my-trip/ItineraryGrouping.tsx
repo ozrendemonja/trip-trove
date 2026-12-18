@@ -75,6 +75,10 @@ type Candidate =
       };
     };
 
+function contributionPreview({ maxMinutes }: VisitDurationDto): string {
+  return `Adds ${maxMinutes} min`;
+}
+
 function candidatesFor(
   itinerary: GetItineraryResponse,
   host: GroupHost,
@@ -564,12 +568,17 @@ export function EntryGrouping({
             >
               {candidates.map((candidate) => {
                 const { attraction, sourcePosition } = candidate;
+                const allocation =
+                  !meal && !sourcePosition && attraction.visitDuration
+                    ? contributionPreview(attraction.visitDuration)
+                    : undefined;
                 return (
                   <li key={attraction.attractionId}>
                     <Button
                       appearance="subtle"
                       size="small"
                       aria-label={`${sourcePosition ? "Move" : "Add"} ${attraction.name}`}
+                      aria-description={allocation}
                       aria-haspopup={sourcePosition ? "dialog" : undefined}
                       disabledFocusable={blocked}
                       onClick={({ currentTarget }) =>
@@ -586,6 +595,7 @@ export function EntryGrouping({
                         {localClock(candidate.attraction.timing.start)}
                       </Caption1>
                     )}
+                    {allocation && <Caption1>{allocation}</Caption1>}
                   </li>
                 );
               })}
@@ -688,7 +698,11 @@ export function JoinAttractionDialog({
                 <Field
                   label="Visit duration"
                   required
-                  hint="For example: 5m, 30-45m, or 0m for a brief stop."
+                  hint={
+                    visitDuration
+                      ? contributionPreview(visitDuration)
+                      : "For example: 5m, 30-45m, or 0m for a brief stop."
+                  }
                   validationMessage={
                     durationInput?.trim() && !visitDuration
                       ? attractionTimeCopy["visit-time"].invalid

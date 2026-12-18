@@ -4031,6 +4031,9 @@ export const PoolDropCollectsMissingDurationAndKeepsTheEditedClock: Story = {
       await canvas.findByRole("form", { name: "Add Luna Cafe" })
     );
     const duration = draft.getByLabelText("Visit duration");
+    await user.type(duration, "1-2h");
+    await expect(draft.getByText("Planned length: 120 min")).toBeVisible();
+    await user.clear(duration);
     await user.type(duration, "3-2h");
     const clock = draft.getByLabelText("Start clock");
     await user.click(clock);
@@ -8425,6 +8428,7 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
     const draft = within(
       await canvas.findByRole("form", { name: "Add Art museum" })
     );
+    await expect(draft.getByText("Planned length: 180 min")).toBeVisible();
     fireEvent.change(await draft.findByLabelText("Start clock"), {
       target: { value: "09:00" }
     });
@@ -8440,7 +8444,11 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
       startTime: "09:00",
       timeZone: "Europe/Belgrade"
     });
-    await user.type(await draft.findByLabelText("Visit duration"), "30-45m");
+    const duration = await draft.findByLabelText("Visit duration");
+    await expect(
+      draft.queryByText("Planned length: 180 min")
+    ).not.toBeInTheDocument();
+    await user.type(duration, "30-45m");
     await user.click(draft.getByRole("button", { name: "Add to day" }));
 
     await user.click(
@@ -10844,7 +10852,8 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
           attractionId: 44,
           name: "Pasquino",
           mainAttractionId: host.attractionId,
-          place: "Rome"
+          place: "Rome",
+          visitDuration: { minMinutes: 0, maxMinutes: 5 }
         }
       ];
       const saved = itineraryFixture(
@@ -10933,6 +10942,10 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
         .slice(0, 3)
         .map((button) => button.getAttribute("aria-label"))
     ).toEqual(["Add Pasquino", "Move Spanish Steps", "Add Roman Forum"]);
+    await expect(candidates.getByText("Adds 5 min")).toBeVisible();
+    await expect(
+      candidates.getByRole("button", { name: "Add Pasquino" })
+    ).toHaveAccessibleDescription("Adds 5 min");
     const search = canvas.getByRole("searchbox", {
       name: "Search attractions to group with Piazza Navona"
     });
@@ -11898,6 +11911,8 @@ export const CorrectsMissingDurationOnlyWhenAddingAGroupedAttraction: Story = {
     await expect(compositionWrites).not.toHaveBeenCalled();
     await user.clear(duration);
     await user.type(duration, "0");
+    await expect(corrected.getByText("Adds 0 min")).toBeVisible();
+    await expect(duration).toHaveAccessibleDescription("Adds 0 min");
     await user.click(corrected.getByRole("button", { name: "Add to group" }));
     await expect(compositionWrites).toHaveBeenCalledWith({
       attractionId: 8,

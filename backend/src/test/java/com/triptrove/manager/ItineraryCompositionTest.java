@@ -2883,6 +2883,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].attractionId").value(2))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].category").value("FOOD"))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(0))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings").isEmpty())
                 .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", containsInAnyOrder(1, 3, 4, 5)))
                 .andExpect(jsonPath("$.changeNotices[0].reasons", contains("GROUP_CHANGED")));
@@ -3078,12 +3079,17 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void joiningAnUnscheduledAttractionExtendsTheHostAndMovesOnlyTheOverlappingEntry() throws Exception {
         seedTrip();
         putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 45));
-        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(3, 5));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(0, 5));
         var host = schedule(1L, TODAY, "09:00");
         schedule(2L, TODAY, "09:47");
         schedule(4L, TODAY, "15:00");
         lock(host);
         checkItinerary();
+        var before = saved().andReturn().getResponse().getContentAsString();
+
+        badGroupRequest(join(host, new JoinItineraryAttractionRequest(3L, null, new VisitDurationDTO(0, 0), null)),
+                "The trip already has a valid visit duration for this attraction. Edit it on the board to change it.");
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
 
         join(host, new JoinItineraryAttractionRequest(3L, null, null, null))
                 .andExpect(status().isNoContent())
@@ -3095,6 +3101,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T09:50+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(true))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].attractionId").value(3))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration",
+                        equalTo(Map.of("minMinutes", 0, "maxMinutes", 5))))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(5))
                 .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", contains(5)))
                 .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
@@ -3130,21 +3138,22 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void joiningAScheduledAttractionToAGroupRequiresConfirmingRemovalOfItsTransfers() throws Exception {
+    void joiningAScheduledAttractionKeepsItsAllocationAndRequiresConfirmingTransferRemoval() throws Exception {
         seedTrip();
         putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 45));
-        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(5, 15));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(90, 105));
         putFact("/trips/1/attractions/2/note", new UpdateTripAttractionNoteRequest("Use the south entrance."));
         var host = schedule(1L, TODAY, "09:00");
         var standalone = schedule(2L, TODAY, "10:30");
-        var next = schedule(3L, TODAY, "12:00");
+        var next = schedule(3L, TODAY, "12:30");
         lock(standalone);
         lock(host);
         putFact(ITINERARY + "/entries/" + standalone + "/planned-length",
-                new UpdateItineraryEntryPlannedLengthRequest(BigDecimal.valueOf(5)));
+                new UpdateItineraryEntryPlannedLengthRequest(BigDecimal.valueOf(90)));
         putTransfer(host, standalone, walking(0)).andExpect(status().isNoContent());
         putTransfer(standalone, next, walking(10)).andExpect(status().isNoContent());
         checkItinerary();
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(60, 120));
         putFact("/trips/1/attractions/2/note", new UpdateTripAttractionNoteRequest("Use the north entrance."));
         putFact("/attractions/2/permanently-closed", new UpdateAttractionPermanentlyClosedRequest(true));
         var before = saved().andReturn().getResponse().getContentAsString();
@@ -3181,15 +3190,18 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         join(host, new JoinItineraryAttractionRequest(2L, standalone, null, transfersToRemove))
                 .andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[0].entries[*].entryId", contains(host.intValue(), next.intValue())))
-                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T09:50+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T11:15+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer").doesNotExist())
-                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(5))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.maxMinutes").value(120))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(90))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].tripNote").value("Use the north entrance."))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].fixedStart").doesNotExist())
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings", contains("PERMANENTLY_CLOSED")))
                 .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceBaseline").value("AT_LAST_CHECK"))
-                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baseline")
-                        .value("Use the south entrance."));
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[?(@.field == 'TRIP_NOTE')].baseline",
+                        contains("Use the south entrance.")))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[?(@.field == 'VISIT_DURATION')].baselineVisitDuration",
+                        contains(Map.of("minMinutes", 90, "maxMinutes", 105))));
     }
 
     @Test
@@ -3928,8 +3940,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 2})
-    void missingDurationIsCorrectedOnlyIfTheJoinFitsAndBecomesTheMemberBaseline(int maxMinutes) throws Exception {
+    @CsvSource({"0,09:45", "2,09:47"})
+    void missingDurationIsCorrectedOnlyIfTheJoinFitsAndBecomesTheMemberBaseline(int maxMinutes, String endClock) throws Exception {
         seedTrip();
         putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
         entityManager.createNativeQuery("UPDATE trip_attraction SET visit_duration_min_minutes = NULL, visit_duration_max_minutes = NULL WHERE id = 3").executeUpdate();
@@ -3953,6 +3965,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         join(host, new JoinItineraryAttractionRequest(3L, null, new VisitDurationDTO(0, maxMinutes), null))
                 .andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.changeNotices").isEmpty())
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T" + endClock + "+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.minMinutes").value(0))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.maxMinutes").value(maxMinutes))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(maxMinutes));
@@ -3967,6 +3980,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceBaseline").value("WHEN_SCHEDULED"))
                 .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baselineVisitDuration",
                         equalTo(Map.of("minMinutes", 0, "maxMinutes", maxMinutes))))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T" + endClock + "+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(maxMinutes))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings",
                         contains("PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE")));
         checkItinerary();

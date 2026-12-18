@@ -1,5 +1,6 @@
 package com.triptrove.manager.application.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.triptrove.manager.domain.model.Address;
 import com.triptrove.manager.domain.model.TripAttractionDetails;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -34,7 +35,8 @@ public record GetTripAttractionResponse(Long attractionId,
                                         TripAttractionGroupDTO attractionGroup,
                                         boolean mustVisit,
                                         String workingHours,
-                                        String visitTime,
+                                        @JsonInclude(JsonInclude.Include.NON_NULL)
+                                        VisitDurationDTO visitDuration,
                                         boolean wouldVisitAgain) {
     public static GetTripAttractionResponse from(TripAttractionDetails attraction) {
         return new GetTripAttractionResponse(
@@ -62,7 +64,7 @@ public record GetTripAttractionResponse(Long attractionId,
                 TripAttractionGroupDTO.valueOf(attraction.attractionGroup().name()),
                 attraction.mustVisit(),
                 attraction.workingHours(),
-                attraction.visitTime(),
+                VisitDurationDTO.from(attraction.visitDuration()),
                 attraction.wouldVisitAgain()
         );
     }

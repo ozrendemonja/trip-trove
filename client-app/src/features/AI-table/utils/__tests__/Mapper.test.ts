@@ -19,7 +19,6 @@ const closedAttraction: Attraction = {
   category: "POINT_OF_INTEREST_AND_LANDMARK",
   infoFrom: "",
   note: "",
-  VisitTime: ""
 };
 
 describe("permanently closed attraction placement", () => {

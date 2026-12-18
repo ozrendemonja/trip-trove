@@ -47,6 +47,7 @@ import {
   type UpdateItineraryStayRequest,
   type UpdateItineraryTransferRequest
 } from "../../../clients/manager";
+import { formatVisitDuration } from "../../AI-table/utils/AttractionTimes";
 import type { BoundaryDirection } from "../itineraryEntries";
 import {
   isUnconfirmedSave,
@@ -222,8 +223,12 @@ function requireEntryEditSuccess(
 ): void {
   if (!response?.ok) {
     requireZoneReview(response, error);
+    const message =
+      error?.errorMessage ?? "The itinerary entry change couldn't be saved.";
     throw new EntryEditError(
-      error?.errorMessage ?? "The itinerary entry change couldn't be saved.",
+      error?.visitDuration
+        ? `${message} Allowed: ${formatVisitDuration(error.visitDuration)}.`
+        : message,
       isUnconfirmedSave(response),
       error?.moveStartChoices?.offsets,
       error?.transfersToRemove,

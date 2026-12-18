@@ -54,7 +54,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void lockingStart_savesLockWithoutMovingVisit() throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, "30m");
+        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, 30, 30);
 
         putFixedStart(museum, true).andExpect(status().isNoContent())
                 .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost" + ITINERARY))
@@ -70,8 +70,8 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void extendingAnEntryCanUseFreeTimeButCannotPushTheNextFixedStart() throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "07:00", 30, false, "30m-3h");
-        var garden = entry(2, "Garden", DAY, 2, "09:30", 30, false, "30-45m");
+        var museum = entry(1, "Museum", DAY, 1, "07:00", 30, false, 30, 180);
+        var garden = entry(2, "Garden", DAY, 2, "09:30", 30, false, 30, 45);
         putFixedStart(garden, true).andExpect(status().isNoContent());
 
         putEnd(museum, DAY, "09:25").andExpect(status().isNoContent());
@@ -98,9 +98,9 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void insertingFromThePoolNamesTheFixedStartItConflictsWith() throws Exception {
         seedTrip(DAY, DAY);
-        var garden = entry(1, "Garden", DAY, 1, "09:30", 30, false, "30m");
+        var garden = entry(1, "Garden", DAY, 1, "09:30", 30, false, 30, 30);
         putFixedStart(garden, true).andExpect(status().isNoContent());
-        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_time = '30m' WHERE id = 2").executeUpdate();
+        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_duration_min_minutes = 30, visit_duration_max_minutes = 30 WHERE id = 2").executeUpdate();
 
         var request = new ScheduleAttractionRequest(2L, LocalDate.parse(DAY), "09:15", null, null);
         rejected(mockMvc.perform(post(ITINERARY + "/attractions").header("x-api-version", "1")
@@ -115,7 +115,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void aTripCannotLockAnEntryBelongingToAnotherTrip() throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, "30m");
+        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, 30, 30);
 
         mockMvc.perform(put("/trips/2/itinerary/entries/{entryId}/fixed-start", museum)
                         .header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
@@ -130,7 +130,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void movingFixedStartWithoutBoardDuration_keepsLockAndLength() throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, null);
+        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, null, null);
         putFixedStart(museum, true).andExpect(status().isNoContent());
 
         putStart(museum, "09:30").andExpect(status().isNoContent())
@@ -148,7 +148,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void plannedLengthEditWithoutBoardDuration_isRejected() throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "09:30", 30, true, null);
+        var museum = entry(1, "Museum", DAY, 1, "09:30", 30, true, null, null);
 
         rejected(putPlannedLength(museum, 45),
                 "Set a valid visit duration for Museum on the board before changing its planned length.");
@@ -208,11 +208,11 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
 
     private long seedMorningVisits(int museumMinutes, String gardenStart, String galleryStart) {
         seedTrip(DAY, DAY);
-        entry(1, "Market", DAY, 1, "08:00", 30, false, "30m");
-        var museum = entry(2, "Museum", DAY, 2, "09:00", museumMinutes, false, "15-90m");
-        entry(3, "Garden", DAY, 3, gardenStart, 30, false, "30m");
-        entry(4, "Gallery", DAY, 4, galleryStart, 15, false, "15m");
-        entry(5, "Lookout", DAY, 5, "12:00", 30, true, "30m");
+        entry(1, "Market", DAY, 1, "08:00", 30, false, 30, 30);
+        var museum = entry(2, "Museum", DAY, 2, "09:00", museumMinutes, false, 15, 90);
+        entry(3, "Garden", DAY, 3, gardenStart, 30, false, 30, 30);
+        entry(4, "Gallery", DAY, 4, galleryStart, 15, false, 15, 15);
+        entry(5, "Lookout", DAY, 5, "12:00", 30, true, 30, 30);
         return museum;
     }
 
@@ -220,10 +220,12 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @MethodSource("editsOutsideBoardDuration")
     void lengthOutsideBoardDuration_isRejectedWithoutChangingEnd(String field, Object request) throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, "45m-1h");
+        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, 45, 60);
 
-        rejected(putTiming(museum, field, request),
-                "The planned length for Museum must be within its current visit duration (45m-1h).");
+        var response = putTiming(museum, field, request);
+        rejected(response, "The planned length for Museum must be within its current visit duration.");
+        response.andExpect(jsonPath("$.visitDuration.minMinutes").value(45))
+                .andExpect(jsonPath("$.visitDuration.maxMinutes").value(60));
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.end").value(DAY + "T09:30+02:00"));
     }
 
@@ -237,7 +239,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void endAtMinimumVisitDuration_isAccepted() throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, "45m-1h");
+        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, 45, 60);
 
         putEnd(museum, DAY, "09:45").andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.end").value(DAY + "T09:45+02:00"));
@@ -248,10 +250,10 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     void conflictWithPreviousVisitOrFixedStart_leavesCheckedItineraryUnchanged(String field, Object request, String message)
             throws Exception {
         seedTrip(DAY, DAY);
-        entry(1, "Market", DAY, 1, "08:30", 30, false, "30m");
-        var museum = entry(2, "Museum", DAY, 2, "09:00", 30, false, "30m-2h");
-        entry(3, "Garden", DAY, 3, "10:00", 30, false, "30m");
-        entry(4, "Gallery", DAY, 4, "10:45", 15, true, "15m");
+        entry(1, "Market", DAY, 1, "08:30", 30, false, 30, 30);
+        var museum = entry(2, "Museum", DAY, 2, "09:00", 30, false, 30, 120);
+        entry(3, "Garden", DAY, 3, "10:00", 30, false, 30, 30);
+        entry(4, "Gallery", DAY, 4, "10:45", 15, true, 15, 15);
         checkItinerary();
 
         rejected(putTiming(museum, field, request), message);
@@ -274,8 +276,8 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void endThatPushesNextVisitOntoAnotherDay_isRejected() throws Exception {
         seedTrip(DAY, TOMORROW);
-        var museum = entry(1, "Museum", DAY, 1, "22:30", 30, false, "30m-2h");
-        entry(2, "Lookout", DAY, 2, "23:30", 0, false, "0m");
+        var museum = entry(1, "Museum", DAY, 1, "22:30", 30, false, 30, 120);
+        entry(2, "Lookout", DAY, 2, "23:30", 0, false, 0, 0);
 
         rejected(putEnd(museum, TOMORROW, "00:00"),
                 "That change would push Lookout past its start date (2027-03-29). Choose another clock or length.");
@@ -291,8 +293,8 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
             """)
     void endBeforeStartOrInsideNextVisit_isRejectedWithoutMovingVisits(String endDate, String message) throws Exception {
         seedTrip(DAY, TOMORROW);
-        var museum = entry(1, "Museum", DAY, 1, "23:00", 30, false, "30m-2h");
-        entry(2, "Garden", TOMORROW, 1, "00:30", 30, false, "30m");
+        var museum = entry(1, "Museum", DAY, 1, "23:00", 30, false, 30, 120);
+        entry(2, "Garden", TOMORROW, 1, "00:30", 30, false, 30, 30);
 
         rejected(putEnd(museum, endDate, "01:00"), message);
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.end").value(DAY + "T23:30+02:00"))
@@ -302,8 +304,8 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void overnightEndAtNextVisitStart_keepsEntryOnOriginalDay() throws Exception {
         seedTrip(DAY, TOMORROW);
-        var museum = entry(1, "Museum", DAY, 1, "23:00", 30, false, "30m-2h");
-        var garden = entry(2, "Garden", TOMORROW, 1, "00:30", 30, false, "30m");
+        var museum = entry(1, "Museum", DAY, 1, "23:00", 30, false, 30, 120);
+        var garden = entry(2, "Garden", TOMORROW, 1, "00:30", 30, false, 30, 30);
         putStart(garden, "01:00").andExpect(status().isNoContent());
 
         putEnd(museum, TOMORROW, "01:00").andExpect(status().isNoContent());
@@ -317,7 +319,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void endAtMidnightAfterLastTripDay_isAccepted() throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "23:00", 30, false, "30m-2h");
+        var museum = entry(1, "Museum", DAY, 1, "23:00", 30, false, 30, 120);
 
         putPlannedLength(museum, 60).andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.end").value(TOMORROW + "T00:00+02:00"));
@@ -326,7 +328,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void endOneMinutePastTripBoundary_isRejected() throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "23:00", 60, false, "30m-2h");
+        var museum = entry(1, "Museum", DAY, 1, "23:00", 60, false, 30, 120);
 
         rejected(putPlannedLength(museum, 61), "Museum would end after the trip, which ends on 2027-03-29.");
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.end").value(TOMORROW + "T00:00+02:00"));
@@ -335,8 +337,8 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void briefStopStartingAtTripBoundary_isRejected() throws Exception {
         seedTrip(DAY, DAY);
-        entry(1, "Museum", DAY, 1, "23:00", 60, false, "30m-2h");
-        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_time = '0m' WHERE attraction_id = 2")
+        entry(1, "Museum", DAY, 1, "23:00", 60, false, 30, 120);
+        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_duration_min_minutes = 0, visit_duration_max_minutes = 0 WHERE attraction_id = 2")
                 .executeUpdate();
 
         var request = new ScheduleAttractionRequest(2L, LocalDate.parse(TOMORROW), "00:00", null, null);
@@ -350,8 +352,8 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void briefStopInsidePreviousVisit_isRejected() throws Exception {
         seedTrip(DAY, DAY);
-        entry(1, "Museum", DAY, 1, "09:00", 60, false, "50-90m");
-        var first = entry(2, "First lookout", DAY, 2, "10:00", 0, false, "0m");
+        entry(1, "Museum", DAY, 1, "09:00", 60, false, 50, 90);
+        var first = entry(2, "First lookout", DAY, 2, "10:00", 0, false, 0, 0);
 
         rejected(putStart(first, "09:59"), "That timing conflicts with Museum. Choose another clock or length.");
     }
@@ -359,10 +361,10 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     @Test
     void briefStopsPushedToSameTime_keepManualOrder() throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "09:00", 60, false, "50-90m");
-        entry(2, "First lookout", DAY, 2, "10:00", 0, false, "0m");
-        entry(3, "Second lookout", DAY, 3, "10:00", 0, false, "0m");
-        entry(4, "Garden", DAY, 4, "10:00", 45, false, "45m");
+        var museum = entry(1, "Museum", DAY, 1, "09:00", 60, false, 50, 90);
+        entry(2, "First lookout", DAY, 2, "10:00", 0, false, 0, 0);
+        entry(3, "Second lookout", DAY, 3, "10:00", 0, false, 0, 0);
+        entry(4, "Garden", DAY, 4, "10:00", 45, false, 45, 45);
 
         putEnd(museum, DAY, "10:10").andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[0].entries[*].name",
@@ -378,7 +380,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     void enteredTimeInSpringClockGap_isRejected(String field, Object request) throws Exception {
         var date = SPRING_CLOCK_CHANGE;
         seedTrip(date, date);
-        var museum = entry(1, "Museum", date, 1, "01:30", 30, false, "15-60m");
+        var museum = entry(1, "Museum", date, 1, "01:30", 30, false, 15, 60);
 
         rejected(putTiming(museum, field, request),
                 "That " + field + " clock does not occur in Europe/Belgrade on this date. Choose another time.");
@@ -395,7 +397,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     void visitCrossingSpringClockChange_keepsElapsedLength() throws Exception {
         var date = "2027-03-28";
         seedTrip(date, date);
-        var museum = entry(1, "Museum", date, 1, "01:30", 30, false, "15-60m");
+        var museum = entry(1, "Museum", date, 1, "01:30", 30, false, 15, 60);
 
         putStart(museum, "01:45").andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.start").value(date + "T01:45+01:00"))
@@ -408,7 +410,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
             throws Exception {
         var date = AUTUMN_CLOCK_CHANGE;
         seedTrip(date, date);
-        var museum = entry(1, "Museum", date, 1, originalStart, 10, false, "10m-2h");
+        var museum = entry(1, "Museum", date, 1, originalStart, 10, false, 10, 120);
 
         putTiming(museum, field, request).andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[0].entries[0].timing." + field).value(date + "T" + expectedClock + "+02:00"));
@@ -426,8 +428,8 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     void pushingVisitToSecondClockOccurrence_recordsStartChange() throws Exception {
         var date = "2027-10-31";
         seedTrip(date, date);
-        var museum = entry(1, "Museum", date, 1, "01:50", 10, false, "10m-2h");
-        var garden = entry(2, "Garden", date, 2, "03:00", 10, false, "10m");
+        var museum = entry(1, "Museum", date, 1, "01:50", 10, false, 10, 120);
+        var garden = entry(2, "Garden", date, 2, "03:00", 10, false, 10, 10);
         putStart(garden, "02:30").andExpect(status().isNoContent());
         putEnd(museum, date, "02:25").andExpect(status().isNoContent());
         checkItinerary();
@@ -534,7 +536,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
 
     private long checkedMuseumAt(String start, int minutes) throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, start, minutes, false, "30-90m");
+        var museum = entry(1, "Museum", DAY, 1, start, minutes, false, 30, 90);
         checkItinerary();
         return museum;
     }
@@ -544,9 +546,9 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     void repeatingSameTimingEdit_leavesPushedVisitAndNoticesUnchanged(String field, Object request, String reason)
             throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, "30-60m");
+        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, 30, 60);
         checkItinerary();
-        entry(2, "Garden", DAY, 2, "09:45", 30, false, "30m");
+        entry(2, "Garden", DAY, 2, "09:45", 30, false, 30, 30);
 
         putTiming(museum, field, request).andExpect(status().isNoContent())
                 .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost" + ITINERARY))
@@ -578,7 +580,7 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     void malformedTimingRequest_isRejectedWithoutChangingSavedInterval(String field, Object request, String message)
             throws Exception {
         seedTrip(DAY, DAY);
-        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, "30-60m");
+        var museum = entry(1, "Museum", DAY, 1, "09:00", 30, false, 30, 60);
 
         rejected(putTiming(museum, field, request), message);
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.start").value(DAY + "T09:00+02:00"))
@@ -664,11 +666,12 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
     }
 
     private long entry(int attraction, String name, String date, int position, String start,
-                       int length, boolean fixed, String sourceDuration) {
+                       int length, boolean fixed, Integer minMinutes, Integer maxMinutes) {
         entityManager.createNativeQuery("""
                 UPDATE attraction SET name = :name WHERE id = :attraction;
-                UPDATE trip_attraction SET visit_time = :source WHERE trip_id = 1 AND attraction_id = :attraction;
-                """).setParameter("name", name).setParameter("source", sourceDuration)
+                UPDATE trip_attraction SET visit_duration_min_minutes = :minMinutes, visit_duration_max_minutes = :maxMinutes
+                WHERE trip_id = 1 AND attraction_id = :attraction;
+                """).setParameter("name", name).setParameter("minMinutes", minMinutes).setParameter("maxMinutes", maxMinutes)
                 .setParameter("attraction", attraction).executeUpdate();
         return ((Number) entityManager.createNativeQuery("""
                 INSERT INTO itinerary_entry(trip_id, date, attraction_id, path_position, zone_id,

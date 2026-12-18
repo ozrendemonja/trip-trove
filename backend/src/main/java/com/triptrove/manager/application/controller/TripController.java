@@ -315,15 +315,18 @@ public class TripController {
 
     @PutMapping("/{id:\\d+}/attractions/{attractionId:\\d+}/visit-time")
     @ResponseStatus(value = HttpStatus.NO_CONTENT)
-    @Operation(summary = "Update attraction visit time under trip", responses = {
-            @ApiResponse(description = "Attraction visit time updated successfully", responseCode = "204"),
+    @Operation(summary = "Update attraction visit duration under trip", responses = {
+            @ApiResponse(description = "Attraction visit duration updated successfully", responseCode = "204"),
+            @ApiResponse(description = "Missing or invalid visit duration", responseCode = "400", content =
+                    {@Content(mediaType = "application/json", schema =
+                    @Schema(implementation = ErrorResponse.class))}),
             @ApiResponse(description = "Attraction not found under trip", responseCode = "404", content =
                     {@Content(mediaType = "application/json", schema =
                     @Schema(implementation = ErrorResponse.class))})
     })
     public void updateAttractionVisitTime(@PathVariable Long id, @PathVariable Long attractionId,
             @RequestBody @Valid UpdateTripAttractionVisitTimeRequest request) {
-        tripService.updateAttractionVisitTime(id, attractionId, request.visitTime());
+        tripService.updateAttractionVisitDuration(id, attractionId, request.toDomain());
     }
 
     @PutMapping("/{id:\\d+}/attractions/{attractionId:\\d+}/note")

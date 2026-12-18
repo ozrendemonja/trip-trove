@@ -5,6 +5,7 @@ import com.triptrove.manager.application.dto.ItineraryAlternativePreviewResponse
 import com.triptrove.manager.application.dto.ItineraryBoundaryRemovalResponse;
 import com.triptrove.manager.application.dto.ItineraryStayPreviewResponse;
 import com.triptrove.manager.application.dto.ItineraryTransferRemovalResponse;
+import com.triptrove.manager.application.dto.VisitDurationDTO;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
 import com.triptrove.manager.domain.model.ItineraryDayMoveDetails;
 import com.triptrove.manager.domain.model.ItineraryMoveStartChoices;
@@ -44,8 +45,11 @@ public record ErrorResponse(ErrorCodeResponse errorCode, String errorMessage,
                             ItineraryBoundaryRemovalResponse boundaryRemoval,
                             @JsonInclude(JsonInclude.Include.NON_NULL)
                             @Schema(description = "Clock choices, stay and timing changes, or a blocker for a day move.")
-                            ItineraryDayMoveDetails dayMovePreview) {
+                            ItineraryDayMoveDetails dayMovePreview,
+                            @JsonInclude(JsonInclude.Include.NON_NULL)
+                            @Schema(description = "Current visit duration when a planned length or member contribution is out of range.")
+                            VisitDurationDTO visitDuration) {
     public ErrorResponse(ErrorCodeResponse errorCode, String errorMessage) {
-        this(errorCode, errorMessage, null, null, null, null, null, null, null, null, null, null);
+        this(errorCode, errorMessage, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

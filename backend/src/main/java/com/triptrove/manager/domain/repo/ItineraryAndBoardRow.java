@@ -40,7 +40,7 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                                    Integer cityId, Long mainAttractionId,
                                    TripAttractionGroup boardColumn, Boolean mustVisit, AttractionCategory category,
                                    String infoFrom,
-                                   String workingHours, String visitDuration, String tripNote, LocalDateTime permanentlyClosedAt,
+                                   String workingHours, VisitDuration visitDuration, String tripNote, LocalDateTime permanentlyClosedAt,
                                    Long entryId, LocalDate entryDate, Integer entryPosition, Boolean entryFixedStart,
                                    ItineraryTiming entryTiming, Boolean entryIncludedInLastCheck,
                                    ItineraryTransfer entryTransfer, Boolean transferChangedSinceCheck,
@@ -110,10 +110,9 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
             warnings.add(EntryWarning.PERMANENTLY_CLOSED);
         }
         if (allocatedMinutes != null) {
-            var sourceRange = VisitDuration.parse(visitDuration);
-            if (sourceRange.isEmpty()) {
+            if (visitDuration == null) {
                 warnings.add(EntryWarning.UNUSABLE_SOURCE_DURATION);
-            } else if (!sourceRange.get().contains(allocatedMinutes)) {
+            } else if (!visitDuration.contains(allocatedMinutes)) {
                 warnings.add(EntryWarning.PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE);
             }
         }

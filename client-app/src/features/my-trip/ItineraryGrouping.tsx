@@ -27,8 +27,11 @@ import type {
   GetItineraryResponse,
   ItineraryBoundaryRemovalResponse,
   ItineraryTransferRemovalResponse,
-  UnscheduledAttraction
+  UnscheduledAttraction,
+  VisitDurationDto
 } from "../../clients/manager";
+import { attractionTimeCopy } from "../AI-table/components/AttractionTimeEditor";
+import { parseVisitDuration } from "../AI-table/utils/AttractionTimes";
 import { readableFactValue, TripAttractionNote } from "./AttractionFactsDialog";
 import { useClasses } from "./Itinerary.styles";
 import {
@@ -57,7 +60,6 @@ import {
   isMealEntry,
   type GroupHost
 } from "./itineraryEntries";
-import { hasVisitDurationFormat } from "./useItineraryScheduling";
 import type { ItineraryTimingEditing } from "./useItineraryTimingEdit";
 import { usePlanningDraft } from "./useTripPlanningWorkspace";
 
@@ -154,7 +156,8 @@ interface JoinChoice {
   candidate: Candidate;
   trigger?: HTMLButtonElement;
   needsDuration: boolean;
-  visitDuration?: string;
+  durationInput?: string;
+  visitDuration?: VisitDurationDto;
   sourceEntryTransfers: ItineraryTransferRemovalResponse[];
   boundaryRemoval?: ItineraryBoundaryRemovalResponse;
   message?: string;
@@ -177,7 +180,7 @@ interface ItineraryGrouping {
 
 export function useItineraryGrouping(
   editing: ItineraryTimingEditing,
-  onDurationCorrected: (attractionId: number, duration: string) => void,
+  onDurationCorrected: (attractionId: number, duration: VisitDurationDto) => void,
   onSaved: (message: string) => void
 ): ItineraryGrouping {
   const [choice, setChoice] = useState<JoinChoice>();
@@ -298,7 +301,7 @@ export function useItineraryGrouping(
         needsDuration:
           !isMealEntry(host) &&
           !sourcePosition &&
-          !hasVisitDurationFormat(candidate.attraction.visitDuration),
+          candidate.attraction.visitDuration === undefined,
         boundaryRemoval: sourcePosition?.boundaryRemoval,
         sourceEntryTransfers: sourcePosition
           ? transfersForEntryRemoval(route, route.indexOf(candidate.attraction))
@@ -307,10 +310,15 @@ export function useItineraryGrouping(
       if (sourcePosition || next.needsDuration) setChoice(next);
       else submit(next);
     },
-    changeDuration: (visitDuration: string): void => {
+    changeDuration: (durationInput: string): void => {
       if (!choice || pending) return;
       editing.discardRejection(choice.host.entryId, "join");
-      setChoice({ ...choice, visitDuration, message: undefined });
+      setChoice({
+        ...choice,
+        durationInput,
+        visitDuration: parseVisitDuration(durationInput),
+        message: undefined
+      });
     },
     submit: (): void => {
       if (choice) submit(choice);
@@ -606,12 +614,13 @@ export function JoinAttractionDialog({
     needsDuration,
     sourceEntryTransfers,
     boundaryRemoval,
+    durationInput,
     visitDuration
   } = choice;
   const { attraction, sourcePosition } = candidate;
   if (!(sourcePosition || needsDuration || pending?.recovery || message))
     return null;
-  const valid = !needsDuration || hasVisitDurationFormat(visitDuration);
+  const valid = !needsDuration || !!visitDuration;
 
   return (
     <Dialog open onOpenChange={(_event, { open }) => !open && cancel()}>
@@ -680,10 +689,14 @@ export function JoinAttractionDialog({
                   label="Visit duration"
                   required
                   hint="For example: 5m, 30-45m, or 0m for a brief stop."
+                  validationMessage={
+                    durationInput?.trim() && !visitDuration
+                      ? attractionTimeCopy["visit-time"].invalid
+                      : undefined
+                  }
                 >
                   <Input
-                    value={visitDuration ?? ""}
-                    maxLength={64}
+                    value={durationInput ?? ""}
                     disabled={!!pending}
                     onChange={(_event, { value }) => changeDuration(value)}
                   />

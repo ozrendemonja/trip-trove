@@ -188,7 +188,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 attraction.id, attraction.name, city.name, region.name, country.name, city.id, main.id,
                 tripAttraction.attractionGroup,
                 tripAttraction.mustVisit, attraction.category, provider.sourceName,
-                tripAttraction.workingHours, tripAttraction.visitTime, tripAttraction.note,
+                tripAttraction.workingHours, tripAttraction.visitDuration, tripAttraction.note,
                 attraction.permanentlyClosedAt, entry.id, entry.timing.date, entry.position, entry.fixedStart,
                 entry.timing, entry.includedInLastCheck, entry.outgoingTransfer, entry.transferChangedSinceCheck,
                 entry.startChangedSinceCheck,

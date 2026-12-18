@@ -4,8 +4,10 @@ import type {
   ItineraryItemFields,
   ItineraryStayFields,
   TransportItemFields,
-  TypedItineraryEntryResponse
+  TypedItineraryEntryResponse,
+  VisitDurationDto
 } from "../../clients/manager";
+import { sameVisitDuration } from "../AI-table/utils/AttractionTimes";
 import {
   EntryEditError,
   saveEntryEdit,
@@ -50,7 +52,7 @@ type InitialZoneEdit = { action: "initial-zone"; timeZone: string };
 type VisitDurationEdit = {
   action: "visit-duration";
   attractionId: number;
-  duration: string;
+  duration: VisitDurationDto | null;
 };
 export const visitDurationKey = (
   attractionId: number
@@ -137,7 +139,7 @@ export interface ItineraryTimingEditing {
   ) => Promise<EntryEditError | undefined>;
   saveVisitDuration: (
     attractionId: number,
-    duration: string,
+    duration: VisitDurationDto | null,
     onReload: PendingEdit["onReload"]
   ) => Promise<EntryEditError | undefined>;
   inspect: () => Promise<void>;
@@ -309,7 +311,7 @@ function editIsReflected(
     if (edit.action === "visit-duration") {
       const target = locateAttraction(saved, edit.attractionId);
       return (
-        !!target && (target.attraction.visitDuration ?? "") === edit.duration
+        !!target && sameVisitDuration(target.attraction.visitDuration, edit.duration)
       );
     }
     if (edit.action === "add-item") {
@@ -633,7 +635,7 @@ export function useItineraryTimingEdit(
             const { attractionId, duration } = proposal.edit;
             return savePlanningChange(
               tripId,
-              { type: "visit-time", attractionId, visitTime: duration || null },
+              { type: "visit-time", attractionId, visitDuration: duration },
               AbortSignal.timeout(PLANNING_REQUEST_TIMEOUT_MS),
               review
             );

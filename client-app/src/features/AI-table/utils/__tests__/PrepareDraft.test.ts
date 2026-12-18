@@ -17,7 +17,6 @@ const attraction = (id: number): Attraction => ({
   category: "HISTORIC_SITE",
   infoFrom: "Guide",
   note: `Trip note ${id}`,
-  VisitTime: ""
 });
 
 const board = (

@@ -11,6 +11,7 @@ import {
   type LocationResponse,
   type TripRangeImpactResponse,
   type UpdateTripRangeRequest,
+  type VisitDurationDto,
   GetTripResponse
 } from "../../../clients/manager";
 import { client } from "../../../clients/manager";
@@ -56,7 +57,7 @@ export interface TripAttractionFromServer {
   reviewNote?: string;
   attractionGroup: TripAttractionGroup;
   workingHours?: string;
-  visitTime?: string;
+  visitDuration?: VisitDurationDto;
   wouldVisitAgain?: boolean;
 }
 

@@ -1,5 +1,6 @@
 import {
   interpretAttractionTime,
+  parseVisitDuration,
   rankWorkingHours,
   type AttractionTimeField
 } from "../AttractionTimes";
@@ -55,23 +56,35 @@ test.each([
 });
 
 test.each([
-  ["45", "45m"],
-  ["45m", "45m"],
-  ["45 min", "45m"],
-  ["90 min", "1h 30m"],
-  ["1:30", "1h 30m"],
-  ["1.5h", "1h 30m"],
-  ["1 sat 30 min", "1h 30m"],
-  ["30\u201345 min", "30m-45m"],
-  ["2-3h", "2h-3h"],
-  ["1h 30m-2h", "1h 30m-2h"],
-  ["2.05h", "2h 3m"],
-  ["24h 45m", "24h 45m"],
-  ["0m", "0m"]
-])("interprets '%s' as visit duration '%s'", (input, visitTime) => {
+  ["45", "45m", 45, 45],
+  ["45m", "45m", 45, 45],
+  ["45 min", "45m", 45, 45],
+  ["45-45m", "45m", 45, 45],
+  ["90", "1h 30m", 90, 90],
+  ["90 min", "1h 30m", 90, 90],
+  ["90m", "1h 30m", 90, 90],
+  ["1:30", "1h 30m", 90, 90],
+  ["1.5h", "1h 30m", 90, 90],
+  ["1,5h", "1h 30m", 90, 90],
+  ["1 sat 30 min", "1h 30m", 90, 90],
+  ["1,25h", "1h 15m", 75, 75],
+  ["120 min", "2h", 120, 120],
+  ["30\u201345 min", "30m-45m", 30, 45],
+  ["45-60 min", "45m-1h", 45, 60],
+  ["1-2h", "1h-2h", 60, 120],
+  ["2-3h", "2h-3h", 120, 180],
+  ["1h 30m-2h", "1h 30m-2h", 90, 120],
+  ["45m-1h 30m", "45m-1h 30m", 45, 90],
+  ["2.05h", "2h 3m", 123, 123],
+  ["24h 45m", "24h 45m", 1485, 1485],
+  ["0", "0m", 0, 0],
+  ["0m", "0m", 0, 0],
+  ["0-5m", "0m-5m", 0, 5]
+])("interprets '%s' as '%s' with both inclusive bounds", (input, label, minMinutes, maxMinutes) => {
+  expect(parseVisitDuration(input)).toEqual({ minMinutes, maxMinutes });
   expect(interpretAttractionTime("visit-time", input, [])).toEqual({
     kind: "ready",
-    value: visitTime
+    value: label
   });
 });
 
@@ -79,9 +92,14 @@ test.each([
   "75-30 min",
   "-5m",
   "0.01h",
+  "0.5 min",
+  "30-45",
+  "00-24",
+  "2147483648m",
   "Ask at the desk",
   "09-12 \u00b7 13-17"
 ])("does not infer a visit duration from '%s'", (input) => {
+  expect(parseVisitDuration(input)).toBeUndefined();
   expect(interpretAttractionTime("visit-time", input, [])).toEqual({
     kind: "invalid"
   });

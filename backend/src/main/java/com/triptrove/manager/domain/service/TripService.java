@@ -46,7 +46,7 @@ public interface TripService {
 
     void updateAttractionWorkingHours(Long tripId, Long attractionId, String workingHours);
 
-    void updateAttractionVisitTime(Long tripId, Long attractionId, String visitTime);
+    void updateAttractionVisitDuration(Long tripId, Long attractionId, VisitDuration visitDuration);
 
     void updateAttractionNote(Long tripId, Long attractionId, String note);
 

@@ -4,7 +4,7 @@ import { Edit16Regular } from "@fluentui/react-icons";
 import "../styles/AttractionItem.css";
 import { usePlanningDraft } from "../../my-trip/useTripPlanningWorkspace";
 import type { AttractionItemProps } from "./AttractionItem.types";
-import type { AttractionTimeField } from "../utils/AttractionTimes";
+import { formatVisitDuration, type AttractionTimeField } from "../utils/AttractionTimes";
 import {
   AttractionTimeEditor,
   attractionTimeCopy
@@ -28,12 +28,10 @@ export const starActionLabel = (mustVisit: boolean): string =>
 const timeFields = [
   {
     field: "working-hours",
-    property: "workingHours",
     add: "+ hours"
   },
   {
     field: "visit-time",
-    property: "VisitTime",
     add: "+ visit"
   }
 ] as const;
@@ -156,7 +154,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   const canEditTimes = showTimeControls && !readOnly;
   const showVisitTiming =
     !isFoodOrDrink(attraction.category) &&
-    (attraction.workingHours || attraction.VisitTime || showTimeControls);
+    (attraction.workingHours || attraction.visitDuration || showTimeControls);
 
   return (
     <div className={containerClasses}>
@@ -320,7 +318,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
               hasSavedValue={
                 timeEdit.field === "working-hours"
                   ? !!attraction.workingHours
-                  : !!attraction.VisitTime
+                  : !!attraction.visitDuration
               }
               onSave={(value) => {
                 if (onUpdateTime?.(timeEdit.field, value)) finishTimeEdit();
@@ -343,8 +341,10 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
               }}
             />
           ) : (
-            timeFields.map(({ field, property, add }) => {
-              const value = attraction[property];
+            timeFields.map(({ field, add }) => {
+              const value = field === "working-hours"
+                ? attraction.workingHours
+                : formatVisitDuration(attraction.visitDuration);
               const name = attractionTimeCopy[field].label.toLowerCase();
               const action = `${value ? "Edit" : "Add"} ${name}`;
               return (

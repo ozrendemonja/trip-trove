@@ -74,7 +74,10 @@ import {
   type BoardPlacement
 } from "../utils/PrepareDraft";
 import {
+  formatVisitDuration,
+  parseVisitDuration,
   rankWorkingHours,
+  sameVisitDuration,
   type AttractionTimeField
 } from "../utils/AttractionTimes";
 
@@ -96,7 +99,7 @@ function cardFieldsFor(change: CardEdit): Partial<Attraction> {
     case "working-hours":
       return { workingHours: change.workingHours ?? undefined };
     case "visit-time":
-      return { VisitTime: change.visitTime ?? "" };
+      return { visitDuration: change.visitDuration ?? undefined };
   }
 }
 
@@ -133,7 +136,7 @@ function savedBoardIncludes(
     case "note":
       return (item.note ?? "") === (change.note ?? "");
     case "visit-time":
-      return (item.visitTime ?? "") === (change.visitTime ?? "");
+      return sameVisitDuration(item.visitDuration, change.visitDuration);
     case "working-hours":
       return (item.workingHours ?? "") === (change.workingHours ?? "");
     case "move": {
@@ -460,7 +463,9 @@ const Board: React.FC<BoardProps> = ({
       attractionId: rejectedChange.attractionId,
       field: rejectedChange.type,
       value:
-        remaining.workingHours ?? remaining.VisitTime ?? remaining.note ?? ""
+        remaining.workingHours ??
+        remaining.note ??
+        formatVisitDuration(remaining.visitDuration)
     };
   }, [rejectedChange]);
   const commitRemoval = useCallback(
@@ -858,18 +863,24 @@ const Board: React.FC<BoardProps> = ({
     task: Attraction,
     field: AttractionTimeField,
     value: string | null
-  ): boolean =>
-    field === "working-hours"
-      ? editAttraction(
-          task,
-          { type: field, attractionId: task.id, workingHours: value },
-          `Working hours: ${value ?? "(empty)"}`
-        )
-      : editAttraction(
-          task,
-          { type: field, attractionId: task.id, visitTime: value },
-          `Visit duration: ${value ?? "(empty)"}`
-        );
+  ): boolean => {
+    if (field === "working-hours") {
+      return editAttraction(
+        task,
+        { type: field, attractionId: task.id, workingHours: value },
+        `Working hours: ${value ?? "(empty)"}`
+      );
+    }
+    const visitDuration = value === null ? null : parseVisitDuration(value);
+    if (visitDuration === undefined) {
+      throw new Error("Cannot save an invalid visit duration.");
+    }
+    return editAttraction(
+      task,
+      { type: field, attractionId: task.id, visitDuration },
+      `Visit duration: ${value ?? "(empty)"}`
+    );
+  };
 
   const toggleAttractionPermanentlyClosed = useCallback(
     (attractionId: number, isClosed: boolean) => {
@@ -1164,7 +1175,7 @@ const Board: React.FC<BoardProps> = ({
                   mustVisit: removed.task.mustVisit,
                   note: removed.task.note,
                   workingHours: removed.task.workingHours,
-                  VisitTime: removed.task.VisitTime
+                  visitDuration: removed.task.visitDuration
                 }
               : incomingTask;
             let city = next.find((item) => item.name === sourceCity.name);
@@ -1414,7 +1425,7 @@ const Board: React.FC<BoardProps> = ({
               ...column,
               tasks: column.tasks.map((task) =>
                 task.id === attractionId
-                  ? { ...task, VisitTime: duration }
+                  ? { ...task, visitDuration: duration ?? undefined }
                   : task
               )
             }))

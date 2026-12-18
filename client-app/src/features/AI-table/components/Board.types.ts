@@ -1,3 +1,4 @@
+import type { VisitDurationDto } from "../../../clients/manager";
 import type {
   Attraction,
   AttractionReviewData,
@@ -40,7 +41,7 @@ export interface PrepareBoardHandle {
     anchorId: number,
     side: "before" | "after"
   ) => Promise<boolean>;
-  reflectSavedVisitDuration: (attractionId: number, duration: string) => void;
+  reflectSavedVisitDuration: (attractionId: number, duration: VisitDurationDto | null) => void;
 }
 
 export interface BoardProps {

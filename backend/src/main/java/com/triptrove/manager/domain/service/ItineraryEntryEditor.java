@@ -328,13 +328,15 @@ public class ItineraryEntryEditor {
         if (host.entry().isMeal()) {
             throw separateMealDuration();
         }
-        var visitDuration = VisitDuration.parse(grouped.visitDuration()).orElseThrow(() ->
-                new BaseApiException("No valid source duration for grouped attraction", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
-                        ItineraryTimingIssue.MISSING_GROUPED_VISIT_DURATION, grouped.name()));
+        var visitDuration = grouped.visitDuration();
+        if (visitDuration == null) {
+            throw new BaseApiException("No valid source duration for grouped attraction", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
+                    ItineraryTimingIssue.MISSING_GROUPED_VISIT_DURATION, grouped.name());
+        }
         if (!visitDuration.contains(minutes)) {
             throw new BaseApiException("Replacement contribution outside member source range",
                     ITINERARY_PLANNED_LENGTH_NOT_ALLOWED, ItineraryTimingIssue.GROUP_CONTRIBUTION,
-                    grouped.name(), grouped.visitDuration());
+                    grouped.name(), visitDuration);
         }
         applyNewTiming(itinerary, host, hostTimingWithContribution(host, minutes - member.contributionMinutes()));
         member.changeContributionMinutes(minutes);
@@ -519,7 +521,7 @@ public class ItineraryEntryEditor {
     }
 
     public void joinAttraction(long tripId, long hostEntryId, long attractionId, Long sourceEntryId,
-                               String visitDuration, List<ItineraryTransferSummary> transfersToRemoveWithSourceEntry,
+                               VisitDuration visitDuration, List<ItineraryTransferSummary> transfersToRemoveWithSourceEntry,
                                String boundaryApproval, ItineraryZoneReview review) {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var host = findEntry(itinerary, tripId, hostEntryId);
@@ -608,7 +610,7 @@ public class ItineraryEntryEditor {
 
     private void joinUnscheduledAttraction(long tripId, List<ItineraryTimingEditSummary> itinerary,
                                            ItineraryTimingEditSummary host, long attractionId,
-                                           SchedulingSummary attraction, String visitDuration,
+                                           SchedulingSummary attraction, VisitDuration visitDuration,
                                            List<ItineraryTransferSummary> transfersToRemoveWithSourceEntry) {
         ItineraryTransferRemovalSummary.requireListed(List.of(), transfersToRemoveWithSourceEntry);
         if (host.entry().isMeal()) {
@@ -618,17 +620,18 @@ public class ItineraryEntryEditor {
             addGroupedAttraction(tripId, attractionId, host, 0, null);
             return;
         }
-        var contribution = attraction.resolveVisitDurationMinutes(visitDuration);
+        var resolved = attraction.resolveVisitDuration(visitDuration);
+        var contribution = resolved.maximumMinutes();
         applyNewTiming(itinerary, host, hostTimingWithContribution(host, contribution));
         if (visitDuration != null) {
-            tripAttractions.correctSchedulingDuration(attraction.tripAttractionId(), visitDuration);
+            tripAttractions.correctSchedulingDuration(attraction.tripAttractionId(), resolved);
         }
         addGroupedAttraction(tripId, attractionId, host, contribution, null);
     }
 
     private void joinScheduledAttraction(long tripId, List<ItineraryTimingEditSummary> itinerary,
                                          ItineraryTimingEditSummary host, ItineraryTimingEditSummary sourceEntry,
-                                         String visitDuration,
+                                         VisitDuration visitDuration,
                                          List<ItineraryTransferSummary> transfersToRemoveWithSourceEntry,
                                          String boundaryApproval, ItineraryZoneReview review) {
         if (visitDuration != null) {
@@ -1251,9 +1254,11 @@ public class ItineraryEntryEditor {
             return;
         }
 
-        var visitDuration = VisitDuration.parse(entry.visitDuration()).orElseThrow(() ->
-                new BaseApiException("No valid source duration for edited entry", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
-                        ItineraryTimingIssue.MISSING_VISIT_DURATION, entry.name()));
+        var visitDuration = entry.visitDuration();
+        if (visitDuration == null) {
+            throw new BaseApiException("No valid source duration for edited entry", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
+                    ItineraryTimingIssue.MISSING_VISIT_DURATION, entry.name());
+        }
         var hostMinutes = plannedMinutes - entry.contributionMinutes();
         if (hostMinutes < visitDuration.minimumMinutes() || hostMinutes > visitDuration.maximumMinutes()) {
             if (entry.lastMemberPosition() > 0) {
@@ -1263,7 +1268,7 @@ public class ItineraryEntryEditor {
                         visitDuration.maximumMinutes() + entry.contributionMinutes());
             }
             throw new BaseApiException("Replacement length outside source range", ITINERARY_PLANNED_LENGTH_NOT_ALLOWED,
-                    entry.name(), entry.visitDuration());
+                    entry.name(), visitDuration);
         }
     }
 

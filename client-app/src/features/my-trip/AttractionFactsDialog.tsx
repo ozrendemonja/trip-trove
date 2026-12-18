@@ -24,11 +24,17 @@ import {
   type ReactElement,
   type ReactNode
 } from "react";
+import type { VisitDurationDto } from "../../clients/manager";
 import { PermanentlyClosedSince } from "../../shared/attraction-status/PermanentlyClosedStatus";
 import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
 import type { Attraction } from "../continent/domain/Attraction.types";
 import { getAttractionById } from "../continent/infra/ManagerApi";
 import "../AI-table/styles/AttractionItem.css";
+import {
+  formatVisitDuration,
+  parseVisitDuration,
+  sameVisitDuration
+} from "../AI-table/utils/AttractionTimes";
 import { useClasses } from "./Itinerary.styles";
 import type { ItineraryAttraction } from "./itineraryEntries";
 import { elapsedMinutes } from "./itineraryClocks";
@@ -164,7 +170,7 @@ export function AttractionFactsDialog({
   importance: string;
   editing: ItineraryTimingEditing;
   blocked: boolean;
-  onDurationSaved: (duration: string) => void;
+  onDurationSaved: (duration: VisitDurationDto | null) => void;
   onClose: () => void;
   onEditTripData: () => void;
 }): ReactElement {
@@ -173,9 +179,10 @@ export function AttractionFactsDialog({
   const formId = useId();
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState<string>();
-  const duration = (draft ?? visitDuration ?? "").trim();
-  const changed =
-    draft !== undefined && duration !== (visitDuration?.trim() ?? "");
+  const recorded = formatVisitDuration(visitDuration);
+  const changed = draft !== undefined && draft !== recorded;
+  const parsed = changed ? parseVisitDuration(draft) : undefined;
+  const invalid = !!draft?.trim() && changed && !parsed;
   const durationEditKey = visitDurationKey(attractionId);
   const pending =
     editing.pending && editKind(editing.pending.edit) === durationEditKey
@@ -195,8 +202,12 @@ export function AttractionFactsDialog({
     if (rejection) editing.discardRejection(undefined, durationEditKey);
     onClose();
   };
-  const save = (): void => {
-    if (blocked || !changed) return;
+  const save = (duration: VisitDurationDto | null): void => {
+    if (blocked || pending) return;
+    if (sameVisitDuration(duration, visitDuration)) {
+      setDraft(undefined);
+      return;
+    }
     setError(undefined);
     void editing
       .saveVisitDuration(
@@ -208,8 +219,23 @@ export function AttractionFactsDialog({
       )
       .then((failure) => setError(failure?.message));
   };
+  const saveDraft = (): void => {
+    if (parsed) save(parsed);
+  };
   usePlanningDraft(changed, cancel);
-  useSaveShortcut(save, changed);
+  useSaveShortcut(saveDraft, changed);
+  const allocations: Fact[] = [];
+  if ("timing" in attraction) {
+    const planned = elapsedMinutes(attraction.timing.start, attraction.timing.end);
+    allocations.push(["Planned length", `${planned} min`]);
+    if (attraction.groupedAttractions?.length) {
+      const contributions = attraction.groupedAttractions.reduce(
+        (total, member) => total + member.contributionMinutes,
+        0
+      );
+      allocations.push(["Host allocation", `${planned - contributions} min`]);
+    }
+  }
   const [catalogue, setCatalogue] = useState<CatalogueRead>({
     status: "loading"
   });
@@ -273,17 +299,20 @@ export function AttractionFactsDialog({
                   id={formId}
                   onSubmit={(event) => {
                     event.preventDefault();
-                    save();
+                    saveDraft();
                   }}
                 >
                   <Field
                     label="Visit duration"
-                    hint="Suggested time, e.g. 1h 30m-2h. Changing it does not change the scheduled length."
+                    hint="An estimate, e.g. 1h 30m-2h. Starts, planned lengths and grouped contributions stay fixed."
+                    validationState={invalid ? "error" : undefined}
+                    validationMessage={
+                      invalid ? "Enter a whole-minute duration or range, for example 45 min." : undefined
+                    }
                   >
                     <Input
-                      value={draft ?? visitDuration ?? ""}
-                      maxLength={64}
-                      readOnly={blocked}
+                      value={draft ?? recorded}
+                      readOnly={blocked || !!pending}
                       onChange={(_event, { value }) => {
                         setDraft(value);
                         setError(undefined);
@@ -302,16 +331,8 @@ export function AttractionFactsDialog({
                 </form>
               )}
             </FactsSection>
-            {"timing" in attraction && (
-              <FactsSection
-                title="Entry data"
-                facts={[
-                  [
-                    "Planned length",
-                    `${elapsedMinutes(attraction.timing.start, attraction.timing.end)} min`
-                  ]
-                ]}
-              />
+            {allocations.length > 0 && (
+              <FactsSection title="Entry data" facts={allocations} />
             )}
             {!mealMember && "contributionMinutes" in attraction && (
               <FactsSection
@@ -369,14 +390,22 @@ export function AttractionFactsDialog({
                 Inspect saved itinerary
               </Button>
             ) : (
-              <Button
-                appearance="primary"
-                form={formId}
-                type="submit"
-                disabled={blocked || !changed}
-              >
-                {pending?.activity ? "Saving..." : "Save"}
-              </Button>
+              !mealMember && (
+                <>
+                  {visitDuration && (
+                    <Button disabled={blocked || !!pending} onClick={() => save(null)}>
+                      Remove visit duration
+                    </Button>
+                  )}
+                  <Button
+                    form={formId}
+                    type="submit"
+                    disabled={blocked || !!pending || !parsed}
+                  >
+                    {pending?.activity ? "Saving..." : parsed ? `Save ${formatVisitDuration(parsed)}` : "Save"}
+                  </Button>
+                </>
+              )
             )}
           </DialogActions>
         </DialogBody>

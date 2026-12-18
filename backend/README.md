@@ -33,6 +33,11 @@ Run the same backend validation used by CI:
 CI sets `TRIPTROVE_CONSOLE_LOG_LEVEL=WARN` for the Gradle build, keeping
 warnings and errors in test console output without changing local or file logging.
 
+The typed visit-duration work is pre-cutover. Its PostgreSQL columns and
+constraint are available only in the isolated integration-test changelog.
+Do not run this revision against a live database or deploy it by itself;
+the coordinated trip-facts cutover owns the production schema and conversion.
+
 ## Trip Planning Writes
 
 MVP assumes one user editing a trip in one browser tab. Concurrent editing
@@ -96,8 +101,29 @@ Transfer distance is optional, non-negative and recorded in kilometres to
 metre precision. Unmeasured walking transfers contribute a display-only
 estimate at 4.5 km/h; an explicitly entered zero is retained as zero.
 
+`PUT /trips/{id}/attractions/{attractionId}/visit-time` replaces only that
+trip attraction's visit duration. The required `visitDuration` field takes
+`{"minMinutes":45,"maxMinutes":60}` (inclusive, nonnegative integers) or
+explicit `null` to remove it. Equal bounds represent one length, including
+zero for a brief stop. The write returns `204` without reading the itinerary.
+Board, host, grouped and unscheduled reads omit `visitDuration` when absent.
+Replacing or removing the estimate does not change saved starts, planned
+lengths or grouped contributions.
+
+When the estimate is missing, `POST /trips/{tripId}/itinerary/attractions`
+and the grouped-attraction POST accept the same `visitDuration` object as
+a correction. Omit the field when not correcting; neither POST accepts
+`null` or text. The client interprets inputs such as `1h 30m` before sending
+the bounds. The server saves the correction only if the action succeeds.
+
+For `VISIT_DURATION` change notices, `baselineVisitDuration` and
+`currentVisitDuration` carry the same minute bounds when recorded. An
+out-of-range planned length or grouped contribution returns `400` with
+`visitDuration` alongside `errorCode` and `errorMessage`. The client formats
+the bounds for both notices and errors; it never parses the message.
+
 Each attraction entry and unscheduled card carries its trip-owned working
-hours, visit duration and trip note when recorded. Each attraction entry,
+hours and trip note when recorded. Each attraction entry,
 grouped attraction and unscheduled card also carries `infoFrom`, the
 catalogue's "Where information comes from", read in the same SELECT. The
 attraction facts
@@ -425,8 +451,8 @@ meals or returned to Unscheduled. Remove a member before assigning it a
 separate timed entry or changing its catalogue category to a non-food/drink
 category. For an attraction host, an eligible
 unscheduled attraction contributes its trip visit duration's upper bound, including an
-explicit zero for a brief stop. Supply `visitDuration` only when correcting an
-unusable source duration; the correction and join save together.
+explicit zero for a brief stop. Supply `visitDuration` only when correcting a
+missing estimate for an unscheduled member.
 
 If the attraction already has its own itinerary entry, send that entry's ID
 as `sourceEntryId`. In `transfersToRemoveWithSourceEntry`, confirm only

@@ -65,7 +65,6 @@ export const makeAttraction = (id: number, name: string): Attraction => ({
   category: "POINT_OF_INTEREST_AND_LANDMARK",
   infoFrom: "",
   note: "",
-  VisitTime: ""
 });
 
 /** Locate an attraction card (its <li>) by the attraction's visible name. */

@@ -8,12 +8,9 @@ import {
   Text
 } from "@fluentui/react-components";
 import { useEffect, useId, useRef, type ReactElement } from "react";
+import { attractionTimeCopy } from "../AI-table/components/AttractionTimeEditor";
 import { useClasses } from "./Itinerary.styles";
-import {
-  type EntryDraft,
-  hasVisitDurationFormat,
-  type ItineraryScheduling
-} from "./useItineraryScheduling";
+import type { EntryDraft, ItineraryScheduling } from "./useItineraryScheduling";
 
 const timeZones = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 
@@ -71,7 +68,7 @@ export const ItineraryEntryDraft = ({
   const hasOtherInputs = durationRequired || zoneRequired;
   const valid =
     !!intent.startTime &&
-    (!durationRequired || hasVisitDurationFormat(intent.visitDuration)) &&
+    (!durationRequired || !!intent.visitDuration) &&
     (!zoneRequired || !!intent.timeZone?.trim());
 
   useEffect(() => {
@@ -133,10 +130,14 @@ export const ItineraryEntryDraft = ({
         <Field
           label="Visit duration"
           hint="Use hours and minutes, e.g. 45m or 1h-2h. Use 0m for a brief stop."
+          validationMessage={
+            draft.durationInput?.trim() && !intent.visitDuration
+              ? attractionTimeCopy["visit-time"].invalid
+              : undefined
+          }
         >
           <Input
-            value={intent.visitDuration ?? ""}
-            maxLength={64}
+            value={draft.durationInput ?? ""}
             disabled={disabled}
             onChange={(_event, { value }) =>
               scheduling.update("visitDuration", value)

@@ -356,7 +356,7 @@ class ItineraryTest extends AbstractIntegrationTest {
                 UPDATE attraction SET city_id = null WHERE id = 8;
                 UPDATE trip_attraction SET attraction_group = 'EXCLUDED' WHERE id = 5;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY' WHERE id IN (6, 7, 8);
-                UPDATE trip_attraction SET must_visit = false, visit_time = '45-60 min' WHERE id = 4;
+                UPDATE trip_attraction SET must_visit = false, visit_duration_min_minutes = 45, visit_duration_max_minutes = 60 WHERE id = 4;
                 UPDATE trip_attraction SET status = 'VISITED' WHERE id = 7;
                 UPDATE trip_attraction SET trip_id = 2 WHERE id = 9;
                 """).executeUpdate();
@@ -371,7 +371,8 @@ class ItineraryTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.unscheduledAttractions[1].attractionGroup").value("PRIMARY"))
                 .andExpect(jsonPath("$.unscheduledAttractions[1].mustVisit").value(false))
                 .andExpect(jsonPath("$.unscheduledAttractions[1].workingHours").value("09:00-17:00"))
-                .andExpect(jsonPath("$.unscheduledAttractions[1].visitDuration").value("45-60 min"))
+                .andExpect(jsonPath("$.unscheduledAttractions[1].visitDuration.minMinutes").value(45))
+                .andExpect(jsonPath("$.unscheduledAttractions[1].visitDuration.maxMinutes").value(60))
                 .andExpect(jsonPath("$.unscheduledAttractions[3].category").value("EATERY"))
                 .andExpect(jsonPath("$.unscheduledAttractions[3].attractionGroup").value("SECONDARY"));
     }

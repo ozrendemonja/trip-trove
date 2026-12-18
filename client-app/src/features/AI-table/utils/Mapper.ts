@@ -48,7 +48,7 @@ export function mapSavedTripAttractionsToBoard(
         ? `${item.optimalVisitPeriod.fromDate} - ${item.optimalVisitPeriod.toDate}`
         : undefined,
       workingHours: item.workingHours || undefined,
-      VisitTime: item.visitTime || ""
+      visitDuration: item.visitDuration
     });
     columns.set(columnTitle, tasks);
   }
@@ -154,7 +154,6 @@ export function mapAttractionToBoardTask(a: Attraction): BoardAttraction {
       ? `${a.optimalVisitPeriod.fromDate} - ${a.optimalVisitPeriod.toDate}`
       : undefined,
     workingHours: undefined,
-    VisitTime: ""
   };
 }
 

@@ -55,6 +55,8 @@ import com.triptrove.manager.application.dto.UpdateTripAttractionNoteRequest;
 import com.triptrove.manager.application.dto.UpdateTripAttractionVisitTimeRequest;
 import com.triptrove.manager.application.dto.UpdateTripAttractionWorkingHoursRequest;
 import com.triptrove.manager.application.dto.UpdateTripRangeRequest;
+import com.triptrove.manager.application.dto.VisitDurationDTO;
+import com.triptrove.manager.application.dto.error.ErrorResponse;
 import com.triptrove.manager.domain.model.ItineraryItemKind;
 import com.triptrove.manager.domain.model.TransferMode;
 import com.triptrove.manager.domain.model.TransportMode;
@@ -63,7 +65,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -79,11 +82,13 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static com.triptrove.manager.domain.model.WatchedSourceChangeSummary.Field.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.equalTo;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -112,9 +117,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         entityManager.createNativeQuery("""
                 UPDATE attraction SET name = 'Colosseum' WHERE id = 1;
                 UPDATE attraction SET name = 'Trevi Fountain' WHERE id = 2;
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '30m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 30, visit_duration_max_minutes = 30 WHERE attraction_id = 2;
                 """).executeUpdate();
         var colosseum = schedule(1, TODAY, "12:30");
         var before = saved().andReturn().getResponse().getContentAsString();
@@ -156,8 +161,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void boundaryTravelDerivesNewConnectionsWithoutChangingEitherPath() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction item SET visit_time = lengths.duration
-                FROM (VALUES (1, '50m'), (2, '110m'), (3, '45m'), (4, '120m'), (5, '110m')) AS lengths(id, duration)
+                UPDATE trip_attraction item SET visit_duration_min_minutes = lengths.duration,
+                    visit_duration_max_minutes = lengths.duration
+                FROM (VALUES (1, 50), (2, 110), (3, 45), (4, 120), (5, 110)) AS lengths(id, duration)
                 WHERE item.attraction_id = lengths.id;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false WHERE attraction_id = 5;
                 """).executeUpdate();
@@ -224,7 +230,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.alternatives[0].periodStart").value("2027-03-29T12:10+02:00"))
                 .andExpect(jsonPath("$.alternatives[0].periodEnd").value("2027-03-29T14:10+02:00"));
 
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("50-80m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(50, 80));
         putFact(ITINERARY + "/entries/" + a + "/end", new UpdateItineraryEntryEndRequest(TODAY, "12:30"));
         saved().andExpect(jsonPath("$.alternatives[0].split.entryId").value(a))
                 .andExpect(jsonPath("$.alternatives[0].split.position").value("DURING"))
@@ -236,9 +242,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void anOpenBoundaryTransferCannotBeStrandedByShorteningTheTrip() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '15m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 15, visit_duration_max_minutes = 15 WHERE attraction_id = 2;
                 """).executeUpdate();
         schedule(1, TODAY, "22:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "23:30", null, null), zoneReviewHeader("create-alternative"))
@@ -261,9 +267,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void addsAMealImmediatelyBeforeTheLockedFirstEntryOfAnAlternative() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '15m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 15, visit_duration_max_minutes = 15 WHERE attraction_id = 2;
                 """).executeUpdate();
         schedule(1, TODAY, "09:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "10:20", null, null), zoneReviewHeader("create-alternative"))
@@ -293,9 +299,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void movingAMealBeforeALockedFirstEntryWorksBackwardsAndKeepsBothPathsBoundaryTravel() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '4h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 240, visit_duration_max_minutes = 240 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '15m' WHERE attraction_id IN (2, 3);
+                    visit_duration_min_minutes = 15, visit_duration_max_minutes = 15 WHERE attraction_id IN (2, 3);
                 """).executeUpdate();
         schedule(1, TODAY, "09:00");
         var approval = zoneReviewHeader("create-alternative");
@@ -337,11 +343,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void alternativePeriodsReserveInternalGapsAndBoundaryTravelButCanTouch() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '4h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 240, visit_duration_max_minutes = 240 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '110m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 110, visit_duration_max_minutes = 110 WHERE attraction_id = 2;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '3m' WHERE attraction_id = 3;
+                    visit_duration_min_minutes = 3, visit_duration_max_minutes = 3 WHERE attraction_id = 3;
                 """).executeUpdate();
         schedule(1, TODAY, "11:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "12:10", null, null), zoneReviewHeader("create-alternative"))
@@ -385,11 +391,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void anAlternativeContinuesOnTheNextDateAndReservesItsMidnightGap() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '3h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 180, visit_duration_max_minutes = 180 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3, 4);
-                UPDATE trip_attraction SET visit_time = '40m' WHERE attraction_id = 2;
-                UPDATE trip_attraction SET visit_time = '5m' WHERE attraction_id IN (3, 4);
+                UPDATE trip_attraction SET visit_duration_min_minutes = 40, visit_duration_max_minutes = 40 WHERE attraction_id = 2;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 5, visit_duration_max_minutes = 5 WHERE attraction_id IN (3, 4);
                 """).executeUpdate();
         schedule(1, TODAY, "22:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "23:30", null, null), zoneReviewHeader("create-alternative"))
@@ -419,11 +425,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void insertingBetweenCrossDateTransferEndpointsRequiresConfirmingTheLoss() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3, 4);
-                UPDATE trip_attraction SET visit_time = '40m' WHERE attraction_id = 2;
-                UPDATE trip_attraction SET visit_time = '5m' WHERE attraction_id IN (3, 4);
+                UPDATE trip_attraction SET visit_duration_min_minutes = 40, visit_duration_max_minutes = 40 WHERE attraction_id = 2;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 5, visit_duration_max_minutes = 5 WHERE attraction_id IN (3, 4);
                 """).executeUpdate();
         schedule(1, TODAY, "22:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "23:30", null, null), zoneReviewHeader("create-alternative"))
@@ -461,11 +467,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void anEmptyAlternativeDateOnlyPushesAnUnlockedMovePastOvernightOccupancy() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3);
-                UPDATE trip_attraction SET visit_time = '690m' WHERE attraction_id = 2;
-                UPDATE trip_attraction SET visit_time = '60m', note = 'Keep the note' WHERE attraction_id = 3;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 690, visit_duration_max_minutes = 690 WHERE attraction_id = 2;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60, note = 'Keep the note' WHERE attraction_id = 3;
                 """).executeUpdate();
         var h = schedule(3, TODAY, "10:00");
         schedule(1, TODAY, "22:00");
@@ -497,11 +503,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void movingBeforeTheFirstEntryOfADateStartsAfterTheOvernightPredecessor() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3, 4);
-                UPDATE trip_attraction SET visit_time = '40m' WHERE attraction_id = 2;
-                UPDATE trip_attraction SET visit_time = '30m' WHERE attraction_id IN (3, 4);
+                UPDATE trip_attraction SET visit_duration_min_minutes = 40, visit_duration_max_minutes = 40 WHERE attraction_id = 2;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 30, visit_duration_max_minutes = 30 WHERE attraction_id IN (3, 4);
                 """).executeUpdate();
         var moved = schedule(4L, TODAY, "10:00");
         schedule(1L, TODAY, "22:00");
@@ -528,11 +534,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void extractingBeforeTheFirstEntryOfADateStartsAfterTheShortenedOvernightHost() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3, 4);
-                UPDATE trip_attraction SET visit_time = '40m' WHERE attraction_id = 2;
-                UPDATE trip_attraction SET visit_time = '30m' WHERE attraction_id IN (3, 4);
+                UPDATE trip_attraction SET visit_duration_min_minutes = 40, visit_duration_max_minutes = 40 WHERE attraction_id = 2;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 30, visit_duration_max_minutes = 30 WHERE attraction_id IN (3, 4);
                 """).executeUpdate();
         schedule(1L, TODAY, "22:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "23:30", null, null), zoneReviewHeader("create-alternative"))
@@ -563,10 +569,10 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         var repeat = beforeRepeat.plusDays(1);
         seedTrip(beforeRepeat, repeat);
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3);
-                UPDATE trip_attraction SET visit_time = '270m' WHERE attraction_id = 2;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 270, visit_duration_max_minutes = 270 WHERE attraction_id = 2;
                 """).executeUpdate();
         var h = schedule(3, beforeRepeat, "02:30");
         schedule(1, beforeRepeat, "22:00");
@@ -585,16 +591,16 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void anAlternativeCannotExpandThroughAnEqualOffsetZoneChangingJourney() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3);
-                UPDATE trip_attraction SET visit_time = '40m' WHERE attraction_id = 2;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 40, visit_duration_max_minutes = 40 WHERE attraction_id = 2;
                 """).executeUpdate();
         schedule(1, TODAY, "22:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "23:30", null, null), zoneReviewHeader("create-alternative"))
                 .andExpect(status().isNoContent());
         var sharedJourney = addJourney(TOMORROW, "00:30", "Europe/Belgrade", "Europe/Paris", 60);
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("40-90m"));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(40, 90));
         var before = saved().andExpect(jsonPath("$.alternatives[0].reunionEntryId").value(sharedJourney))
                 .andReturn().getResponse().getContentAsString();
         Number path = JsonPath.read(before, "$.alternatives[0].alternativeId");
@@ -619,9 +625,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void openAlternativeTravelMustFitWithinTheTrip(String direction, String clock) throws Exception {
         seedTrip(TODAY, TODAY);
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '1440m' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 1440, visit_duration_max_minutes = 1440 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '10m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 10, visit_duration_max_minutes = 10 WHERE attraction_id = 2;
                 """).executeUpdate();
         schedule(1, TODAY, "00:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, clock, null, null), zoneReviewHeader("create-alternative"))
@@ -643,9 +649,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void anAlternativeCannotSkipTheZoneChangingTransferBeforeItsReunion(String proposedStart) throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '60m' WHERE attraction_id IN (1, 2);
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60 WHERE attraction_id IN (1, 2);
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '40m' WHERE attraction_id = 3;
+                    visit_duration_min_minutes = 40, visit_duration_max_minutes = 40 WHERE attraction_id = 3;
                 """).executeUpdate();
         var from = schedule(1, TODAY, "09:00");
         var reunion = schedule(2, TODAY, "11:00");
@@ -674,9 +680,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void aDateWithNoStartsStillBelongsToAnOvernightAlternative() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '100m' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 100, visit_duration_max_minutes = 100 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '40m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 40, visit_duration_max_minutes = 40 WHERE attraction_id = 2;
                 """).executeUpdate();
         schedule(1, TODAY, "22:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "23:30", null, null), zoneReviewHeader("create-alternative"))
@@ -706,9 +712,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         var target = LocalDate.parse("2027-06-18");
         seedTrip(start, source);
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '60m' WHERE attraction_id IN (1, 2);
-                UPDATE trip_attraction SET visit_time = '15m', note = 'Use the west gate' WHERE attraction_id = 3;
-                UPDATE trip_attraction SET visit_time = '20m', attraction_group = 'SECONDARY', must_visit = false
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60 WHERE attraction_id IN (1, 2);
+                UPDATE trip_attraction SET visit_duration_min_minutes = 15, visit_duration_max_minutes = 15, note = 'Use the west gate' WHERE attraction_id = 3;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 20, visit_duration_max_minutes = 20, attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id = 4;
                 """).executeUpdate();
         var market = schedule(1, source, "09:00");
@@ -752,8 +758,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         var nextEmpty = TOMORROW.plusDays(1);
         seedTrip(TODAY, nextEmpty);
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '60m' WHERE attraction_id = 1;
-                UPDATE trip_attraction SET visit_time = '20m', attraction_group = 'SECONDARY', must_visit = false
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60 WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 20, visit_duration_max_minutes = 20, attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3);
                 """).executeUpdate();
         schedule(1, TODAY, "09:00");
@@ -780,7 +786,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void removingDayContentsUnschedulesAttractionsAndDeletesItineraryItems() throws Exception {
         seedTrip(TODAY, TOMORROW, 6);
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '30m';
+                UPDATE trip_attraction SET visit_duration_min_minutes = 30, visit_duration_max_minutes = 30;
                 UPDATE trip_attraction SET note = 'Use the west gate' WHERE attraction_id = 3;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false WHERE attraction_id = 4;
                 UPDATE attraction SET category = 'DRINK' WHERE id = 6;
@@ -924,8 +930,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void removingOneDayOfAnAlternativeKeepsTheOtherDayAndItsBoundaryTravel() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '60m' WHERE attraction_id = 1;
-                UPDATE trip_attraction SET visit_time = '20m', attraction_group = 'SECONDARY', must_visit = false
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60 WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 20, visit_duration_max_minutes = 20, attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3);
                 """).executeUpdate();
         schedule(1, TODAY, "09:00");
@@ -1008,7 +1014,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         var beforeDst = LocalDate.of(2027, 3, 27);
         var dst = beforeDst.plusDays(1);
         seedTrip(beforeDst, dst);
-        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_time = '40m' WHERE attraction_id = 1").executeUpdate();
+        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_duration_min_minutes = 40, visit_duration_max_minutes = 40 WHERE attraction_id = 1").executeUpdate();
         long journey = addJourney(beforeDst, "11:00", "Europe/Rome", "Europe/London", 60);
         schedule(1, dst, "00:50");
         var before = saved().andExpect(jsonPath("$.days[1].entries[0].timing.end").value(dst + "T02:30+01:00"))
@@ -1028,7 +1034,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         var beforeDst = LocalDate.of(2027, 10, 30);
         var dst = beforeDst.plusDays(1);
         seedTrip(beforeDst, dst);
-        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_time = '30m' WHERE attraction_id = 1").executeUpdate();
+        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_duration_min_minutes = 30, visit_duration_max_minutes = 30 WHERE attraction_id = 1").executeUpdate();
         long journey = addJourney(beforeDst, "11:00", "Europe/Rome", "Africa/Tunis", 60);
         var market = schedule(1, dst, "02:30");
         var before = saved().andReturn().getResponse().getContentAsString();
@@ -1131,11 +1137,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         var second = first.plusDays(1);
         seedTrip(first, second);
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '120m' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id IN (2, 3);
-                UPDATE trip_attraction SET visit_time = '180m' WHERE attraction_id = 2;
-                UPDATE trip_attraction SET visit_time = '5m' WHERE attraction_id IN (3, 4, 5);
+                UPDATE trip_attraction SET visit_duration_min_minutes = 180, visit_duration_max_minutes = 180 WHERE attraction_id = 2;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 5, visit_duration_max_minutes = 5 WHERE attraction_id IN (3, 4, 5);
                 """).executeUpdate();
         schedule(1, first, "22:00");
         var earlyReunion = schedule(4, second, "04:20");
@@ -1183,9 +1189,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void anItemAddedAfterAnEarlierDateRequestsAClockWhenThePositionSuppliesNone() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '20m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 20, visit_duration_max_minutes = 20 WHERE attraction_id = 2;
                 """).executeUpdate();
         schedule(1, TODAY, "22:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "23:30", null, null), zoneReviewHeader("create-alternative"))
@@ -1214,9 +1220,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void briefStopsCannotOpenTwoAlternativesAtTheSameInstant() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '0m' WHERE attraction_id IN (2, 3);
+                    visit_duration_min_minutes = 0, visit_duration_max_minutes = 0 WHERE attraction_id IN (2, 3);
                 """).executeUpdate();
         schedule(1, TODAY, "09:00");
         postSchedule(new ScheduleAttractionRequest(2L, TODAY, "10:00", null, null), zoneReviewHeader("create-alternative"))
@@ -1234,9 +1240,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void changingASavedStartConfirmsTheAlternativeAndDisconnectedTransferTogether() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '60m' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '15m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 15, visit_duration_max_minutes = 15 WHERE attraction_id = 2;
                 """).executeUpdate();
         var market = schedule(1, TODAY, "10:00");
         var garden = schedule(2, TODAY, "11:30");
@@ -1273,9 +1279,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void anAlternativeOutlivesItsOriginatorAndDisappearsOnlyWhenEmpty() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '60m' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '15m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 15, visit_duration_max_minutes = 15 WHERE attraction_id = 2;
                 """).executeUpdate();
         var market = schedule(1, TODAY, "10:00");
         var draft = new ScheduleAttractionRequest(2L, TODAY, "10:30", null, null);
@@ -1351,9 +1357,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void onlyIfPassingByAttractionsCanJoinOrKeepMembershipThroughBoardEdits() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '60m' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '15m' WHERE attraction_id IN (2, 3);
+                    visit_duration_min_minutes = 15, visit_duration_max_minutes = 15 WHERE attraction_id IN (2, 3);
                 """).executeUpdate();
         schedule(1, TODAY, "10:00");
         var candidate = new ScheduleAttractionRequest(4L, TODAY, "10:30", null, null);
@@ -1405,9 +1411,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void savesStayWithCheckInOnAlternativeAndCheckOutOnMainPath() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '60m' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '15m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 15, visit_duration_max_minutes = 15 WHERE attraction_id = 2;
                 """).executeUpdate();
         schedule(1, TODAY, "10:00");
         var draft = new ScheduleAttractionRequest(2L, TODAY, "10:30", null, null);
@@ -1434,9 +1440,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void requestingAnUnavailableAlternativeCannotSucceedAsAMainPathEdit() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '60m' WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 60, visit_duration_max_minutes = 60 WHERE attraction_id = 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
-                    visit_time = '15m' WHERE attraction_id = 2;
+                    visit_duration_min_minutes = 15, visit_duration_max_minutes = 15 WHERE attraction_id = 2;
                 """).executeUpdate();
         schedule(1, TODAY, "09:00");
         var garden = schedule(2, TODAY, "10:30");
@@ -1603,9 +1609,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(status().isNoContent());
         var newArrival = TODAY.plusDays(3);
         var newDeparture = newArrival.plusDays(1);
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 30));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(30, 30));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(30, 30));
         schedule(1, newArrival, "09:00");
         var garden = schedule(2, newArrival, "11:00");
         var park = schedule(3, newDeparture, "10:00");
@@ -1862,8 +1868,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void overnightVisitCountsOnlyOnItsStartDayWhileItsContinuationBoundsFreeTime() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2h' WHERE attraction_id = 1;
-                UPDATE trip_attraction SET visit_time = '30m' WHERE attraction_id = 2;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 120, visit_duration_max_minutes = 120 WHERE attraction_id = 1;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 30, visit_duration_max_minutes = 30 WHERE attraction_id = 2;
                 """).executeUpdate();
         schedule(1, TODAY, "23:00");
 
@@ -1883,8 +1889,10 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         entityManager.createNativeQuery("""
                 UPDATE attraction SET category = (CASE id WHEN 1 THEN 'HISTORIC_SITE' WHEN 2 THEN 'PARK'
                     WHEN 3 THEN 'ART_MUSEUM' ELSE 'EATERY' END) WHERE id BETWEEN 1 AND 5;
-                UPDATE trip_attraction SET visit_time = (CASE attraction_id WHEN 1 THEN '60m' WHEN 2 THEN '15m'
-                    WHEN 3 THEN '60m' WHEN 4 THEN '30m' ELSE '5m' END) WHERE attraction_id BETWEEN 1 AND 5;
+                UPDATE trip_attraction item SET visit_duration_min_minutes = lengths.duration,
+                    visit_duration_max_minutes = lengths.duration
+                FROM (VALUES (1, 60), (2, 15), (3, 60), (4, 30), (5, 5)) AS lengths(id, duration)
+                WHERE item.attraction_id = lengths.id;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false WHERE attraction_id = 3;
                 """).executeUpdate();
         var market = schedule(1, TODAY, "09:00");
@@ -1967,7 +1975,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void gettingAroundUsesMainPathTravelAndEstimatesOnlyUnmeasuredWalks() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '30m' WHERE attraction_id IN (1, 2, 3);
+                UPDATE trip_attraction SET visit_duration_min_minutes = 30, visit_duration_max_minutes = 30 WHERE attraction_id IN (1, 2, 3);
                 """).executeUpdate();
         var market = schedule(1, TODAY, "09:00");
         var garden = schedule(2, TODAY, "10:00");
@@ -2097,7 +2105,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         var second = first.plusDays(1);
         seedTrip(first, second);
         addJourney(second, "00:30", "Europe/Belgrade", "America/Los_Angeles", 15);
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(5, 5));
         postSchedule(new ScheduleAttractionRequest(1L, first, "15:50", null, null, "-08:00"))
                 .andExpect(status().isNoContent());
         var before = saved().andReturn().getResponse().getContentAsString();
@@ -2729,7 +2737,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void aMealThatDoesNotFitReportsTheLongestShorterLengthWithoutChangingTheDay(
             String fixedStart, int maximumPlannedMinutes) throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 30));
         var market = schedule(1, TODAY, "09:00");
         lock(schedule(2, TODAY, fixedStart));
         var before = saved().andReturn().getResponse().getContentAsString();
@@ -2805,8 +2813,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void mealInsertionConfirmsTheBrokenTransferAndPushesOnlyTheOverlappingStart() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 30));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(30, 30));
         var market = schedule(1, TODAY, "09:00");
         var garden = schedule(2, TODAY, "09:40");
         var park = schedule(3, TODAY, "10:30");
@@ -2952,7 +2960,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest(null));
         var meal = addMealOnEmptyDay(TODAY, "12:00", "Bistro", 40);
         var attractionHost = schedule(1, TOMORROW, "10:00");
-        badGroupRequest(join(meal, new JoinItineraryAttractionRequest(2L, null, "15m", null)),
+        badGroupRequest(join(meal, new JoinItineraryAttractionRequest(2L, null, new VisitDurationDTO(15, 15), null)),
                 "Dishes and drinks share the meal's time. Do not enter a separate duration.");
         join(meal, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
         var before = saved().andReturn().getResponse().getContentAsString();
@@ -2972,7 +2980,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.errorMessage").value("Enter the required details to add this attraction."))
                 .andExpect(jsonPath("$.schedulingInputs.requiredInputs", contains("VISIT_DURATION")));
-        postSchedule(new ScheduleAttractionRequest(2L, TOMORROW, "15:00", null, "15m")).andExpect(status().isNoContent());
+        postSchedule(new ScheduleAttractionRequest(2L, TOMORROW, "15:00", null, new VisitDurationDTO(15, 15)))
+                .andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[1].entries[1].attractionId").value(2))
                 .andExpect(jsonPath("$.days[1].entries[1].timing.end").value("2027-03-30T15:15+02:00"));
     }
@@ -3068,8 +3077,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void joiningAnUnscheduledAttractionExtendsTheHostAndMovesOnlyTheOverlappingEntry() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("30-45m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("3-5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 45));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(3, 5));
         var host = schedule(1L, TODAY, "09:00");
         schedule(2L, TODAY, "09:47");
         schedule(4L, TODAY, "15:00");
@@ -3096,9 +3105,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void shiftingAWholeDayKeepsItsLockedHostAndOrderedGroupTogether() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("10m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(5, 5));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(10, 10));
         putFact("/trips/1/attractions/2/note", new UpdateTripAttractionNoteRequest("Use the side entrance."));
         var host = schedule(1L, TODAY, "09:00");
         lock(host);
@@ -3123,8 +3132,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void joiningAScheduledAttractionToAGroupRequiresConfirmingRemovalOfItsTransfers() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("30-45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("5-15m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(5, 15));
         putFact("/trips/1/attractions/2/note", new UpdateTripAttractionNoteRequest("Use the south entrance."));
         var host = schedule(1L, TODAY, "09:00");
         var standalone = schedule(2L, TODAY, "10:30");
@@ -3162,7 +3171,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
                 .andExpect(jsonPath("$.errorMessage").value("Review and confirm the transfers this change would remove."))
                 .andExpect(jsonPath("$.transfersToRemove[*].transfer.minutes", contains(0, 10)));
-        join(host, new JoinItineraryAttractionRequest(2L, standalone, "5m", transfersToRemove))
+        join(host, new JoinItineraryAttractionRequest(2L, standalone, new VisitDurationDTO(5, 5), transfersToRemove))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.errorMessage").value("{durationCorrectionForUnscheduledAttraction = "
@@ -3186,9 +3195,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void changingTheGroupTotalChangesOnlyTheHostAllocationAndMovingKeepsMemberOrder() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("30-45m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("0m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 45));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(5, 5));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(0, 0));
         var host = schedule(1L, TODAY, "09:00");
         lock(host);
         join(host, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
@@ -3217,9 +3226,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void reorderingChangesTheCheckStateButNotTheHostIntervalAndSurvivesSourceEdits() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("15m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(5, 5));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(15, 15));
         var host = schedule(1L, TODAY, "09:00");
         lock(host);
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
@@ -3238,7 +3247,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(true))
                 .andExpect(jsonPath("$.changeNotices[0].reasons", contains("GROUP_CHANGED")));
 
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("10m"));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(10, 10));
         saved().andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].attractionId", contains(3, 2)))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].contributionMinutes", contains(15, 5)))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings").isEmpty())
@@ -3252,11 +3261,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void regroupingTransfersTheSavedAllocationAndKeepsBothHostsInPlace() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(30, 30));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(5, 5));
         putFact("/trips/1/attractions/3/note", new UpdateTripAttractionNoteRequest("Use the west gate."));
-        putFact("/trips/1/attractions/4/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/4/visit-time", visitDurationRequest(30, 30));
         var destination = schedule(2L, TODAY, "09:00");
         var following = schedule(4L, TODAY, "09:33");
         var source = schedule(1L, TODAY, "11:15");
@@ -3264,7 +3273,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         lock(following);
         join(source, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
         checkItinerary();
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("15m"));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(15, 15));
         var before = saved().andReturn().getResponse().getContentAsString();
 
         regroup(source, 3, destination)
@@ -3289,15 +3298,16 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[2].timing.end").value("2027-03-29T12:00+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[2].groupedAttractions").doesNotExist())
                 .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceBaseline").value("AT_LAST_CHECK"))
-                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baseline").value("5m"));
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baselineVisitDuration",
+                        equalTo(Map.of("minMinutes", 5, "maxMinutes", 5))));
     }
 
     @Test
     void regroupingCanPushTheUnlockedHostThatLosesTheMember() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("60m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(60, 60));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(30, 30));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(5, 5));
         var destination = schedule(1L, TODAY, "09:00");
         var source = schedule(2L, TODAY, "10:00");
         lock(destination);
@@ -3324,9 +3334,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void extractingBeforeTheHostPushesOnlyItsUnlockedStartAndUsesItsShortenedLength() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("60m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(60, 60));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(30, 30));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(5, 5));
         schedule(1L, TODAY, "09:00");
         var host = schedule(2L, TODAY, "10:00");
         join(host, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
@@ -3353,8 +3363,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void extractionIntoAGapUsesTheShortenedHostAndRequiresConfirmingTheDisconnectedTransfer() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(5, 5));
         putFact("/trips/1/attractions/3/note", new UpdateTripAttractionNoteRequest("Use the west gate."));
         var host = schedule(1L, TODAY, "09:00");
         var next = schedule(2L, TODAY, "10:00");
@@ -3389,14 +3399,14 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[1].warnings",
                         contains("PERMANENTLY_CLOSED", "UNUSABLE_SOURCE_DURATION", "MISSING_TRANSFER")))
                 .andExpect(jsonPath("$.changeNotices[1].sourceBaseline").value("AT_LAST_CHECK"))
-                .andExpect(jsonPath("$.changeNotices[1].sourceChanges[?(@.field == 'VISIT_DURATION')].baseline",
-                        contains("5m")));
+                .andExpect(jsonPath("$.changeNotices[1].sourceChanges[?(@.field == 'VISIT_DURATION')].baselineVisitDuration",
+                        contains(Map.of("minMinutes", 5, "maxMinutes", 5))));
     }
 
     @Test
     void extractionToAnEmptyDayNeedsAClockWithoutCreatingALock() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("0m"));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(0, 0));
         var host = schedule(1L, TODAY, "09:00");
         join(host, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
         var before = saved().andReturn().getResponse().getContentAsString();
@@ -3420,9 +3430,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void changingAGroupedContributionKeepsItsMemberOrderHostAllocationAndSources() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("2-5m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("15m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(2, 5));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(15, 15));
         putFact("/trips/1/attractions/2/note", new UpdateTripAttractionNoteRequest("Use the side door."));
         var host = schedule(1L, TODAY, "09:00");
         lock(host);
@@ -3441,10 +3451,12 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(true))
                 .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-29T09:00+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T10:02+02:00"))
-                .andExpect(jsonPath("$.days[0].entries[0].visitDuration").value("45m"))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.minMinutes").value(45))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.maxMinutes").value(45))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].attractionId", contains(2, 3)))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[*].contributionMinutes", contains(2, 15)))
-                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration").value("2-5m"))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.minMinutes").value(2))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.maxMinutes").value(5))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].tripNote").value("Use the side door."))
                 .andExpect(jsonPath("$.changeNotices.length()").value(1))
                 .andExpect(jsonPath("$.changeNotices[0].entryId").value(host))
@@ -3462,49 +3474,58 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource(value = {
-            "2-5m|0|The duration contribution for Garden must be within its current visit duration (2-5m).",
-            "2-5m|1|The duration contribution for Garden must be within its current visit duration (2-5m).",
-            "2-5m|6|The duration contribution for Garden must be within its current visit duration (2-5m).",
-            "2m|3|The duration contribution for Garden must be within its current visit duration (2m).",
-            "Ask at the desk|2|Set a valid visit duration for Garden in its attraction facts before changing its duration contribution.",
-            "NULL|2|Set a valid visit duration for Garden in its attraction facts before changing its duration contribution."
-    }, delimiter = '|', nullValues = "NULL")
-    void aContributionReplacementMustUseTheMembersCurrentSource(String duration, int minutes, String message)
+    @MethodSource("invalidContributionReplacements")
+    void aContributionReplacementMustUseTheMembersCurrentSource(UpdateTripAttractionVisitTimeRequest request,
+                                                                 int minutes, String message)
             throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("2-5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(2, 5));
         var host = schedule(1L, TODAY, "09:00");
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest(duration));
+        putFact("/trips/1/attractions/2/visit-time", request);
         checkItinerary();
         var before = saved().andReturn().getResponse().getContentAsString();
 
-        setContribution(host, 2, BigDecimal.valueOf(minutes)).andExpect(status().isBadRequest())
+        var response = setContribution(host, 2, BigDecimal.valueOf(minutes)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
-                .andExpect(jsonPath("$.errorMessage").value(message));
+                .andExpect(jsonPath("$.errorMessage").value(message))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readValue(response, ErrorResponse.class).visitDuration()).isEqualTo(request.visitDuration());
 
         saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+    }
+
+    private static Stream<Arguments> invalidContributionReplacements() {
+        var outsideRange = "The duration contribution for Garden must be within its current visit duration.";
+        return Stream.of(
+                Arguments.of(visitDurationRequest(2, 5), 0, outsideRange),
+                Arguments.of(visitDurationRequest(2, 5), 1, outsideRange),
+                Arguments.of(visitDurationRequest(2, 5), 6, outsideRange),
+                Arguments.of(visitDurationRequest(2, 2), 3, outsideRange),
+                Arguments.of(new UpdateTripAttractionVisitTimeRequest(null), 2,
+                        "Set a valid visit duration for Garden in its attraction facts before changing its duration contribution."));
     }
 
     @Test
     void repairingAMembersContributionClearsItsMismatchWithoutAcknowledgingSourceChanges() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(5, 5));
         var host = schedule(1L, TODAY, "09:00");
         lock(host);
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
         checkItinerary();
         putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest(null));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("2m"));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(2, 2));
         var before = saved()
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(5))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings",
                         contains("PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE")))
-                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baseline").value("5m"))
-                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].current").value("2m"))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baselineVisitDuration",
+                        equalTo(Map.of("minMinutes", 5, "maxMinutes", 5))))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].currentVisitDuration",
+                        equalTo(Map.of("minMinutes", 2, "maxMinutes", 2))))
                 .andReturn().getResponse().getContentAsString();
         var sourceNotice = mapper.readValue(before, GetItineraryResponse.class).changeNotices().getFirst();
 
@@ -3515,7 +3536,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T09:47+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].warnings", contains("UNUSABLE_SOURCE_DURATION")))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(2))
-                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration").value("2m"))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.minMinutes").value(2))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.maxMinutes").value(2))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings").isEmpty())
                 .andExpect(jsonPath("$.changeNotices[0].reasons", contains("PLANNED_LENGTH_CHANGED", "GROUP_CHANGED")))
                 .andReturn().getResponse().getContentAsString();
@@ -3529,10 +3551,10 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void contributionGrowthUsesGapsAndRetainedTransfersAndShorteningDoesNotPullFollowingEntries(
             int transferMinutes, String nextStart, String nextEnd) throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("2-5m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("15m"));
-        putFact("/trips/1/attractions/4/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(2, 5));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(15, 15));
+        putFact("/trips/1/attractions/4/visit-time", visitDurationRequest(30, 30));
         var host = schedule(1L, TODAY, "09:00");
         lock(host);
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
@@ -3566,10 +3588,10 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }, delimiter = '|')
     void aFixedFollowingStartRejectsTheEntireContributionEdit(int transferMinutes, String message) throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("2-5m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("15m"));
-        putFact("/trips/1/attractions/4/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(2, 5));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(15, 15));
+        putFact("/trips/1/attractions/4/visit-time", visitDurationRequest(30, 30));
         var host = schedule(1L, TODAY, "09:00");
         lock(host);
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
@@ -3592,9 +3614,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @CsvSource({"0,10:00", "2,10:02"})
     void removingAMemberUsesItsCorrectedContributionIncludingAnExplicitZero(int minutes, String end) throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("0-5m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("15m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(0, 5));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(15, 15));
         var host = schedule(1L, TODAY, "09:00");
         lock(host);
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
@@ -3605,7 +3627,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.changeNotices").isEmpty())
                 .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T" + end + "+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(minutes))
-                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration").value("0-5m"));
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.minMinutes").value(0))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.maxMinutes").value(5));
 
         mockMvc.perform(delete(ITINERARY + "/entries/{host}/grouped-attractions/2", host)
                         .header("x-api-version", "1"))
@@ -3619,10 +3642,10 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void regroupingAndExtractionKeepTheCorrectedContributionAfterAnotherSourceChange() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("2-5m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("15m"));
-        putFact("/trips/1/attractions/4/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(2, 5));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(15, 15));
+        putFact("/trips/1/attractions/4/visit-time", visitDurationRequest(30, 30));
         putFact("/trips/1/attractions/2/note", new UpdateTripAttractionNoteRequest("Use the side door."));
         var host = schedule(1L, TODAY, "09:00");
         var destination = schedule(4L, TODAY, "11:00");
@@ -3632,7 +3655,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         join(host, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
         setContribution(host, 2, BigDecimal.valueOf(2)).andExpect(status().isNoContent());
         checkItinerary();
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(30, 30));
 
         regroup(host, 2, destination).andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T10:00+02:00"))
@@ -3650,11 +3673,12 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[1].entries[0].timing.start").value("2027-03-30T14:00+02:00"))
                 .andExpect(jsonPath("$.days[1].entries[0].timing.end").value("2027-03-30T14:02+02:00"))
                 .andExpect(jsonPath("$.days[1].entries[0].fixedStart").value(false))
-                .andExpect(jsonPath("$.days[1].entries[0].visitDuration").value("30m"))
+                .andExpect(jsonPath("$.days[1].entries[0].visitDuration.minMinutes").value(30))
+                .andExpect(jsonPath("$.days[1].entries[0].visitDuration.maxMinutes").value(30))
                 .andExpect(jsonPath("$.days[1].entries[0].tripNote").value("Use the side door."))
                 .andExpect(jsonPath("$.changeNotices[?(@.subject == 'Garden')].sourceBaseline", contains("AT_LAST_CHECK")))
-                .andExpect(jsonPath("$.changeNotices[?(@.subject == 'Garden')].sourceChanges[0].baseline",
-                        contains("2-5m")));
+                .andExpect(jsonPath("$.changeNotices[?(@.subject == 'Garden')].sourceChanges[0].baselineVisitDuration",
+                        contains(Map.of("minMinutes", 2, "maxMinutes", 5))));
     }
 
     @ParameterizedTest
@@ -3667,8 +3691,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void invalidContributionMinutesAreRejectedWithoutChangingSavedPlanning(BigDecimal minutes, String message)
             throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("0-5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(0, 5));
         var host = schedule(1L, TODAY, "09:00");
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
         checkItinerary();
@@ -3684,9 +3708,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void aContributionWriteIsScopedToTheMembersCurrentHost() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("2-5m"));
-        putFact("/trips/1/attractions/4/visit-time", new UpdateTripAttractionVisitTimeRequest("30m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(2, 5));
+        putFact("/trips/1/attractions/4/visit-time", visitDurationRequest(30, 30));
         var host = schedule(1L, TODAY, "09:00");
         var otherHost = schedule(4L, TODAY, "11:00");
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
@@ -3704,13 +3728,13 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void contributionGrowthPastTheTripBoundaryIsRejectedAtomically() throws Exception {
         seedTrip(TODAY, TODAY);
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("2-5m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(2, 5));
         var host = schedule(1L, TODAY, "23:10");
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
         setContribution(host, 2, BigDecimal.valueOf(2)).andExpect(status().isNoContent());
         checkItinerary();
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("2-10m"));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(2, 10));
         var before = saved().andReturn().getResponse().getContentAsString();
 
         setContribution(host, 2, BigDecimal.valueOf(10)).andExpect(status().isBadRequest())
@@ -3723,9 +3747,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void removingAMemberSubtractsItsSavedContributionFromTheLatestTotal() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("30-45m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
-        putFact("/trips/1/attractions/4/visit-time", new UpdateTripAttractionVisitTimeRequest("10m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 45));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(5, 5));
+        putFact("/trips/1/attractions/4/visit-time", visitDurationRequest(10, 10));
         putFact("/trips/1/attractions/3/note", new UpdateTripAttractionNoteRequest("Use the west gate."));
         var host = schedule(1L, TODAY, "09:00");
         join(host, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
@@ -3733,7 +3757,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         putFact(ITINERARY + "/entries/" + host + "/planned-length",
                 new UpdateItineraryEntryPlannedLengthRequest(BigDecimal.valueOf(50)));
         checkItinerary();
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("15m"));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(15, 15));
 
         mockMvc.perform(delete(ITINERARY + "/entries/{id}/grouped-attractions/3", host)
                         .header("x-api-version", "1"))
@@ -3806,9 +3830,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void boardDeletionOfAMemberLeavesItsHostAndOtherMembersInPlace() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("10m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(5, 5));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(10, 10));
         putFact("/trips/1/attractions/3/note", new UpdateTripAttractionNoteRequest("Use the west gate."));
         var host = schedule(1L, TODAY, "09:00");
         join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
@@ -3859,11 +3883,56 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.changeNotices[0].reasons", contains("GROUP_CHANGED")));
     }
 
-    @Test
-    void missingDurationIsCorrectedOnlyIfTheJoinFitsAndBecomesTheMemberBaseline() throws Exception {
+    @ParameterizedTest(name = "invalid visit duration correction: {0}")
+    @MethodSource("invalidDurationCorrections")
+    void schedulingAndGroupingRejectMalformedDurationCorrections(Object correction, String message) throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("45m"));
-        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_time = NULL WHERE id = 3").executeUpdate();
+        var host = schedule(1, TODAY, "09:00");
+        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest(null));
+        var before = saved().andReturn().getResponse().getContentAsString();
+
+        var member = mapper.createObjectNode().put("attractionId", 3);
+        member.set("visitDuration", mapper.valueToTree(correction));
+        var entry = member.deepCopy().put("date", TOMORROW.toString()).put("startTime", "12:00");
+        mockMvc.perform(post(ITINERARY + "/attractions").header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(entry)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(message));
+        mockMvc.perform(post(ITINERARY + "/entries/{host}/grouped-attractions", host).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(member)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(message));
+
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+    }
+
+    private static Stream<Arguments> invalidDurationCorrections() {
+        var invalidType = "Request body must contain valid JSON with the expected field types.";
+        return Stream.of(
+                Arguments.of(null, invalidType),
+                Arguments.of("45m", invalidType),
+                Arguments.of("", invalidType),
+                Arguments.of("-30m", invalidType),
+                Arguments.of("3-2h", invalidType),
+                Arguments.of("about an hour", invalidType),
+                Arguments.of("99999999999h", invalidType),
+                Arguments.of(Map.of("minMinutes", "30", "maxMinutes", 45), invalidType),
+                Arguments.of(Map.of("minMinutes", 30, "maxMinutes", 45.5), invalidType),
+                Arguments.of(Map.of("minMinutes", 30), "{visitDuration.maxMinutes = must not be null}"),
+                Arguments.of(Map.of("minMinutes", -1, "maxMinutes", 5),
+                        "{visitDuration.minMinutes = must be greater than or equal to 0}"),
+                Arguments.of(Map.of("minMinutes", 60, "maxMinutes", 45),
+                        "{visitDuration.ordered = Maximum visit duration must be at least the minimum}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 2})
+    void missingDurationIsCorrectedOnlyIfTheJoinFitsAndBecomesTheMemberBaseline(int maxMinutes) throws Exception {
+        seedTrip();
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 45));
+        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_duration_min_minutes = NULL, visit_duration_max_minutes = NULL WHERE id = 3").executeUpdate();
         var host = schedule(1L, TODAY, "09:00");
         var garden = schedule(2L, TODAY, "09:47");
         lock(garden);
@@ -3874,19 +3943,21 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.errorMessage").value("Enter the required details to add this attraction."))
                 .andExpect(jsonPath("$.schedulingInputs.requiredInputs", contains("VISIT_DURATION")));
-        join(host, new JoinItineraryAttractionRequest(3L, null, "5m", null))
+        join(host, new JoinItineraryAttractionRequest(3L, null, new VisitDurationDTO(0, 5), null))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.errorMessage").value(
                         "That timing conflicts with the fixed start of Garden. Choose another clock or length."));
         saved().andExpect(content().json(before, JsonCompareMode.STRICT));
 
-        join(host, new JoinItineraryAttractionRequest(3L, null, "0m", null)).andExpect(status().isNoContent());
+        join(host, new JoinItineraryAttractionRequest(3L, null, new VisitDurationDTO(0, maxMinutes), null))
+                .andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.changeNotices").isEmpty())
-                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration").value("0m"))
-                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(0));
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.minMinutes").value(0))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration.maxMinutes").value(maxMinutes))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(maxMinutes));
         var checkBeforeSourceChange = readCheckRequest();
-        putFact("/trips/1/attractions/3/visit-time", new UpdateTripAttractionVisitTimeRequest("5m"));
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(5, 5));
         submitCheck(checkBeforeSourceChange)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("ITINERARY_CHECK_STALE"))
@@ -3894,7 +3965,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                         "The itinerary or its attraction sources changed. Refresh and review the itinerary before checking again."));
         saved().andExpect(jsonPath("$.changeNotices[0].entryId").value(host))
                 .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceBaseline").value("WHEN_SCHEDULED"))
-                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baseline").value("0m"))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baselineVisitDuration",
+                        equalTo(Map.of("minMinutes", 0, "maxMinutes", maxMinutes))))
                 .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings",
                         contains("PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE")));
         checkItinerary();
@@ -3960,7 +4032,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void transfersConsumeTheGapBeforePushingAndNeverMoveAFixedStart() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("30-60m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 60));
         var market = schedule(1L, TODAY, "09:00");
         putFact(ITINERARY + "/entries/" + market + "/planned-length",
                 new UpdateItineraryEntryPlannedLengthRequest(BigDecimal.valueOf(30)));
@@ -3997,8 +4069,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     @Test
     void aPositiveTransferDoesNotFitBetweenFixedBriefStopsAtTheSameMinute() throws Exception {
         seedTrip();
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("0m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("0m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(0, 0));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(0, 0));
         var market = schedule(1L, TODAY, "09:00");
         var garden = schedule(2L, TODAY, "09:00");
         lock(market);
@@ -4016,8 +4088,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void aTransferCanExceedTwentyFourHoursWhenItFits() throws Exception {
         var longDay = LocalDate.parse("2027-10-31");
         seedTrip(longDay, longDay);
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("0m"));
-        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest("0m"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(0, 0));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(0, 0));
         var market = schedule(1L, longDay, "00:00");
         var garden = schedule(2L, longDay, "23:59");
         lock(garden);
@@ -4502,17 +4574,38 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void editingVisitDurationUpdatesTheItineraryWithoutReschedulingTheEntry() throws Exception {
-        seedTrip(TODAY, TODAY, 1);
+    void changingTheHostAndMemberEstimatesDoesNotChangeEitherAllocation() throws Exception {
+        seedTrip(TODAY, TODAY, 2);
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(30, 30));
         var entryId = schedule(1L, TODAY, "09:00");
-        saved().andExpect(jsonPath("$.days[0].entries[0].visitDuration").value("1h 30m"));
+        join(entryId, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[0].entries[0].visitDuration.minMinutes").value(90))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.maxMinutes").value(90))
+                .andExpect(jsonPath("$.days[0].entries[0].warnings").isEmpty());
 
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("2h"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(120, 180));
+        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest(null));
 
         saved().andExpect(jsonPath("$.days[0].entries[0].entryId").value(entryId.intValue()))
-                .andExpect(jsonPath("$.days[0].entries[0].visitDuration").value("2h"))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.minMinutes").value(120))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.maxMinutes").value(180))
                 .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-29T09:00+02:00"))
-                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T10:30+02:00"));
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T11:00+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].warnings", contains("PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE")))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].contributionMinutes").value(30))
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].visitDuration").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.days[0].entries[0].groupedAttractions[0].warnings", contains("UNUSABLE_SOURCE_DURATION")))
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges[0].field").value("VISIT_DURATION"))
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges[0].baselineVisitDuration",
+                        equalTo(Map.of("minMinutes", 90, "maxMinutes", 90))))
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges[0].currentVisitDuration",
+                        equalTo(Map.of("minMinutes", 120, "maxMinutes", 180))))
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges[0].baseline").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges[0].current").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baselineVisitDuration",
+                        equalTo(Map.of("minMinutes", 30, "maxMinutes", 30))))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].currentVisitDuration")
+                        .doesNotHaveJsonPath());
     }
 
     @Test
@@ -4670,7 +4763,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void aCheckAcceptsOutstandingWarningsWithoutResolvingThem() throws Exception {
         seedTrip(TODAY, TODAY, 1);
         var visitTime = "/trips/1/attractions/1/visit-time";
-        putFact(visitTime, new UpdateTripAttractionVisitTimeRequest("2-3h"));
+        putFact(visitTime, visitDurationRequest(120, 180));
         var market = schedule(1L, TODAY, "09:00");
         var plannedLength = new UpdateItineraryEntryPlannedLengthRequest(BigDecimal.valueOf(150));
         mockMvc.perform(put(ITINERARY + "/entries/{entryId}/planned-length", market).header("x-api-version", "1")
@@ -4678,7 +4771,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(status().isNoContent());
         checkItinerary();
 
-        putFact(visitTime, new UpdateTripAttractionVisitTimeRequest("3-4h"));
+        putFact(visitTime, visitDurationRequest(180, 240));
         putFact("/attractions/1/permanently-closed", new UpdateAttractionPermanentlyClosedRequest(true));
         putFact("/trips/1/attractions/1/note", new UpdateTripAttractionNoteRequest("Use the side gate"));
 
@@ -4702,21 +4795,20 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         saved().andExpect(content().json(checked, JsonCompareMode.STRICT));
 
-        putFact(visitTime, new UpdateTripAttractionVisitTimeRequest("2h 30m-3h"));
+        putFact(visitTime, visitDurationRequest(150, 180));
         saved().andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
                 .andExpect(jsonPath("$.lastCheckedAt").value(JsonPath.read(checked, "$.lastCheckedAt").toString()))
                 .andExpect(jsonPath("$.days[0].entries[0].warnings", contains("PERMANENTLY_CLOSED")));
-        assertSourceChanges(new SourceChange(VISIT_DURATION, "3-4h", "2h 30m-3h", false));
+        assertSourceChanges(new SourceChange(VISIT_DURATION, null, null,
+                new VisitDurationDTO(180, 240), new VisitDurationDTO(150, 180), false));
     }
 
-    @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = {"as long as needed", "4-3h"})
-    void missingOrInvalidSourceDurationKeepsTheSavedLengthWithAWarning(String visitTime) throws Exception {
+    @Test
+    void removingTheEstimateKeepsTheSavedLengthWithAWarning() throws Exception {
         seedTrip(TODAY, TODAY, 1);
         var market = schedule(1L, TODAY, "09:00");
 
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest(visitTime));
+        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest(null));
 
         saved().andExpect(jsonPath("$.days[0].entries[0].entryId").value(market))
                 .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-29T09:00+02:00"))
@@ -4782,15 +4874,15 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 INSERT INTO itinerary(trip_id) VALUES (2);
                 INSERT INTO itinerary_day(trip_id, date) VALUES (2, :date);
                 INSERT INTO trip_attraction(id, trip_id, attraction_id, created_on, status, attraction_group,
-                    board_position, must_visit, working_hours, visit_time, note)
+                    board_position, must_visit, working_hours, visit_duration_min_minutes, visit_duration_max_minutes, note)
                 VALUES (6, 2, 1, CURRENT_TIMESTAMP, 'PLANNED', 'SECONDARY', 1, false,
-                    '14:00-20:00', '30m', 'Evening market');
+                    '14:00-20:00', 30, 30, 'Evening market');
                 """).setParameter("date", TODAY).executeUpdate();
         var market = schedule(1L, TODAY, "09:00");
         var garden = schedule(2L, TODAY, "13:00");
 
         putFact("/trips/1/attractions/1/working-hours", new UpdateTripAttractionWorkingHoursRequest("10:00-16:00"));
-        putFact("/trips/1/attractions/1/visit-time", new UpdateTripAttractionVisitTimeRequest("2h"));
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(120, 120));
         putFact("/trips/1/attractions/1/note", new UpdateTripAttractionNoteRequest("Try the bakery"));
         putFact("/attractions/1/tip", new UpdateAttractionTipRequest("Enter from the square"));
 
@@ -4800,17 +4892,19 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                         contains("2027-03-29T09:00+02:00", "2027-03-29T13:00+02:00")))
                 .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T10:30+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].workingHours").value("10:00-16:00"))
-                .andExpect(jsonPath("$.days[0].entries[0].visitDuration").value("2h"))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.minMinutes").value(120))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.maxMinutes").value(120))
                 .andExpect(jsonPath("$.days[0].entries[0].tripNote").value("Try the bakery"));
         assertSourceChanges(new SourceChange(WORKING_HOURS, "09:00-17:00", "10:00-16:00", false),
-                new SourceChange(VISIT_DURATION, "1h 30m", "2h", false),
+                new SourceChange(VISIT_DURATION, null, null, new VisitDurationDTO(90, 90), new VisitDurationDTO(120, 120), false),
                 new SourceChange(TRIP_NOTE, "Trip note", "Try the bakery", false),
                 new SourceChange(CATALOGUE_TIP, "Catalogue tip", "Enter from the square", false));
         mockMvc.perform(get("/trips/2/itinerary").header("x-api-version", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unscheduledAttractions[0].attractionId").value(1))
                 .andExpect(jsonPath("$.unscheduledAttractions[0].workingHours").value("14:00-20:00"))
-                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration").value("30m"))
+                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration.minMinutes").value(30))
+                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration.maxMinutes").value(30))
                 .andExpect(jsonPath("$.unscheduledAttractions[0].tripNote").value("Evening market"))
                 .andExpect(jsonPath("$.changeNotices").isEmpty());
         mockMvc.perform(get("/attractions/1").header("x-api-version", "1"))
@@ -4829,6 +4923,10 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         mockMvc.perform(put(path).header("x-api-version", "1")
                         .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
                 .andExpect(status().isNoContent());
+    }
+
+    private static UpdateTripAttractionVisitTimeRequest visitDurationRequest(int minMinutes, int maxMinutes) {
+        return new UpdateTripAttractionVisitTimeRequest(new VisitDurationDTO(minMinutes, maxMinutes));
     }
 
     private ResultActions moveOnBoard(MoveAttractionOnBoardRequest move) throws Exception {

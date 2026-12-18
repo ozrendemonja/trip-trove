@@ -38,7 +38,8 @@ import type {
   ItineraryTransferRemovalResponse,
   LocationResponse,
   MoveItineraryEntryRequest,
-  RemoveItineraryEntryRequest
+  RemoveItineraryEntryRequest,
+  VisitDurationDto
 } from "../../clients/manager";
 import {
   attractionImportance,
@@ -210,7 +211,7 @@ interface ItineraryView {
   dayNotes: ReturnType<typeof useItineraryDayNotes>;
   dayMove: ReturnType<typeof useItineraryDayMove>;
   dayContentsRemoval: ReturnType<typeof useItineraryDayContentsRemoval>;
-  onDurationCorrected: (attractionId: number, duration: string) => void;
+  onDurationCorrected: (attractionId: number, duration: VisitDurationDto | null) => void;
 }
 
 const weekday = new Intl.DateTimeFormat("en-US", {
@@ -225,7 +226,7 @@ export const useItinerary = (
   tripId: number | undefined,
   open: boolean,
   workspace: PlanningWorkspace,
-  onDurationCorrected: (attractionId: number, duration: string) => void,
+  onDurationCorrected: (attractionId: number, duration: VisitDurationDto | null) => void,
   returnAttractionId?: number
 ): ItineraryView => {
   const [load, setLoad] = useState<LoadState>();

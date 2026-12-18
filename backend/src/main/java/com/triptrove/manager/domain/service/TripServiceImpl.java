@@ -336,12 +336,13 @@ public class TripServiceImpl implements TripService {
 
     @Override
     @Transactional
-    public void updateAttractionVisitTime(Long tripId, Long attractionId, String visitTime) {
-        log.atInfo().log("Updating visit time for attraction '{}' under trip '{}'", attractionId, tripId);
-        var attraction = tripAttractionRepo.findByTripIdAndAttractionId(tripId, attractionId).orElseThrow(() -> new BaseApiException("Attraction not found in trip", BaseApiException.ErrorCode.RESOURCE_NOT_FOUND, attractionId, tripId));
-        attraction.setVisitTime(visitTime);
-        tripAttractionRepo.save(attraction);
-        log.atInfo().log("Visit time updated for attraction '{}' under trip '{}'", attractionId, tripId);
+    public void updateAttractionVisitDuration(Long tripId, Long attractionId, VisitDuration visitDuration) {
+        log.atInfo().log("Updating visit duration for attraction '{}' under trip '{}'", attractionId, tripId);
+        var attraction = tripAttractionRepo.findForDurationUpdateByTripIdAndAttractionId(tripId, attractionId)
+                .orElseThrow(() -> new BaseApiException("Attraction not found in trip",
+                        BaseApiException.ErrorCode.RESOURCE_NOT_FOUND, attractionId, tripId));
+        attraction.setVisitDuration(visitDuration);
+        log.atInfo().log("Visit duration updated for attraction '{}' under trip '{}'", attractionId, tripId);
     }
 
     @Override

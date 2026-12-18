@@ -2,6 +2,7 @@ package com.triptrove.manager;
 
 import com.jayway.jsonpath.JsonPath;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.triptrove.manager.application.dto.*;
 import com.triptrove.manager.application.dto.error.ErrorCodeResponse;
@@ -28,8 +29,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.Month;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -731,7 +734,7 @@ public class TripTest extends AbstractIntegrationTest {
     @ParameterizedTest
     @MethodSource("provideInvalidWorkingHoursTargets")
     void workingHoursShouldNotBeUpdatedWhenTripOrAttractionIsNotFound(InvalidReviewTarget input) throws Exception {
-        var request = new UpdateTripAttractionWorkingHoursRequest("9-17");
+        var request = WorkingHoursFixtures.dailyRequest("09:00", "17:00");
 
         var jsonResponse = mockMvc.perform(put("/trips/" + input.tripId + "/attractions/" + input.attractionId + "/working-hours").contentType(MediaType.APPLICATION_JSON).header("x-api-version", "1").content(mapper.writeValueAsString(request))).andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
 
@@ -744,30 +747,113 @@ public class TripTest extends AbstractIntegrationTest {
         return Stream.of(arguments(Named.of("non-existent trip", new InvalidReviewTarget(100L, 1L, 1L))), arguments(Named.of("attraction not under trip", new InvalidReviewTarget(1L, 4L, 4L))));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidWorkingHoursRequests")
+    void invalidWorkingHoursDoesNotClearOrReplaceTheCalendar(String scenario, Object request,
+                                                             String errorMessage) throws Exception {
+        var saved = WorkingHoursFixtures.nightMuseum();
+        putWorkingHours(new UpdateTripAttractionWorkingHoursRequest(saved));
+
+        mockMvc.perform(put("/trips/1/attractions/1/working-hours")
+                        .header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(errorMessage));
+        entityManager.flush();
+        entityManager.clear();
+
+        var response = mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readTree(response).at("/0/workingHours")).isEqualTo(mapper.valueToTree(saved));
+    }
+
+    private static Stream<Arguments> invalidWorkingHoursRequests() {
+        var invalidJson = "Request body must contain valid JSON with the expected field types.";
+        var invalidCalendar = "{workingHours.validCalendar = Provide a complete working hours calendar with valid day rules, clocks, admission times and dates}";
+        var saved = WorkingHoursFixtures.nightMuseum();
+        var closed = new WorkingDayDTO("CLOSED", null);
+        return Stream.of(
+                arguments("missing workingHours does not mean clear", Map.of(), invalidJson),
+                arguments("old hours text", Map.of("workingHours", "09:00-17:00"), invalidJson),
+                arguments("missing week", calendarWithout("week"), invalidJson),
+                arguments("missing season", calendarWithout("season"), invalidJson),
+                arguments("missing exceptions", calendarWithout("exceptions"), invalidJson),
+                arguments("incomplete week", new UpdateTripAttractionWorkingHoursRequest(
+                        new WorkingHoursDTO(Map.of(DayOfWeek.MONDAY, closed), saved.season(), saved.exceptions())), invalidCalendar),
+                arguments("closed with periods", calendarWithMonday(new WorkingDayDTO("CLOSED",
+                        List.of(new OpeningPeriodDTO("09:00", "12:00", null, null)))), invalidCalendar),
+                arguments("empty periods", calendarWithMonday(new WorkingDayDTO(null, List.of())), invalidCalendar),
+                arguments("no day state", calendarWithMonday(new WorkingDayDTO(null, null)), invalidCalendar),
+                arguments("numeric day state", calendarWithNumericDayState(), invalidCalendar),
+                arguments("missing closing clock", calendarWithMonday(new WorkingDayDTO(null,
+                        List.of(new OpeningPeriodDTO("09:00", null, null, null)))), invalidCalendar),
+                arguments("24:00 opening clock", calendarWithMonday(new WorkingDayDTO(null,
+                        List.of(new OpeningPeriodDTO("24:00", "02:00", null, null)))), invalidCalendar),
+                arguments("equal clocks", calendarWithMonday(new WorkingDayDTO(null,
+                        List.of(new OpeningPeriodDTO("00:00", "00:00", null, null)))), invalidCalendar),
+                arguments("cutoff at closing", calendarWithMonday(new WorkingDayDTO(null,
+                        List.of(new OpeningPeriodDTO("20:00", "02:00", null, "02:00")))), invalidCalendar),
+                arguments("nonexistent exception date", new UpdateTripAttractionWorkingHoursRequest(
+                        new WorkingHoursDTO(saved.week(), saved.season(), Map.of("2027-02-29", closed))), invalidCalendar),
+                arguments("non-ISO exception date", new UpdateTripAttractionWorkingHoursRequest(
+                        new WorkingHoursDTO(saved.week(), saved.season(), Map.of("2027-7-02", closed))), invalidCalendar),
+                arguments("reversed coverage", new UpdateTripAttractionWorkingHoursRequest(
+                        new WorkingHoursDTO(saved.week(), new WorkingHoursSeasonDTO("2027-06-24", "2027-06-23",
+                                "2027-07-01", saved.season().weekdays()), saved.exceptions())), invalidCalendar),
+                arguments("empty seasonal change", new UpdateTripAttractionWorkingHoursRequest(
+                        new WorkingHoursDTO(saved.week(), new WorkingHoursSeasonDTO("2027-06-24", "2027-07-06",
+                                "2027-07-01", Map.of()), saved.exceptions())), invalidCalendar));
+    }
+
+    private static UpdateTripAttractionWorkingHoursRequest calendarWithMonday(WorkingDayDTO monday) {
+        var saved = WorkingHoursFixtures.nightMuseum();
+        var week = new EnumMap<>(saved.week());
+        week.put(DayOfWeek.MONDAY, monday);
+        return new UpdateTripAttractionWorkingHoursRequest(new WorkingHoursDTO(week, saved.season(), saved.exceptions()));
+    }
+
+    private static Map<String, ObjectNode> calendarWithout(String field) {
+        ObjectNode calendar = mapper.valueToTree(WorkingHoursFixtures.nightMuseum());
+        calendar.remove(field);
+        return Map.of("workingHours", calendar);
+    }
+
+    private static Map<String, ObjectNode> calendarWithNumericDayState() {
+        ObjectNode calendar = mapper.valueToTree(WorkingHoursFixtures.nightMuseum());
+        calendar.withObject("/week").putObject("MONDAY").put("state", 0);
+        return Map.of("workingHours", calendar);
+    }
+
     @ParameterizedTest
-    @MethodSource("provideValidWorkingHoursValues")
-    void workingHoursShouldBeUpdatedWhenValidValueIsProvided(String workingHours) throws Exception {
-        var request = new UpdateTripAttractionWorkingHoursRequest(workingHours);
+    @ValueSource(strings = {"00:00", "24:00"})
+    void midnightClosesRoundTripAsOneClockAndExplicitNullClears(String midnight) throws Exception {
+        initializeItineraryForVisitDurationReadBack();
+        var daily = WorkingHoursDTO.from(WorkingHoursFixtures.daily("20:00", "24:00"));
+        var week = new EnumMap<>(daily.week());
+        week.put(DayOfWeek.MONDAY, new WorkingDayDTO(null, List.of(new OpeningPeriodDTO("20:00", midnight, null, null))));
+        putWorkingHours(new UpdateTripAttractionWorkingHoursRequest(new WorkingHoursDTO(week, null, Map.of())));
+        entityManager.flush();
+        entityManager.clear();
 
-        mockMvc.perform(put("/trips/" + 1 + "/attractions/" + 1 + "/working-hours").contentType(MediaType.APPLICATION_JSON).header("x-api-version", "1").content(mapper.writeValueAsString(request))).andExpect(status().isNoContent());
+        mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].workingHours.week.MONDAY.periods[0].closes").value("24:00"))
+                .andExpect(jsonPath("$[0].workingHours.season").hasJsonPath());
 
-        var tripAttraction = tripRepo.findById(1L).get().getAttractions().stream().filter(ta -> ta.getAttraction().getId().equals(1L)).findFirst().orElseThrow();
-        assertThat(tripAttraction.getWorkingHours()).isEqualTo(workingHours);
+        putWorkingHours(new UpdateTripAttractionWorkingHoursRequest(null));
+
+        mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].workingHours").doesNotHaveJsonPath());
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.unscheduledAttractions[0].workingHours").doesNotHaveJsonPath());
     }
 
-    private static Stream<Arguments> provideValidWorkingHoursValues() {
-        return Stream.of(arguments(Named.of("presented working hours", "9-17")), arguments(Named.of("null working hours", (String) null)));
-    }
-
-    @Test
-    void workingHoursShouldNotBeUpdatedWhenValueIsTooLong() throws Exception {
-        var request = new UpdateTripAttractionWorkingHoursRequest("a".repeat(129));
-
-        var jsonResponse = mockMvc.perform(put("/trips/" + 1 + "/attractions/" + 1 + "/working-hours").contentType(MediaType.APPLICATION_JSON).header("x-api-version", "1").content(mapper.writeValueAsString(request))).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-
-        var actual2 = mapper.readValue(jsonResponse, ErrorResponse.class);
-        assertThat(actual2.errorCode()).isEqualTo(ErrorCodeResponse.BAD_REQUEST);
-        assertThat(actual2.errorMessage()).isEqualTo("{workingHours = Working hours may not be longer then 128}");
+    private void putWorkingHours(UpdateTripAttractionWorkingHoursRequest request) throws Exception {
+        mockMvc.perform(put("/trips/1/attractions/1/working-hours")
+                        .header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(request)))
+                .andExpect(status().isNoContent()).andExpect(content().string(""));
     }
 
     @ParameterizedTest
@@ -1669,14 +1755,4 @@ public class TripTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$[0].visitDuration.maxMinutes").value(5));
     }
 
-    @Test
-    void shouldUpdateAttractionWorkingHoursWhenWorkingHoursIsAtMaxLength() throws Exception {
-        var workingHours = "a".repeat(128);
-        var request = new UpdateTripAttractionWorkingHoursRequest(workingHours);
-
-        mockMvc.perform(put("/trips/" + 1 + "/attractions/" + 1 + "/working-hours").contentType(MediaType.APPLICATION_JSON).header("x-api-version", "1").content(mapper.writeValueAsString(request))).andExpect(status().isNoContent());
-
-        var tripAttraction = tripRepo.findById(1L).get().getAttractions().stream().filter(ta -> ta.getAttraction().getId().equals(1L)).findFirst().orElseThrow();
-        assertThat(tripAttraction.getWorkingHours()).isEqualTo(workingHours);
-    }
 }

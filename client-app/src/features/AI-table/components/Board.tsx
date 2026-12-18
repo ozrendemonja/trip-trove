@@ -75,11 +75,14 @@ import {
 } from "../utils/PrepareDraft";
 import {
   formatVisitDuration,
-  parseVisitDuration,
-  rankWorkingHours,
   sameVisitDuration,
-  type AttractionTimeField
+  type AttractionTimeEdit
 } from "../utils/AttractionTimes";
+import {
+  formatWeeklyHours,
+  rankWorkingHours,
+  sameWorkingHours
+} from "../utils/WorkingHours";
 
 export type { Column, TouristDestination } from "./Board.types";
 
@@ -138,7 +141,7 @@ function savedBoardIncludes(
     case "visit-time":
       return sameVisitDuration(item.visitDuration, change.visitDuration);
     case "working-hours":
-      return (item.workingHours ?? "") === (change.workingHours ?? "");
+      return sameWorkingHours(item.workingHours, change.workingHours);
     case "move": {
       const placement = indexBoard(mapSavedTripAttractionsToBoard(board)).get(
         change.attractionId
@@ -458,14 +461,15 @@ const Board: React.FC<BoardProps> = ({
         rejectedChange.type !== "visit-time")
     )
       return;
-    const remaining = cardFieldsFor(rejectedChange);
     return {
       attractionId: rejectedChange.attractionId,
       field: rejectedChange.type,
       value:
-        remaining.workingHours ??
-        remaining.note ??
-        formatVisitDuration(remaining.visitDuration)
+        rejectedChange.type === "working-hours"
+          ? formatWeeklyHours(rejectedChange.workingHours)
+          : rejectedChange.type === "note"
+            ? (rejectedChange.note ?? "")
+            : formatVisitDuration(rejectedChange.visitDuration)
     };
   }, [rejectedChange]);
   const commitRemoval = useCallback(
@@ -861,24 +865,24 @@ const Board: React.FC<BoardProps> = ({
 
   const editAttractionTime = (
     task: Attraction,
-    field: AttractionTimeField,
-    value: string | null
+    change: AttractionTimeEdit
   ): boolean => {
-    if (field === "working-hours") {
+    if (change.field === "working-hours") {
+      const workingHours = change.week && {
+        week: change.week,
+        season: task.workingHours?.season ?? null,
+        exceptions: task.workingHours?.exceptions ?? {}
+      };
       return editAttraction(
         task,
-        { type: field, attractionId: task.id, workingHours: value },
-        `Working hours: ${value ?? "(empty)"}`
+        { type: change.field, attractionId: task.id, workingHours },
+        `Working hours: ${formatWeeklyHours(workingHours) || "(empty)"}`
       );
-    }
-    const visitDuration = value === null ? null : parseVisitDuration(value);
-    if (visitDuration === undefined) {
-      throw new Error("Cannot save an invalid visit duration.");
     }
     return editAttraction(
       task,
-      { type: field, attractionId: task.id, visitDuration },
-      `Visit duration: ${value ?? "(empty)"}`
+      { type: change.field, attractionId: task.id, visitDuration: change.visitDuration },
+      `Visit duration: ${formatVisitDuration(change.visitDuration) || "(empty)"}`
     );
   };
 

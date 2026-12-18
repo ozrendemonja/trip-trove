@@ -25,6 +25,7 @@ import com.triptrove.manager.domain.model.TypedItineraryEntrySummary;
 import com.triptrove.manager.domain.model.VisitDuration;
 import com.triptrove.manager.domain.model.WatchedSourceChangeSummary;
 import com.triptrove.manager.domain.model.WatchedSourceSnapshot;
+import com.triptrove.manager.domain.model.WorkingHours;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -40,7 +41,7 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                                    Integer cityId, Long mainAttractionId,
                                    TripAttractionGroup boardColumn, Boolean mustVisit, AttractionCategory category,
                                    String infoFrom,
-                                   String workingHours, VisitDuration visitDuration, String tripNote, LocalDateTime permanentlyClosedAt,
+                                   WorkingHours workingHours, VisitDuration visitDuration, String tripNote, LocalDateTime permanentlyClosedAt,
                                    Long entryId, LocalDate entryDate, Integer entryPosition, Boolean entryFixedStart,
                                    ItineraryTiming entryTiming, Boolean entryIncludedInLastCheck,
                                    ItineraryTransfer entryTransfer, Boolean transferChangedSinceCheck,

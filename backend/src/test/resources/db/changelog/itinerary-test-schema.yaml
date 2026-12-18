@@ -9,6 +9,7 @@ databaseChangeLog:
             splitStatements: false
             sql: |
               ALTER TABLE trip_attraction
+                  ADD COLUMN working_hours_calendar JSONB,
                   ADD COLUMN visit_duration_min_minutes INTEGER,
                   ADD COLUMN visit_duration_max_minutes INTEGER,
                   ADD CONSTRAINT ck_trip_attraction_visit_duration CHECK (
@@ -21,7 +22,7 @@ databaseChangeLog:
               CREATE OR REPLACE FUNCTION itinerary_watched_values(item trip_attraction) RETURNS JSONB
               LANGUAGE sql STABLE AS $$
                   SELECT jsonb_build_object(
-                      'WORKING_HOURS', item.working_hours,
+                      'WORKING_HOURS', item.working_hours_calendar::text,
                       'VISIT_DURATION', 'minutes:' || item.visit_duration_min_minutes || ':' || item.visit_duration_max_minutes,
                       'MUST_VISIT', CASE WHEN item.must_visit THEN 'YES' ELSE 'NO' END,
                       'IMPORTANCE', CASE item.attraction_group

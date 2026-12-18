@@ -232,7 +232,7 @@ test.describe("touch actions", () => {
     await details.tap();
     const facts = page.getByRole("dialog", { name: cafe });
     await expect(facts.getByText("Ask for a table outside.")).toBeVisible();
-    await expect(facts.getByText("11:00-20:00")).toBeVisible();
+    await expect(facts.getByText("11:00\u201320:00")).toBeVisible();
     await facts.getByRole("button", { name: "Close" }).tap();
     await expect(details).toBeFocused();
     await row.getByRole("button", { name: `Add ${cafe}` }).tap();

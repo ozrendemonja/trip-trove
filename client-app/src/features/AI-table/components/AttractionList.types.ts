@@ -1,8 +1,8 @@
-import type { LocationResponse, VisitDurationDto } from "../../../clients/manager";
+import type { LocationResponse, VisitDurationDto, WorkingHoursDto } from "../../../clients/manager";
 import { Rating } from "../../my-trip/domain/Trip.types";
 import type { VisitHistoryMap } from "../utils/Mapper";
 import type { ReactNode } from "react";
-import type { AttractionTimeField } from "../utils/AttractionTimes";
+import type { AttractionTimeEdit, AttractionTimeField } from "../utils/AttractionTimes";
 import type { BoardEditControlMode } from "./BoardEditButton";
 
 export type PlanningTextField = "note" | AttractionTimeField;
@@ -49,7 +49,7 @@ export interface Attraction {
   catalogueTip?: string;
   note: string;
   optimalVisitPeriod?: string;
-  workingHours?: string;
+  workingHours?: WorkingHoursDto;
   visitDuration?: VisitDurationDto;
 }
 
@@ -65,11 +65,7 @@ export interface AttractionListProps {
   locationHint?: string; // city name or region name
   onUpdateNote: (columnId: string, index: number, newNote: string) => boolean;
   rankedHours: readonly string[];
-  onUpdateTime: (
-    attraction: Attraction,
-    field: AttractionTimeField,
-    value: string | null
-  ) => boolean;
+  onUpdateTime: (attraction: Attraction, edit: AttractionTimeEdit) => boolean;
   onToggleMustVisit?: (columnId: string, index: number) => void;
   onTogglePermanentlyClosed?: (attractionId: number, isClosed: boolean) => void;
   onDeleteTask?: (attractionId: number) => void;

@@ -5,6 +5,7 @@ import type {
   ItineraryDayStatisticsResponse,
   TypedItineraryEntryResponse
 } from "../../../clients/manager";
+import { dailyWorkingHours } from "../../AI-table/data/workingHoursFixtures";
 import { buildItineraryDocument } from "../itineraryDocument";
 
 const trip = { name: "Portugal" };
@@ -37,7 +38,7 @@ const square: AttractionEntry = {
     zone: "Europe/Lisbon"
   },
   warnings: ["PERMANENTLY_CLOSED"],
-  workingHours: "09:00-18:30",
+  workingHours: dailyWorkingHours({ opens: "09:00", closes: "18:30" }),
   visitDuration: { minMinutes: 45, maxMinutes: 60 },
   tripNote: "Kod fontane\nDrugi red",
   outgoingTransfer: {
@@ -742,7 +743,7 @@ test("keeps a date occupied only by alternative travel without inventing a reuni
 test("includes only the entry details useful on the trip, keeping notes and group order", async () => {
   const { xml } = await readDocument();
   expect(xml).toMatch(
-    /Glavni trg[\s\S]*Radno vreme 09:00-18:30[\s\S]*Kod fontane[\s\S]*<w:br\/>[\s\S]*Drugi red/
+    /Glavni trg[\s\S]*Radno vreme 09:00\u201318:30[\s\S]*Kod fontane[\s\S]*<w:br\/>[\s\S]*Drugi red/
   );
   expect(xml).toMatch(
     /Drugi red[\s\S]*Narodni muzej[\s\S]*20 min[\s\S]*Pogled sa trga[\s\S]*Narodno pozorište[\s\S]*10 min[\s\S]*Glavni ulaz[\s\S]*Sat[\s\S]*kratko[\s\S]*Iznad prolaza[\s\S]*↓ auto 20 min · Taksi/
@@ -771,7 +772,7 @@ test("puts an entry's source on its time line's right edge and its type after it
   const { xml } = await readDocument();
   const entry = paragraphWith(xml, ">09:30<");
   expect(entry).toMatch(
-    /<\/w:sdt>[\s\S]*<w:tab\/>[\s\S]*>09:30<[\s\S]*<w:tab\/>[\s\S]*>Marko<[\s\S]*<w:br\/>[\s\S]*>Glavni trg<[\s\S]*> {2}znamenitost<[\s\S]*<w:br\/>[\s\S]*>Radno vreme 09:00-18:30</
+    /<\/w:sdt>[\s\S]*<w:tab\/>[\s\S]*>09:30<[\s\S]*<w:tab\/>[\s\S]*>Marko<[\s\S]*<w:br\/>[\s\S]*>Glavni trg<[\s\S]*> {2}znamenitost<[\s\S]*<w:br\/>[\s\S]*>Radno vreme 09:00\u201318:30</
   );
   const meal = paragraphWith(xml, ">12:30<");
   expect(meal).toContain(">Ručak<");

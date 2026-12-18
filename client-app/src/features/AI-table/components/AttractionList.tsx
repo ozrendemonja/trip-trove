@@ -64,9 +64,7 @@ const AttractionList: React.FC<AttractionListProps> = ({
               index={idx}
               onUpdateNote={(newNote) => onUpdateNote(columnId, idx, newNote)}
               rankedHours={rankedHours}
-              onUpdateTime={(field, value) =>
-                onUpdateTime(attraction, field, value)
-              }
+              onUpdateTime={(edit) => onUpdateTime(attraction, edit)}
               onToggleMustVisit={
                 onToggleMustVisit
                   ? () => onToggleMustVisit(columnId, idx)

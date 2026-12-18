@@ -1,0 +1,382 @@
+import type {
+  OpeningPeriodDto,
+  WorkingDayDto,
+  WorkingHoursDto
+} from "../../../clients/manager";
+
+const weekdays = [
+  "MONDAY",
+  "TUESDAY",
+  "WEDNESDAY",
+  "THURSDAY",
+  "FRIDAY",
+  "SATURDAY",
+  "SUNDAY"
+] as const;
+type Weekday = (typeof weekdays)[number];
+type Week = WorkingHoursDto["week"];
+
+interface Parsed<T> {
+  value: T;
+  rest: string;
+}
+
+interface WeekRule {
+  days: readonly Weekday[];
+  priority: 0 | 1 | 2;
+  day: WorkingDayDto;
+}
+
+const closed: WorkingDayDto = { state: "CLOSED" };
+const unknown: WorkingDayDto = { state: "UNKNOWN" };
+const clock = String.raw`\d{1,2}(?:\s*[:.]\s*\d{2}\s*h?|\s*h\s*\d{2}|\s*h)?(?:\s*[ap]\.?\s*m\.?)?`;
+const timeRange = new RegExp(
+  `^(?:from\\s+)?(${clock})\\s*(?:-|\\bto\\b)\\s*(${clock})`,
+  "i"
+);
+const cutoff = new RegExp(`^@\\s*(${clock})`, "i");
+const allDay = /^(?:24\s*\/\s*7|(?:open\s+)?24\s*(?:hours?|h))\b/i;
+const dayName =
+  "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)s?\\b";
+const dayRange = `${dayName}(?:\\s*(?:-|\\bto\\b)\\s*${dayName})?`;
+const daySelection = new RegExp(
+  `^${dayRange}(?:\\s*(?:,|\\band\\b)\\s*${dayRange})*`,
+  "i"
+);
+const periodSeparator = /^(?:[,;/\u00b7]|\band\b|\bi\b)\s*/i;
+const ruleSeparator = /^(?:[,;]|\band\b)\s*/i;
+const dailyPrefix = /^(?:daily|every day)\b\s*/i;
+const dayState = /^(closed|unknown)\b\s*/i;
+const exceptPrefix = /^except\s+/i;
+const daySeparator = /^(?::|-)\s*/;
+const dayMinutes = 24 * 60;
+
+export function readHoursClock(text: string): string | undefined {
+  const match =
+    /^(\d{1,2})(?:\s*[:.]\s*(\d{2})\s*h?|\s*h\s*(\d{2})|\s*h)?\s*(?:([ap])\.?\s*m\.?)?$/i.exec(
+      text
+    );
+  if (!match) return;
+  let hour = Number(match[1]);
+  const minutes = match[2] ?? match[3] ?? "00";
+  const half = match[4]?.toLowerCase();
+  if (half) {
+    if (
+      hour >= 24 ||
+      (hour > 12 && half === "a") ||
+      (hour === 0 && half === "p")
+    )
+      return;
+    if (hour > 0 && hour <= 12) hour = (hour % 12) + (half === "p" ? 12 : 0);
+  }
+  if (Number(minutes) > 59 || hour > 24 || (hour === 24 && minutes !== "00"))
+    return;
+  return `${String(hour).padStart(2, "0")}:${minutes}`;
+}
+
+function minutesAt(time: string): number {
+  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+}
+
+function readPeriod(text: string): Parsed<OpeningPeriodDto> | undefined {
+  const whole = allDay.exec(text);
+  const range = whole ? undefined : timeRange.exec(text);
+  const matched = whole ?? range;
+  if (!matched) return;
+  let period: OpeningPeriodDto = { span: "00-24" };
+  let start = 0;
+  let end = dayMinutes;
+  if (range) {
+    const opens = readHoursClock(range[1]);
+    const closes = readHoursClock(range[2]);
+    if (
+      !opens ||
+      !closes ||
+      opens === "24:00" ||
+      opens === closes ||
+      /^[012]$/.test(range[2].trim())
+    )
+      return;
+    start = minutesAt(opens);
+    end = minutesAt(closes);
+    if (end < start) end += dayMinutes;
+    if (start !== 0 || end !== dayMinutes) {
+      period = { opens, closes: closes === "00:00" ? "24:00" : closes };
+    }
+  }
+  let rest = text.slice(matched[0].length).trimStart();
+  const admission = cutoff.exec(rest);
+  if (admission) {
+    const lastAdmission = readHoursClock(admission[1]);
+    if (!lastAdmission || lastAdmission === "24:00") return;
+    let minute = minutesAt(lastAdmission);
+    if (end > dayMinutes && minute < start) minute += dayMinutes;
+    if (minute < start || minute >= end) return;
+    period = { ...period, lastAdmission };
+    rest = rest.slice(admission[0].length).trimStart();
+  }
+  return { value: period, rest };
+}
+
+function periodKey(period: OpeningPeriodDto): string {
+  return `${period.opens ?? ""}/${period.closes ?? ""}/${period.lastAdmission ?? ""}`;
+}
+
+function sortedPeriods(
+  periods: readonly OpeningPeriodDto[]
+): OpeningPeriodDto[] {
+  return [...new Map(periods.map((period) => [periodKey(period), period]))]
+    .sort(([first], [second]) => first.localeCompare(second))
+    .map(([, period]) => period);
+}
+
+function readPeriods(text: string): Parsed<WorkingDayDto> | undefined {
+  const first = readPeriod(text);
+  if (!first) return;
+  const periods = [first.value];
+  let { rest } = first;
+  for (
+    let separator = periodSeparator.exec(rest);
+    separator;
+    separator = periodSeparator.exec(rest)
+  ) {
+    const next = readPeriod(rest.slice(separator[0].length));
+    if (!next) break;
+    periods.push(next.value);
+    rest = next.rest;
+  }
+  return { value: { periods: sortedPeriods(periods) }, rest };
+}
+
+function readDays(text: string): Parsed<Weekday[]> | undefined {
+  const match = daySelection.exec(text);
+  if (!match) return;
+  const dayIndex = (day: string): number =>
+    weekdays.findIndex((key) => key.startsWith(day.slice(0, 3).toUpperCase()));
+  const days = new Set<Weekday>();
+  for (const range of match[0].split(/\s*(?:,|\band\b)\s*/i)) {
+    const [from, to = from] = range.split(/\s*(?:-|\bto\b)\s*/i);
+    const start = dayIndex(from);
+    const end = dayIndex(to);
+    if (start === -1 || end === -1) return;
+    for (
+      let offset = 0;
+      offset <= (end - start + weekdays.length) % weekdays.length;
+      offset++
+    ) {
+      days.add(weekdays[(start + offset) % weekdays.length]);
+    }
+  }
+  return { value: [...days], rest: text.slice(match[0].length).trimStart() };
+}
+
+function weekdayRule(days: readonly Weekday[], day: WorkingDayDto): WeekRule {
+  return { days, priority: days.length === 1 ? 2 : 1, day };
+}
+
+function readRule(text: string): Parsed<WeekRule[]> | undefined {
+  const daily = dailyPrefix.exec(text);
+  const selected = daily ? undefined : readDays(text);
+  const body = daily
+    ? text.slice(daily[0].length).replace(daySeparator, "")
+    : (selected?.rest.replace(daySeparator, "") ?? text);
+  const state = dayState.exec(body);
+  if (state) {
+    const day = state[1].toLowerCase() === "closed" ? closed : unknown;
+    const afterState = body.slice(state[0].length);
+    if (selected)
+      return { value: [weekdayRule(selected.value, day)], rest: afterState };
+    if (daily)
+      return {
+        value: [{ days: weekdays, priority: 0, day }],
+        rest: afterState
+      };
+    const afterDays = readDays(afterState);
+    if (afterDays)
+      return {
+        value: [weekdayRule(afterDays.value, day)],
+        rest: afterDays.rest
+      };
+    return;
+  }
+
+  const openings = readPeriods(body);
+  if (!openings) return;
+  if (selected)
+    return {
+      value: [weekdayRule(selected.value, openings.value)],
+      rest: openings.rest
+    };
+
+  const value: WeekRule[] = [
+    { days: weekdays, priority: 0, day: openings.value }
+  ];
+  const except = exceptPrefix.exec(openings.rest);
+  if (!except) return { value, rest: openings.rest };
+  const exceptions = readDays(openings.rest.slice(except[0].length));
+  if (exceptions) {
+    return {
+      value: [...value, weekdayRule(exceptions.value, closed)],
+      rest: exceptions.rest
+    };
+  }
+}
+
+export function parseWorkingWeek(raw: string): Week | undefined {
+  let text = raw
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[\u2010-\u2015\u2212]/g, "-");
+  const rules = [0, 1, 2].map(() => new Map<Weekday, WorkingDayDto>());
+  let hasWeekdayOpenings = false;
+  while (true) {
+    const parsed = readRule(text);
+    if (!parsed) return;
+    for (const { days, priority, day } of parsed.value) {
+      hasWeekdayOpenings ||= priority > 0 && !!day.periods;
+      for (const key of days) {
+        const previous = rules[priority].get(key);
+        if (previous && formatDayRule(previous) !== formatDayRule(day)) return;
+        rules[priority].set(key, day);
+      }
+    }
+    if (!parsed.rest) break;
+    const separator = ruleSeparator.exec(parsed.rest);
+    if (!separator) return;
+    text = parsed.rest.slice(separator[0].length);
+  }
+  return Object.fromEntries(
+    weekdays.map((day) => [
+      day,
+      rules[2].get(day) ??
+        rules[1].get(day) ??
+        rules[0].get(day) ??
+        (hasWeekdayOpenings ? closed : unknown)
+    ])
+  );
+}
+
+function formatPeriod(period: OpeningPeriodDto): string {
+  const { span, opens, closes, lastAdmission } = period;
+  if (!span && (!opens || !closes)) {
+    throw new Error("A saved opening period is missing its clocks.");
+  }
+  const hours = span ? "Open 24 hours" : `${opens}\u2013${closes}`;
+  return lastAdmission ? `${hours} @${lastAdmission}` : hours;
+}
+
+function formatDayRule(day: WorkingDayDto): string {
+  if (day.state === "CLOSED") return "Closed";
+  if (day.state === "UNKNOWN") return "Unknown";
+  if (!day.periods?.length) throw new Error("A saved open day has no periods.");
+  return sortedPeriods(day.periods).map(formatPeriod).join(" \u00b7 ");
+}
+
+function shortDay(day: Weekday): string {
+  return day[0] + day.slice(1, 3).toLowerCase();
+}
+
+function formatDays(days: readonly Weekday[]): string {
+  if (days.length === weekdays.length) return "Every day";
+  const ranges: string[] = [];
+  let first = 0;
+  for (let last = 0; last < days.length; last++) {
+    if (weekdays.indexOf(days[last + 1]) === weekdays.indexOf(days[last]) + 1)
+      continue;
+    ranges.push(
+      first === last
+        ? shortDay(days[first])
+        : `${shortDay(days[first])}-${shortDay(days[last])}`
+    );
+    first = last + 1;
+  }
+  return ranges.join(", ");
+}
+
+export function groupWorkingWeek(
+  week: Week
+): { days: string; hours: string }[] {
+  const groups = new Map<string, Weekday[]>();
+  for (const day of weekdays) {
+    const hours = formatDayRule(week[day]);
+    const days = groups.get(hours) ?? [];
+    days.push(day);
+    groups.set(hours, days);
+  }
+  return [...groups].map(([hours, days]) => ({
+    days: formatDays(days),
+    hours
+  }));
+}
+
+export function formatWorkingWeek(week: Week): string {
+  const groups = groupWorkingWeek(week);
+  if (groups.length === 1) {
+    const { hours } = groups[0];
+    return hours === "Closed" || hours === "Unknown" ? `Daily ${hours}` : hours;
+  }
+  return groups.map(({ days, hours }) => `${days} ${hours}`).join("; ");
+}
+
+export function formatWeeklyHours(hours?: WorkingHoursDto | null): string {
+  return hours ? formatWorkingWeek(hours.week) : "";
+}
+
+export function isAlwaysOpen(hours: WorkingHoursDto): boolean {
+  return (
+    !hours.season &&
+    Object.keys(hours.exceptions).length === 0 &&
+    weekdays.every((day) => {
+      const periods = hours.week[day].periods;
+      return (
+        periods?.length === 1 &&
+        periods[0].span === "00-24" &&
+        !periods[0].lastAdmission
+      );
+    })
+  );
+}
+
+export function rankWorkingHours(
+  hours: readonly (WorkingHoursDto | undefined)[]
+): string[] {
+  const counts = new Map<string, number>();
+  for (const calendar of hours) {
+    if (!calendar) continue;
+    const ranges = new Set(
+      Object.values(calendar.week).flatMap(({ periods }) =>
+        (periods ?? [])
+          .filter(({ span }) => !span)
+          .map(({ opens, closes }) => `${opens}\u2013${closes}`)
+      )
+    );
+    for (const range of ranges) counts.set(range, (counts.get(range) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([range]) => range);
+}
+
+function hoursKey(hours: WorkingHoursDto): string {
+  const rules = (values: Record<string, WorkingDayDto>): [string, string][] =>
+    Object.keys(values)
+      .sort()
+      .map((key) => [key, formatDayRule(values[key])]);
+  const { season } = hours;
+  return JSON.stringify([
+    formatWorkingWeek(hours.week),
+    season && [
+      season.coveredFrom,
+      season.coveredThrough,
+      season.effectiveFrom,
+      rules(season.weekdays)
+    ],
+    rules(hours.exceptions)
+  ]);
+}
+
+export function sameWorkingHours(
+  first?: WorkingHoursDto | null,
+  second?: WorkingHoursDto | null
+): boolean {
+  if (!first || !second) return !first && !second;
+  return hoursKey(first) === hoursKey(second);
+}

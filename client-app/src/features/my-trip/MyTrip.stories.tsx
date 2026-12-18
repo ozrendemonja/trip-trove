@@ -35,8 +35,10 @@ import type {
   UpdateItineraryBoundaryTransferRequest,
   UpdateTripAttractionNoteRequest,
   UpdateTripAttractionVisitTimeRequest,
-  UpdateTripAttractionWorkingHoursRequest
+  UpdateTripAttractionWorkingHoursRequest,
+  WorkingHoursDto
 } from "../../clients/manager";
+import { dailyWorkingHours } from "../AI-table/data/workingHoursFixtures";
 import { MyTrip } from "./MyTrip";
 import type { TripAttractionFromServer } from "./infra/TripApi";
 import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
@@ -2378,7 +2380,7 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
     await expect(hours).not.toBeInTheDocument();
     await expect(boardHours).toHaveBeenCalledTimes(1);
     await expect(boardHours).toHaveBeenCalledWith("5", {
-      workingHours: "09:00\u201322:00"
+      workingHours: dailyWorkingHours({ opens: "09:00", closes: "22:00" })
     });
 
     await user.click(trevi.getByTitle("Add working hours"));
@@ -2409,7 +2411,7 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
     );
     await expect(boardHours).toHaveBeenCalledTimes(2);
     await expect(boardHours).toHaveBeenLastCalledWith("6", {
-      workingHours: "09:00\u201323:00"
+      workingHours: dailyWorkingHours({ opens: "09:00", closes: "23:00" })
     });
 
     await user.click(trevi.getByTitle("Edit working hours"));
@@ -2430,7 +2432,10 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
     );
     await expect(boardHours).toHaveBeenCalledTimes(3);
     await expect(boardHours).toHaveBeenLastCalledWith("6", {
-      workingHours: "09:00\u201312:00 \u00b7 13:00\u201317:00"
+      workingHours: dailyWorkingHours(
+        { opens: "09:00", closes: "12:00" },
+        { opens: "13:00", closes: "17:00" }
+      )
     });
     await expect(visitDurationPuts).not.toHaveBeenCalled();
 
@@ -2471,7 +2476,7 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
     await user.keyboard("{Enter}");
     await expect(await trevi.findByText("08:00\u201318:30")).toBeVisible();
     await expect(boardHours).toHaveBeenLastCalledWith("6", {
-      workingHours: "08:00\u201318:30"
+      workingHours: dailyWorkingHours({ opens: "08:00", closes: "18:30" })
     });
 
     await user.click(trevi.getByTitle("Edit working hours"));
@@ -2537,7 +2542,7 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
     );
     await expect(boardHours).toHaveBeenCalledTimes(6);
     await expect(boardHours).toHaveBeenLastCalledWith("5", {
-      workingHours: "09:00\u201317:00"
+      workingHours: dailyWorkingHours({ opens: "09:00", closes: "17:00" })
     });
     await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
 
@@ -2552,13 +2557,16 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
     await expect(soleChoice.getAllByRole("button")).toHaveLength(1);
     await user.keyboard("{Enter}");
     await expect(boardHours).toHaveBeenCalledTimes(6);
-    await user.click(soleChoice.getByRole("button", { name: "Open 24 hours" }));
+    await user.pointer([
+      { target: soleChoice.getByRole("button", { name: "Open 24 hours" }), keys: "[TouchA>]" },
+      { keys: "[/TouchA]" }
+    ]);
     await expect(
       await trevi.findByText("Open 24 hours", { exact: true })
     ).toBeVisible();
     await expect(boardHours).toHaveBeenCalledTimes(7);
     await expect(boardHours).toHaveBeenLastCalledWith("6", {
-      workingHours: "Open 24 hours"
+      workingHours: dailyWorkingHours({ span: "00-24" })
     });
 
     await reopenTrip(canvas, user);
@@ -2583,6 +2591,125 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
   }
 };
 
+const regularNightMuseumWeek = dailyWorkingHours({ opens: "20:00", closes: "02:00", lastAdmission: "01:00" });
+const nightMuseumHours: WorkingHoursDto = {
+  ...regularNightMuseumWeek,
+  season: {
+    coveredFrom: "2099-06-10",
+    coveredThrough: "2099-06-24",
+    effectiveFrom: "2099-06-20",
+    weekdays: { MONDAY: { periods: [{ opens: "10:00", closes: "18:00" }] } }
+  },
+  exceptions: {
+    "2099-06-21": { state: "CLOSED" },
+    "2099-06-25": { state: "UNKNOWN" }
+  }
+};
+const weeklyHoursTraffic = fn();
+
+export const SavesAPastedWeekWithoutDroppingRetainedRules: Story = {
+  parameters: {
+    configureTripServer: (server: Server) => {
+      boardHours.mockClear();
+      weeklyHoursTraffic.mockClear();
+      visitDurationPuts.mockClear();
+      const saved = itineraryFixture("2099-06-10", "2099-06-24", [{
+        attractionId: 5,
+        name: "Night Museum",
+        place: "Rome",
+        attractionGroup: "PRIMARY",
+        category: "ART_MUSEUM",
+        mustVisit: false,
+        infoFrom: "City guide",
+        visitDuration: { minMinutes: 45, maxMinutes: 60 },
+        workingHours: nightMuseumHours
+      }]);
+      const [museum] = saved.unscheduledAttractions;
+      const boardUrl = "http://localhost:8080/trips/1/attractions";
+      server.get(itineraryUrl, () => {
+        weeklyHoursTraffic("GET itinerary");
+        return saved;
+      }, { timing: 0 });
+      server.get(boardUrl, () => {
+        weeklyHoursTraffic("GET board");
+        return [{
+          ...SAVED_ATTRACTIONS[0],
+          attractionId: museum.attractionId,
+          attractionName: museum.name,
+          attractionCategory: museum.category,
+          workingHours: museum.workingHours,
+          visitDuration: museum.visitDuration
+        } satisfies TripAttractionFromServer];
+      }, { timing: 0 });
+      server.get("http://localhost:8080/attractions/5", () => ({
+        ...museumCatalogue,
+        attractionName: museum.name,
+        permanentlyClosedAt: undefined
+      }));
+      server.put(`${boardUrl}/5/working-hours`, (_schema, request) => {
+        const change: UpdateTripAttractionWorkingHoursRequest = JSON.parse(request.requestBody);
+        boardHours(change);
+        museum.workingHours = change.workingHours ?? undefined;
+        weeklyHoursTraffic("PUT hours");
+        return new MirageResponse(204);
+      }, { timing: 0 });
+      server.put(`${boardUrl}/5/visit-time`, () => {
+        visitDurationPuts();
+        return new MirageResponse(204);
+      }, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const card = within((await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!);
+    await user.click(card.getByTitle("Edit working hours"));
+    const input = card.getByRole("textbox", { name: "Working hours" });
+    await expect(input).toHaveValue("20:00\u201302:00 @01:00");
+    await user.paste("Tue-Sun 09-12 \u00b7 13-17");
+    const preview = "Mon Closed; Tue-Sun 09:00\u201312:00 \u00b7 13:00\u201317:00";
+    await expect(card.getByRole("button", { name: `Save ${preview}` })).toBeEnabled();
+    await expect(card.getByText("Saving the week keeps the seasonal change and 2 date exceptions.")).toBeVisible();
+    await user.click(card.getByRole("button", { name: "Details" }));
+    const details = within(card.getByRole("group", { name: "Working hours details" }));
+    await expect(details.getByText("Mon: Closed")).toBeVisible();
+    await expect(details.getByText("Tue-Sun: 09:00\u201312:00 \u00b7 13:00\u201317:00")).toBeVisible();
+    await expect(boardHours).not.toHaveBeenCalled();
+    await user.click(card.getByRole("button", { name: `Save ${preview}` }));
+    await expect(await card.findByText(preview)).toBeVisible();
+    const split = dailyWorkingHours({ opens: "09:00", closes: "12:00" }, { opens: "13:00", closes: "17:00" });
+    await expect(boardHours).toHaveBeenCalledTimes(1);
+    await expect(boardHours).toHaveBeenCalledWith({
+      workingHours: { ...nightMuseumHours, week: { ...split.week, MONDAY: { state: "CLOSED" } } }
+    });
+
+    await reopenTrip(canvas, user);
+    const reopened = within((await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!);
+    await expect(reopened.getByText(preview)).toBeVisible();
+    await expect(reopened.getByText("45m-1h")).toBeVisible();
+    await user.click(reopened.getByTitle("Edit working hours"));
+    await expect(reopened.getByRole("textbox", { name: "Working hours" })).toHaveValue(preview);
+    await user.keyboard("{Escape}");
+    await user.click(canvas.getByRole("button", { name: "Itinerary" }));
+    const unscheduled = within(await canvas.findByRole("article", { name: "Night Museum" }));
+    await user.click(unscheduled.getByRole("button", { name: "Details for Night Museum" }));
+    const facts = within(await overlay(canvasElement).findByRole("dialog", { name: "Night Museum" }));
+    await waitFor(() => expect(facts.getByText(preview)).toBeVisible());
+    await expect(boardHours).toHaveBeenCalledTimes(1);
+    await expect(visitDurationPuts).not.toHaveBeenCalled();
+    const traffic = weeklyHoursTraffic.mock.calls.map(([request]) => request);
+    const afterSave = traffic.slice(traffic.indexOf("PUT hours") + 1);
+    await expect(afterSave).toEqual(expect.arrayContaining(["GET board", "GET itinerary"]));
+  }
+};
+
+const dailyMuseumHours = dailyWorkingHours({ opens: "09:00", closes: "17:00" });
+const mondayClosedHours: WorkingHoursDto = {
+  ...dailyMuseumHours,
+  week: { ...dailyMuseumHours.week, MONDAY: { state: "CLOSED" } }
+};
+const mondayClosedLabel = "Mon Closed; Tue-Sun 09:00\u201317:00";
+
 export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
   decorators: [
     (Story) => (
@@ -2598,7 +2725,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
       const saved = groupedContributionTimeline();
       const [museum] = saved.days[0].entries;
       const [cafe] = museum.groupedAttractions!;
-      cafe.workingHours = "By appointment except Mondays";
+      cafe.workingHours = mondayClosedHours;
       cafe.visitDuration = { minMinutes: 2, maxMinutes: 5 };
       cafe.contributionMinutes = 5;
       museum.timing.end = "2099-06-10T10:05+02:00";
@@ -2738,7 +2865,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
       await cafe.findByRole("status", { name: "Marked change for Luna Cafe" })
     );
     await feedback.findByText("Visit duration rejected.");
-    await expect(cafe.getByText("By appointment except Mondays")).toBeVisible();
+    await expect(cafe.getByText(mondayClosedLabel)).toBeVisible();
     await expect(cafe.getByText("2m-5m")).toBeVisible();
     await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
     await expect(boardHours).not.toHaveBeenCalled();
@@ -2770,7 +2897,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
 
     await reopenTrip(canvas, user);
     await expect(
-      await canvas.findByText("By appointment except Mondays")
+      await canvas.findByText(mondayClosedLabel)
     ).toBeVisible();
     await expect(await canvas.findByText("50m", { exact: true })).toBeVisible();
     await user.click(canvas.getByRole("button", { name: "Itinerary" }));
@@ -2786,7 +2913,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
     );
     await waitFor(() =>
       expect(
-        facts.getByText("By appointment except Mondays", { exact: true })
+        facts.getByText(mondayClosedLabel, { exact: true })
       ).toBeVisible()
     );
     await expect(
@@ -2807,7 +2934,7 @@ export const ReviewsQualifiedHoursBeforeAppendingOnlyATripNote: Story = {
         "2099-06-10T09:45+02:00"
       );
       const [museum] = saved.days[0].entries;
-      museum.workingHours = "09:00-17:00";
+      museum.workingHours = dailyMuseumHours;
       museum.visitDuration = { minMinutes: 45, maxMinutes: 45 };
       museum.tripNote = "Use the side gate.\nBring the museum pass.";
       server.get(itineraryUrl, () => saved, { timing: 0 });
@@ -2868,7 +2995,7 @@ export const ReviewsQualifiedHoursBeforeAppendingOnlyATripNote: Story = {
     );
     await feedback.findByText("Working hours rejected.");
     await expect(boardHours).toHaveBeenCalledWith({
-      workingHours: "09:00\u201319:00"
+      workingHours: dailyWorkingHours({ opens: "09:00", closes: "19:00" })
     });
 
     await user.click(card.getByTitle("Edit working hours"));
@@ -2927,7 +3054,7 @@ export const ReviewsQualifiedHoursBeforeAppendingOnlyATripNote: Story = {
     const reopened = within(
       (await canvas.findByRole("link", { name: "Museum" })).closest("li")!
     );
-    await expect(reopened.getByText("09:00-17:00")).toBeVisible();
+    await expect(reopened.getByText("09:00\u201317:00")).toBeVisible();
     await expect(reopened.getByText("45m", { exact: true })).toBeVisible();
     await user.click(reopened.getByTitle("Edit note"));
     await expect(
@@ -2946,7 +3073,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
       );
       const [entry] = saved.days[0].entries;
       entry.visitDuration = { minMinutes: 30, maxMinutes: 30 };
-      entry.workingHours = "By appointment except Mondays";
+      entry.workingHours = mondayClosedHours;
       server.get("http://localhost:8080/attractions/5", () => museumCatalogue);
       server.get(
         "http://localhost:8080/trips/1/attractions",
@@ -2987,7 +3114,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     await user.click(itinerary);
     await waitFor(() =>
       expect(
-        museum().getByText("Art museum · 30m · By appointment except Mondays")
+        museum().getByText(`Art museum · 30m · ${mondayClosedLabel}`)
       ).toBeVisible()
     );
 
@@ -3009,13 +3136,13 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
       await canvas.findByText("1h 30m", { exact: true })
     ).toBeVisible();
     await expect(
-      canvas.getByText("By appointment except Mondays")
+      canvas.getByText(mondayClosedLabel)
     ).toBeVisible();
     await user.click(canvas.getByRole("button", { name: "Itinerary" }));
     await waitFor(() =>
       expect(
         museum().getByText(
-          "Art museum · 1h 30m · By appointment except Mondays"
+          `Art museum · 1h 30m · ${mondayClosedLabel}`
         )
       ).toBeVisible()
     );
@@ -3046,7 +3173,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     await waitFor(() =>
       expect(
         museum().getByText(
-          "Art museum · 2h-3h · By appointment except Mondays"
+          `Art museum · 2h-3h · ${mondayClosedLabel}`
         )
       ).toBeVisible()
     );
@@ -3084,7 +3211,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     await expect(visitDurationPuts).toHaveBeenCalledTimes(2);
     await user.click(clear.getByRole("button", { name: "Remove visit duration" }));
     await waitFor(() =>
-      expect(museum().getByText("Art museum · By appointment except Mondays")).toBeVisible()
+      expect(museum().getByText(`Art museum · ${mondayClosedLabel}`)).toBeVisible()
     );
     await expect(visitDurationPuts).toHaveBeenCalledTimes(3);
     await expect(visitDurationPuts).toHaveBeenNthCalledWith(3, { visitDuration: null });
@@ -3161,12 +3288,12 @@ export const AttractionFactsOpenFromDetailsOrScheduledNames: Story = {
     configureTripServer: (server: Server) => {
       const saved = compositionTimeline();
       Object.assign(saved.days[0].entries[0], {
-        workingHours: "09:00-17:00",
+        workingHours: dailyMuseumHours,
         visitDuration: { minMinutes: 45, maxMinutes: 60 },
         tripNote: "Try the side entrance"
       });
       Object.assign(saved.unscheduledAttractions[0], {
-        workingHours: "11:00-22:00",
+        workingHours: dailyWorkingHours({ opens: "11:00", closes: "22:00" }),
         tripNote: "Ask for a table outside"
       });
       server.get(itineraryUrl, () => saved, { timing: 0 });
@@ -3210,7 +3337,7 @@ export const AttractionFactsOpenFromDetailsOrScheduledNames: Story = {
     const poolFacts = await factsFor("Luna Cafe");
     await waitFor(() => expect(poolFacts.getByText("Eatery")).toBeVisible());
     await expect(poolFacts.getByText("Eatery: If passing by")).toBeVisible();
-    await expect(poolFacts.getByText("11:00-22:00")).toBeVisible();
+    await expect(poolFacts.getByText("11:00\u201322:00")).toBeVisible();
     await expect(poolFacts.getByText("Ask for a table outside")).toBeVisible();
     await expect(
       poolFacts.queryByText(/permanent.*clos/i)
@@ -3285,7 +3412,7 @@ export const AttractionFactsOpenFromDetailsOrScheduledNames: Story = {
     await expect(catalogue.getByText("Try the side entrance")).toBeVisible();
     await expect(trip.getByText("Trip note")).toBeVisible();
     await expect(trip.getByText("Try the side entrance")).toBeVisible();
-    await expect(trip.getByText("09:00-17:00")).toBeVisible();
+    await expect(trip.getByText("09:00\u201317:00")).toBeVisible();
     await expect(
       trip.getByRole("textbox", { name: "Visit duration" })
     ).toHaveValue("45m-1h");
@@ -6269,7 +6396,10 @@ export const MovedDaysUntilTheNextCheck: Story = {
           infoFrom: "Lonely Planet",
           attractionGroup: "PRIMARY",
           mustVisit: true,
-          workingHours: "closed Sun",
+          workingHours: {
+            ...dailyMuseumHours,
+            week: { ...dailyMuseumHours.week, SUNDAY: { state: "CLOSED" } }
+          },
           fixedStart: false,
           warnings: [],
           timing: {
@@ -6286,7 +6416,8 @@ export const MovedDaysUntilTheNextCheck: Story = {
               attractionGroup: "PRIMARY",
               mustVisit: true,
               contributionMinutes: 10,
-              workingHours: "Visits by reservation",
+              workingHours: dailyWorkingHours({ opens: "10:00", closes: "16:00" }),
+              tripNote: "Visits by reservation",
               warnings: []
             },
             {
@@ -6297,7 +6428,7 @@ export const MovedDaysUntilTheNextCheck: Story = {
               attractionGroup: "PRIMARY",
               mustVisit: false,
               contributionMinutes: 5,
-              workingHours: "Always open",
+              workingHours: dailyWorkingHours({ span: "00-24" }),
               warnings: []
             }
           ],
@@ -6437,9 +6568,9 @@ export const MovedDaysUntilTheNextCheck: Story = {
       )
     ).toBeVisible();
     await expect(card.getByText("Recheck for Sunday")).toBeVisible();
-    await expect(card.getByText(/Vatican Museums: closed Sun/)).toBeVisible();
+    await expect(card.getByText("Vatican Museums: Mon-Sat 09:00\u201317:00; Sun Closed")).toBeVisible();
     await expect(
-      card.getByText(/Sistine Chapel: Visits by reservation/)
+      card.getByText("Sistine Chapel: 10:00\u201316:00")
     ).toBeVisible();
     await expect(card.getByText(/Bus.*15m/)).toBeVisible();
     await expect(
@@ -6447,7 +6578,7 @@ export const MovedDaysUntilTheNextCheck: Story = {
     ).toBeVisible();
     await expect(card.getByText(/Metro.*10m/)).toBeVisible();
     await expect(card.queryByText(/Walking/)).not.toBeInTheDocument();
-    await expect(card.queryByText(/Always open/)).not.toBeInTheDocument();
+    await expect(card.queryByText(/St Peter's Square:/)).not.toBeInTheDocument();
     await expect(
       canvas.queryByRole("button", { name: /^\d+ warnings/ })
     ).not.toBeInTheDocument();
@@ -8788,7 +8919,7 @@ const lookupAttractions: GetItineraryResponse["unscheduledAttractions"] = [
     mustVisit: false,
     category: "EATERY",
     infoFrom: "Lonely Planet",
-    workingHours: "11:00-20:00",
+    workingHours: dailyWorkingHours({ opens: "11:00", closes: "20:00" }),
     tripNote: "Ask for a table outside."
   }
 ];
@@ -8858,7 +8989,7 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               mustVisit: true,
               category: "ZOO_AND_AQUARIUM",
               infoFrom: "Lonely Planet",
-              workingHours: "09:00-17:00",
+              workingHours: dailyMuseumHours,
               visitDuration: { minMinutes: 45, maxMinutes: 60 }
             },
             {
@@ -8935,7 +9066,7 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
     await expect(zoo).toHaveAccessibleName("Zurich Zoo");
     await expect(zoo).toHaveAccessibleDescription(/Must see/);
     await expect(
-      within(zoo).queryByText("Working hours: 09:00-17:00")
+      within(zoo).queryByText("Working hours: 09:00\u201317:00")
     ).not.toBeInTheDocument();
     await expect(
       within(zoo).getByText("Visit duration: 45m-1h")
@@ -10389,7 +10520,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
     savedAttractions: [
       {
         ...SAVED_ATTRACTIONS[0],
-        workingHours: "09:00-17:00",
+        workingHours: dailyMuseumHours,
         visitDuration: { minMinutes: 45, maxMinutes: 45 },
         note: "Arrive before the crowds."
       },

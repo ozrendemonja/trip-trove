@@ -34,7 +34,8 @@ public record GetTripAttractionResponse(Long attractionId,
                                         String reviewNote,
                                         TripAttractionGroupDTO attractionGroup,
                                         boolean mustVisit,
-                                        String workingHours,
+                                        @JsonInclude(JsonInclude.Include.NON_NULL)
+                                        WorkingHoursDTO workingHours,
                                         @JsonInclude(JsonInclude.Include.NON_NULL)
                                         VisitDurationDTO visitDuration,
                                         boolean wouldVisitAgain) {
@@ -63,7 +64,7 @@ public record GetTripAttractionResponse(Long attractionId,
                 attraction.reviewNote(),
                 TripAttractionGroupDTO.valueOf(attraction.attractionGroup().name()),
                 attraction.mustVisit(),
-                attraction.workingHours(),
+                WorkingHoursDTO.from(attraction.workingHours()),
                 VisitDurationDTO.from(attraction.visitDuration()),
                 attraction.wouldVisitAgain()
         );

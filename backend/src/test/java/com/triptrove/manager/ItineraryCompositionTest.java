@@ -54,6 +54,8 @@ import com.triptrove.manager.application.dto.UpdateTripAttractionMustVisitReques
 import com.triptrove.manager.application.dto.UpdateTripAttractionNoteRequest;
 import com.triptrove.manager.application.dto.UpdateTripAttractionVisitTimeRequest;
 import com.triptrove.manager.application.dto.UpdateTripAttractionWorkingHoursRequest;
+import com.triptrove.manager.application.dto.WorkingDayDTO;
+import com.triptrove.manager.application.dto.WorkingHoursDTO;
 import com.triptrove.manager.application.dto.UpdateTripRangeRequest;
 import com.triptrove.manager.application.dto.VisitDurationDTO;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
@@ -79,6 +81,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -89,6 +92,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -4624,17 +4628,77 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void completeWorkingHoursRoundTripOnTheBoardAndForEveryItineraryRole() throws Exception {
+        var first = LocalDate.parse("2027-06-24");
+        seedTrip(first, LocalDate.parse("2027-07-06"), 3);
+        var hours = WorkingHoursFixtures.nightMuseum();
+        var request = new UpdateTripAttractionWorkingHoursRequest(hours);
+        putFact("/trips/1/attractions/1/working-hours", request);
+        putFact("/trips/1/attractions/2/working-hours", request);
+        putFact("/trips/1/attractions/3/working-hours", request);
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(45, 60));
+        var host = schedule(1L, first, "09:00");
+        join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
+        entityManager.flush();
+        entityManager.clear();
+
+        var expected = mapper.valueToTree(hours);
+        var board = mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var attractions = mapper.readTree(board);
+        assertThat(attractions.at("/0/workingHours")).isEqualTo(expected);
+        assertThat(attractions.at("/1/workingHours")).isEqualTo(expected);
+        assertThat(attractions.at("/2/workingHours")).isEqualTo(expected);
+
+        var readBack = saved()
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration", equalTo(Map.of("minMinutes", 45, "maxMinutes", 60))))
+                .andReturn().getResponse().getContentAsString();
+        var itinerary = mapper.readTree(readBack);
+        assertThat(itinerary.at("/days/0/entries/0/workingHours")).isEqualTo(expected);
+        assertThat(itinerary.at("/days/0/entries/0/groupedAttractions/0/workingHours")).isEqualTo(expected);
+        assertThat(itinerary.at("/unscheduledAttractions/0/workingHours")).isEqualTo(expected);
+    }
+
+    @Test
+    void aWeekReplacementKeepsTheSuppliedSeasonAndOutOfTripExceptionButDoesNotRestoreRemovedRules() throws Exception {
+        var first = LocalDate.parse("2027-06-24");
+        seedTrip(first, LocalDate.parse("2027-07-06"), 1);
+        var path = "/trips/1/attractions/1/working-hours";
+        var nightMuseum = WorkingHoursFixtures.nightMuseum();
+        var exceptions = Map.of("2027-07-02", new WorkingDayDTO("CLOSED", null),
+                "2027-07-07", new WorkingDayDTO("UNKNOWN", null));
+        putFact(path, new UpdateTripAttractionWorkingHoursRequest(
+                new WorkingHoursDTO(nightMuseum.week(), nightMuseum.season(), exceptions)));
+
+        var nextWeek = new EnumMap<>(nightMuseum.week());
+        nextWeek.put(java.time.DayOfWeek.TUESDAY, new WorkingDayDTO("CLOSED", null));
+        var edited = new WorkingHoursDTO(nextWeek, nightMuseum.season(), exceptions);
+        putFact(path, new UpdateTripAttractionWorkingHoursRequest(edited));
+        entityManager.flush();
+        entityManager.clear();
+        var reopened = saved().andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readTree(reopened).at("/unscheduledAttractions/0/workingHours")).isEqualTo(mapper.valueToTree(edited));
+
+        putFact(path, new UpdateTripAttractionWorkingHoursRequest(
+                new WorkingHoursDTO(nextWeek, null, Map.of("2027-07-02", exceptions.get("2027-07-02")))));
+        entityManager.flush();
+        entityManager.clear();
+        saved().andExpect(jsonPath("$.unscheduledAttractions[0].workingHours.season").value(nullValue()))
+                .andExpect(jsonPath("$.unscheduledAttractions[0].workingHours.exceptions", equalTo(Map.of("2027-07-02", Map.of("state", "CLOSED")))));
+    }
+
+    @Test
     void restoringWorkingHoursWhileTheItineraryIsClosedStillLeavesASourceNotice() throws Exception {
         seedTrip(TODAY, TODAY, 1);
         var workingHours = "/trips/1/attractions/1/working-hours";
-        putFact(workingHours, new UpdateTripAttractionWorkingHoursRequest("09:00-17:00"));
+        putFact(workingHours, WorkingHoursFixtures.dailyRequest("09:00", "17:00"));
         var market = schedule(1L, TODAY, "09:00");
         saved().andExpect(jsonPath("$.changeNotices").isEmpty());
 
-        putFact(workingHours, new UpdateTripAttractionWorkingHoursRequest("10:00-18:00"));
+        putFact(workingHours, WorkingHoursFixtures.dailyRequest("10:00", "18:00"));
         entityManager.flush();
         entityManager.clear();
-        putFact(workingHours, new UpdateTripAttractionWorkingHoursRequest("09:00-17:00"));
+        putFact(workingHours, WorkingHoursFixtures.dailyRequest("09:00", "17:00"));
 
         saved().andExpect(jsonPath("$.checkState").value("NOT_YET_CHECKED"))
                 .andExpect(jsonPath("$.changeNotices.length()").value(1))
@@ -4651,11 +4715,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     void aCheckCanOnlyAcknowledgeTheSourcesThatWereDisplayedForIt() throws Exception {
         seedTrip(TODAY, TOMORROW, 1);
         var workingHours = "/trips/1/attractions/1/working-hours";
-        putFact(workingHours, new UpdateTripAttractionWorkingHoursRequest("09:00-17:00"));
+        putFact(workingHours, WorkingHoursFixtures.dailyRequest("09:00", "17:00"));
         var market = schedule(1L, TODAY, "09:00");
         var firstDisplay = readCheckRequest();
 
-        putFact(workingHours, new UpdateTripAttractionWorkingHoursRequest("10:00-18:00"));
+        putFact(workingHours, WorkingHoursFixtures.dailyRequest("10:00", "18:00"));
         submitCheck(firstDisplay).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("ITINERARY_CHECK_STALE"))
                 .andExpect(jsonPath("$.errorMessage").value(
@@ -4671,7 +4735,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String checkedAt = JsonPath.read(checked, "$.lastCheckedAt");
 
-        putFact(workingHours, new UpdateTripAttractionWorkingHoursRequest("11:00-19:00"));
+        putFact(workingHours, WorkingHoursFixtures.dailyRequest("11:00", "19:00"));
         move(market, TOMORROW, null).andExpect(status().isNoContent());
         var reopened = saved().andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
                 .andExpect(jsonPath("$.lastCheckedAt").value(checkedAt))
@@ -4844,7 +4908,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 "Planning provider 2", LocalDate.parse("2026-11-01")));
         putFact("/attractions/1/visit", new UpdateAttractionVisitRequest(false));
         putFact("/trips/1/attractions/2/note", new UpdateTripAttractionNoteRequest("An unscheduled attraction"));
-        putFact("/trips/1/attractions/1/working-hours", new UpdateTripAttractionWorkingHoursRequest("09:00-17:00"));
+        putFact("/trips/1/attractions/1/working-hours", WorkingHoursFixtures.dailyRequest("09:00", "17:00"));
 
         submitCheck(displayed).andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.checkState").value("MANUALLY_CHECKED"))
@@ -4889,14 +4953,15 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 INSERT INTO itinerary(trip_id) VALUES (2);
                 INSERT INTO itinerary_day(trip_id, date) VALUES (2, :date);
                 INSERT INTO trip_attraction(id, trip_id, attraction_id, created_on, status, attraction_group,
-                    board_position, must_visit, working_hours, visit_duration_min_minutes, visit_duration_max_minutes, note)
+                    board_position, must_visit, working_hours_calendar, visit_duration_min_minutes, visit_duration_max_minutes, note)
                 VALUES (6, 2, 1, CURRENT_TIMESTAMP, 'PLANNED', 'SECONDARY', 1, false,
-                    '14:00-20:00', 30, 30, 'Evening market');
-                """).setParameter("date", TODAY).executeUpdate();
+                    CAST(:calendar AS JSONB), 30, 30, 'Evening market');
+                """).setParameter("date", TODAY)
+                .setParameter("calendar", WorkingHoursFixtures.json(WorkingHoursFixtures.daily("14:00", "20:00"))).executeUpdate();
         var market = schedule(1L, TODAY, "09:00");
         var garden = schedule(2L, TODAY, "13:00");
 
-        putFact("/trips/1/attractions/1/working-hours", new UpdateTripAttractionWorkingHoursRequest("10:00-16:00"));
+        putFact("/trips/1/attractions/1/working-hours", WorkingHoursFixtures.dailyRequest("10:00", "16:00"));
         putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(120, 120));
         putFact("/trips/1/attractions/1/note", new UpdateTripAttractionNoteRequest("Try the bakery"));
         putFact("/attractions/1/tip", new UpdateAttractionTipRequest("Enter from the square"));
@@ -4906,7 +4971,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[*].timing.start",
                         contains("2027-03-29T09:00+02:00", "2027-03-29T13:00+02:00")))
                 .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T10:30+02:00"))
-                .andExpect(jsonPath("$.days[0].entries[0].workingHours").value("10:00-16:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].workingHours.week.MONDAY.periods[0]",
+                        equalTo(Map.of("opens", "10:00", "closes", "16:00"))))
                 .andExpect(jsonPath("$.days[0].entries[0].visitDuration.minMinutes").value(120))
                 .andExpect(jsonPath("$.days[0].entries[0].visitDuration.maxMinutes").value(120))
                 .andExpect(jsonPath("$.days[0].entries[0].tripNote").value("Try the bakery"));
@@ -4917,7 +4983,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/trips/2/itinerary").header("x-api-version", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unscheduledAttractions[0].attractionId").value(1))
-                .andExpect(jsonPath("$.unscheduledAttractions[0].workingHours").value("14:00-20:00"))
+                .andExpect(jsonPath("$.unscheduledAttractions[0].workingHours.week.MONDAY.periods[0]",
+                        equalTo(Map.of("opens", "14:00", "closes", "20:00"))))
                 .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration.minMinutes").value(30))
                 .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration.maxMinutes").value(30))
                 .andExpect(jsonPath("$.unscheduledAttractions[0].tripNote").value("Evening market"))

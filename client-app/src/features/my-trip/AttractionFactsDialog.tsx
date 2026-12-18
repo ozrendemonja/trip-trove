@@ -35,6 +35,7 @@ import {
   parseVisitDuration,
   sameVisitDuration
 } from "../AI-table/utils/AttractionTimes";
+import { formatWeeklyHours } from "../AI-table/utils/WorkingHours";
 import { useClasses } from "./Itinerary.styles";
 import type { ItineraryAttraction } from "./itineraryEntries";
 import { elapsedMinutes } from "./itineraryClocks";
@@ -274,7 +275,7 @@ export function AttractionFactsDialog({
                   ? [
                       [
                         "Working hours",
-                        recordedFactValue(workingHours)
+                        recordedFactValue(formatWeeklyHours(workingHours))
                       ] as const
                     ]
                   : []),

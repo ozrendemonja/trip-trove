@@ -853,11 +853,13 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     void tripBoardReadWithDistinctOptionalRelationshipsUsesTwoSelects(int resultSize) throws Exception {
         KeysetTestFixtures.clear(entityManager);
         KeysetTestFixtures.populateTripBoardWithDistinctRelationships(entityManager, resultSize);
+        populateFullWorkingHoursCalendars();
         resetSqlStatementCounts();
 
         mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(resultSize))
+                .andExpect(jsonPath("$[0].workingHours").exists())
                 .andExpect(jsonPath("$[0].visitDuration").exists());
 
         assertReadOnlySelectCount(2);
@@ -884,6 +886,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     @ValueSource(ints = {3, 30})
     void itineraryAndPlanKeepTheirSelectBudgetsWithGroupedAttractions(int hostCount) throws Exception {
         seedItineraryWithGroupedAttractions(hostCount);
+        populateFullWorkingHoursCalendars();
         entityManager.createNativeQuery("""
                 UPDATE trip_attraction SET visit_duration_min_minutes = 45, visit_duration_max_minutes = 60
                 WHERE trip_id = 1 AND attraction_id <= :scheduled
@@ -898,11 +901,14 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[1].entries.length()").value(hostCount))
                 .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions").isNotEmpty())
                 .andExpect(jsonPath("$.days[1].entries[0].infoFrom").exists())
+                .andExpect(jsonPath("$.days[1].entries[0].workingHours").exists())
                 .andExpect(jsonPath("$.days[1].entries[0].visitDuration").exists())
                 .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions[0].infoFrom").exists())
+                .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions[0].workingHours").exists())
                 .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions[0].visitDuration").exists())
                 .andExpect(jsonPath("$.unscheduledAttractions.length()").value(1))
                 .andExpect(jsonPath("$.unscheduledAttractions[0].infoFrom").exists())
+                .andExpect(jsonPath("$.unscheduledAttractions[0].workingHours").exists())
                 .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration").exists());
 
         assertReadOnlySelectCount(1);
@@ -911,6 +917,14 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(2 * hostCount + 1));
 
         assertReadOnlySelectCount(3);
+    }
+
+    private void populateFullWorkingHoursCalendars() {
+        entityManager.createNativeQuery("""
+                UPDATE trip_attraction SET working_hours_calendar = CAST(:calendar AS JSONB)
+                WHERE trip_id = 1
+                """).setParameter("calendar", WorkingHoursFixtures.json(WorkingHoursFixtures.nightMuseum().toDomain()))
+                .executeUpdate();
     }
 
     @ParameterizedTest
@@ -2169,11 +2183,12 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     void itineraryReadWithWatchedSourceNoticesUsesOneSelect(int entryCount) throws Exception {
         seedItineraryWithEntries(entryCount);
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET working_hours = '08:00-20:00',
+                UPDATE trip_attraction SET working_hours_calendar = CAST(:calendar AS JSONB),
                     visit_duration_min_minutes = 45, visit_duration_max_minutes = 60
                 WHERE trip_id = 1 AND attraction_id <= :entryCount;
                 UPDATE attraction SET tip = 'Updated tip ' || id WHERE id <= :entryCount;
-                """).setParameter("entryCount", entryCount).executeUpdate();
+                """).setParameter("entryCount", entryCount)
+                .setParameter("calendar", WorkingHoursFixtures.json(WorkingHoursFixtures.daily("08:00", "20:00"))).executeUpdate();
         resetSqlStatementCounts();
 
         mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))

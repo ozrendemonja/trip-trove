@@ -45,7 +45,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   locationHint,
   onUpdateNote,
   rankedHours,
-  onUpdateTimes,
+  onUpdateTime,
   onToggleMustVisit,
   onTogglePermanentlyClosed,
   onDelete,
@@ -111,9 +111,12 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
     setEditing(false);
     setDraft(attraction.note);
   };
-  const saveEdit = () => {
-    if (onUpdateNote) onUpdateNote(draft.trim());
-    setEditing(false);
+  const saveEdit = (): void => {
+    if (onUpdateNote?.(draft.trim())) setEditing(false);
+  };
+  const finishTimeEdit = (): void => {
+    setTimeEdit(undefined);
+    attractionLink.current?.focus({ preventScroll: true });
   };
 
   // If readOnly becomes true while editing, exit edit modes.
@@ -149,7 +152,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
       {attraction.name}
     </a>
   );
-  const showTimeControls = includeDetailControls && !!onUpdateTimes;
+  const showTimeControls = includeDetailControls && !!onUpdateTime;
   const canEditTimes = showTimeControls && !readOnly;
   const showVisitTiming =
     !isFoodOrDrink(attraction.category) &&
@@ -310,6 +313,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
               field={timeEdit.field}
               initialDraft={timeEdit.draft}
               rankedHours={rankedHours}
+              tripNote={attraction.note}
               disabled={
                 planningDisabled && correction?.field !== timeEdit.field
               }
@@ -318,12 +322,15 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                   ? !!attraction.workingHours
                   : !!attraction.VisitTime
               }
-              onSave={(values) => {
-                if (onUpdateTimes?.(values)) {
-                  setTimeEdit(undefined);
-                  attractionLink.current?.focus({ preventScroll: true });
-                }
+              onSave={(value) => {
+                if (onUpdateTime?.(timeEdit.field, value)) finishTimeEdit();
               }}
+              onSaveNote={
+                onUpdateNote &&
+                ((note) => {
+                  if (onUpdateNote(note)) finishTimeEdit();
+                })
+              }
               onCancel={() => {
                 const trigger =
                   timeEdit.field === "working-hours"
@@ -368,6 +375,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                         aria-hidden={readOnly || undefined}
                         disabled={
                           readOnly ||
+                          editing ||
                           (planningDisabled && correction?.field !== field)
                         }
                         onClick={() =>
@@ -433,7 +441,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                       <button
                         type="button"
                         className="note-edit-btn"
-                        disabled={noteDisabled}
+                        disabled={noteDisabled || !!timeEdit}
                         onClick={startEdit}
                         title="Edit note"
                       >
@@ -443,7 +451,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                       <button
                         type="button"
                         className="note-add-btn"
-                        disabled={noteDisabled}
+                        disabled={noteDisabled || !!timeEdit}
                         onClick={startAdd}
                         title="Add note"
                       >
@@ -497,7 +505,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
               <BoardEditButton
                 className="note-add-inline-btn"
                 mode={detailControls}
-                disabled={noteDisabled}
+                disabled={noteDisabled || !!timeEdit}
                 onClick={startAdd}
                 title="Add note"
               >

@@ -2,10 +2,7 @@ import type { LocationResponse } from "../../../clients/manager";
 import { Rating } from "../../my-trip/domain/Trip.types";
 import type { VisitHistoryMap } from "../utils/Mapper";
 import type { ReactNode } from "react";
-import type {
-  AttractionTimeField,
-  AttractionTimeValues
-} from "../utils/AttractionTimes";
+import type { AttractionTimeField } from "../utils/AttractionTimes";
 import type { BoardEditControlMode } from "./BoardEditButton";
 
 export type PlanningTextField = "note" | AttractionTimeField;
@@ -66,11 +63,12 @@ export interface AttractionListProps {
   onDragStart: (attractionId: number) => (e: React.DragEvent) => void;
   columnId: string;
   locationHint?: string; // city name or region name
-  onUpdateNote: (columnId: string, index: number, newNote: string) => void;
+  onUpdateNote: (columnId: string, index: number, newNote: string) => boolean;
   rankedHours: readonly string[];
-  onUpdateTimes: (
+  onUpdateTime: (
     attraction: Attraction,
-    values: AttractionTimeValues
+    field: AttractionTimeField,
+    value: string | null
   ) => boolean;
   onToggleMustVisit?: (columnId: string, index: number) => void;
   onTogglePermanentlyClosed?: (attractionId: number, isClosed: boolean) => void;

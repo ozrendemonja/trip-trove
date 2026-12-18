@@ -37,13 +37,20 @@ On the **Edit** board, use **+ hours**, **+ visit** or the pencil. Pick a
 suggestion to save it in one step. Working-hours suggestions are shortcuts
 from the trip and typical closing times, not verified opening hours. You
 can also enter a range such as `8 am-6:30 pm` or a duration such as `90 min`
-and use **Save** or Enter once the result is clear. Paste both together
-(for example, `45 min · 8 am-6:30 pm`) to review them before **Save both**
-or Enter. Typing, leaving the field and **Cancel** do not save. Clear the
-input to see suggestions again; use **Remove working hours** or **Remove
-visit duration** to delete a saved value. If only part of a paired save
-succeeds, the confirmed value stays and the other can be corrected on the
-card. Inspect saved planning before retrying an unconfirmed change.
+and use **Save** or Enter once the interpretation appears on **Save**.
+Typing, leaving the field and opening **Details** do not save. Use Escape
+or **Cancel** to discard the draft. Clear the input to see suggestions
+again; use **Remove working hours** or **Remove visit duration** to delete
+a saved value. Weekday wording such as `09:00-17:00 except Mondays` can
+still be saved as written; it is not expanded into a calendar.
+
+A line containing both facts, such as `45 min · 09-17`, does not save.
+Keep only the active fact in the draft, then confirm it. You can restore
+or copy the original line before saving. For access conditions such as
+`Grounds 24/7; interior by appointment`, use **Review for trip note** to
+see the existing note, edit the addition and preview the result. **Back**
+restores the line; only **Append to trip note** updates the note. After an
+unconfirmed save, reload saved planning before deciding whether to retry.
 
 Select the warning count on a date to see the affected attractions or
 transfers for that day. Hover over a timeline gap or tab to its **+** to add

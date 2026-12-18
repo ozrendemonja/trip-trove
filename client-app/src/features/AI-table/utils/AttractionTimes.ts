@@ -6,22 +6,28 @@ import {
 
 export type AttractionTimeField = "working-hours" | "visit-time";
 
-export interface AttractionTimeValues {
-  workingHours?: string | null;
-  visitTime?: string | null;
-}
-
 interface TimeSuggestion {
   label: string;
   value: string;
 }
 
-interface TimeInterpretation {
-  suggestions: readonly TimeSuggestion[];
-  value?: AttractionTimeValues;
-}
+type TimeInterpretation =
+  | { kind: "ready"; value: string }
+  | { kind: "as-written"; value: string }
+  | { kind: "suggestions"; suggestions: readonly TimeSuggestion[] }
+  | { kind: "mixed"; activeValue: string }
+  | { kind: "access-condition" }
+  | { kind: "invalid" };
 
 const rangeSeparator = /\s*(?:[-\u2010-\u2015\u2212]|\bto\b)\s*/i;
+const accessCondition =
+  /\b(?:appointments?|reservations?|advance booking|on request|(?:guided )?tours? only)\b/i;
+const weekday =
+  "(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)s?";
+const weekdays = `${weekday}(?:\\s*(?:[-\u2010-\u2015,]|\\bto\\b|\\band\\b)\\s*${weekday})*`;
+const hoursByDay = new RegExp(`^${weekdays}(?:\\s+|:\\s*)(.+)$`, "i");
+const hoursExcept = new RegExp(`^(.+)\\s+except\\s+${weekdays}$`, "i");
+const closedDays = new RegExp(`^closed\\s+${weekdays}$`, "i");
 const openAllDay = "Open 24 hours";
 const hourExamples = [
   { label: "10.00 \u2013 17.00", value: "10:00\u201317:00" },
@@ -48,11 +54,6 @@ const typicalClosings = [
 const earlyClosings = ["00:00", "01:00", "02:00"];
 const canExtendHour = (text: string): boolean => /^[012]$/.test(text);
 const suggestion = (value: string): TimeSuggestion => ({ label: value, value });
-
-export const formatAttractionTimePair = (
-  workingHours: string,
-  visitTime: string
-): string => `${workingHours} \u00b7 ${visitTime}`;
 
 function readClock(text: string): string | undefined {
   const match =
@@ -83,6 +84,21 @@ function readWorkingHours(text: string): string | undefined {
   const range = readClockRange(text);
   if (range && !range.partialEnd && range.start !== range.end)
     return `${range.start}\u2013${range.end}`;
+}
+
+function readOpeningPeriods(text: string): string | undefined {
+  const parts = text.split(/\s*[,;\u00b7]\s*/);
+  if (parts.length === 1) return readWorkingHours(text);
+  const ranges = parts.map(readWorkingHours);
+  if (ranges.every((range) => range && range !== openAllDay)) {
+    return ranges.join(" \u00b7 ");
+  }
+}
+
+function isLegacyWeekdayText(text: string): boolean {
+  if (closedDays.test(text)) return true;
+  const hours = hoursByDay.exec(text)?.[1] ?? hoursExcept.exec(text)?.[1];
+  return hours !== undefined && !!readOpeningPeriods(hours.trim());
 }
 
 export function rankWorkingHours(
@@ -139,28 +155,18 @@ function interpretWorkingHours(
   text: string,
   ranked: readonly string[]
 ): TimeInterpretation {
-  const complete = readWorkingHours(text);
   const compact = text.toLowerCase().replace(/\s+/g, "");
   const allDayPrefix =
     compact !== "2" &&
     ["open24hours", "24/7", "24hours"].some((value) =>
       value.startsWith(compact)
     );
-  const ranges = complete
-    ? [complete]
-    : allDayPrefix
-      ? [openAllDay]
-      : completeWorkingHours(text, ranked);
-  if (
-    ranges.length ||
-    /^[\d\s:./apm\u2010-\u2015\u2212-]+$/i.test(text.replace(/\bto\b/gi, "-"))
-  ) {
-    return {
-      suggestions: ranges.map(suggestion),
-      value: ranges.length === 1 ? { workingHours: ranges[0] } : undefined
-    };
-  }
-  return { suggestions: [], value: { workingHours: text } };
+  const ranges = allDayPrefix
+    ? [openAllDay]
+    : completeWorkingHours(text, ranked);
+  return ranges.length
+    ? { kind: "suggestions", suggestions: ranges.map(suggestion) }
+    : { kind: "invalid" };
 }
 
 function durationMinutes(text: string): number | undefined {
@@ -184,12 +190,15 @@ function durationMinutes(text: string): number | undefined {
   return readPlannedMinutes(String(minutes), 0);
 }
 
-function readVisitDuration(raw: string): string | undefined {
-  const [first, last, ...rest] = raw
+function durationNotation(raw: string): string {
+  return raw
     .toLowerCase()
     .replace(/hours?|hrs?\.?|sat(?:a|i)?|\u010d/g, "h")
-    .replace(/minutes?|minut[ai]|mins?\.?/g, "m")
-    .split(rangeSeparator);
+    .replace(/minutes?|minut[ai]|mins?\.?/g, "m");
+}
+
+function readVisitDuration(text: string): string | undefined {
+  const [first, last, ...rest] = text.split(rangeSeparator);
   if (rest.length) return;
   const sharedHours =
     last !== undefined &&
@@ -204,8 +213,10 @@ function readVisitDuration(raw: string): string | undefined {
   }
 }
 
-function readCombinedTimes(text: string): AttractionTimeValues | undefined {
-  let result: AttractionTimeValues | undefined;
+function readCombinedTimes(
+  text: string
+): { workingHours: string; visitTime: string } | undefined {
+  let result: { workingHours: string; visitTime: string } | undefined;
   for (const { index, 0: separator } of text.matchAll(/[\s,;|\u00b7]+/g)) {
     const left = text.slice(0, index);
     const right = text.slice(index + separator.length);
@@ -213,9 +224,10 @@ function readCombinedTimes(text: string): AttractionTimeValues | undefined {
       [left, right],
       [right, left]
     ]) {
-      const workingHours = readWorkingHours(hours);
-      if (!workingHours || readClockRange(duration)) continue;
-      const visitTime = readVisitDuration(duration);
+      const workingHours = readOpeningPeriods(hours);
+      const notation = durationNotation(duration);
+      if (!workingHours || !/[hm]/.test(notation)) continue;
+      const visitTime = readVisitDuration(notation);
       if (!visitTime) continue;
       if (
         result &&
@@ -236,12 +248,28 @@ export function interpretAttractionTime(
   const text = raw.trim();
   if (!text) {
     return {
+      kind: "suggestions",
       suggestions: field === "working-hours" ? hourExamples : durationExamples
     };
   }
+  if (accessCondition.test(text)) return { kind: "access-condition" };
+  const value =
+    field === "working-hours"
+      ? readOpeningPeriods(text)
+      : readVisitDuration(durationNotation(text));
+  if (value) return { kind: "ready", value };
   const pair = readCombinedTimes(text);
-  if (pair) return { suggestions: [], value: pair };
-  if (field === "working-hours") return interpretWorkingHours(text, ranked);
-  const visitTime = readVisitDuration(text);
-  return { suggestions: [], value: visitTime ? { visitTime } : undefined };
+  if (pair) {
+    return {
+      kind: "mixed",
+      activeValue:
+        field === "working-hours" ? pair.workingHours : pair.visitTime
+    };
+  }
+  if (field === "working-hours" && isLegacyWeekdayText(text)) {
+    return { kind: "as-written", value: text };
+  }
+  return field === "working-hours"
+    ? interpretWorkingHours(text, ranked)
+    : { kind: "invalid" };
 }

@@ -28,6 +28,7 @@
 .attraction-hours .fui-Button { min-width: 0; max-width: 100%; }
 .attraction-time-actions .attraction-time-confirm { flex-wrap: wrap; text-align: start; gap: var(--spacingHorizontalXS); }
 .attraction-time-preview { border-inline-start: var(--strokeWidthThin) solid var(--colorNeutralStroke1); padding-inline-start: var(--spacingHorizontalXS); overflow-wrap: anywhere; }
+.attraction-time-preserved-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .sticky-note { background: #fff8c2; border: var(--strokeWidthThin) solid #e3d27a; border-radius: var(--borderRadiusMedium); padding: var(--spacingVerticalSNudge) var(--spacingHorizontalS); font-size: 0.7rem; position: relative; box-shadow: var(--shadow4); white-space: pre-line; }
 .sticky-note:before { content: ""; position: absolute; top:0; left:0; right:0; height:6px; background: repeating-linear-gradient(-45deg,#ffe690,#ffe690 6px,#ffd86b 6px,#ffd86b 12px); border-top-left-radius:var(--borderRadiusMedium); border-top-right-radius:var(--borderRadiusMedium); }
 .sticky-note.review-muted { background: var(--colorNeutralBackground2); border-color: var(--colorNeutralStroke2); opacity: 0.6; box-shadow: none; }

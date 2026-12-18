@@ -104,7 +104,9 @@ export const AddedWorkingHoursPersistAfterLeavingEditMode: Story = {
 
     await user.click(item.getByRole("button", { name: "+ hours" }));
     await user.type(item.getByPlaceholderText("Working hours"), "09:00-17:00");
-    await user.click(item.getByRole("button", { name: "Save" }));
+    await user.click(
+      item.getByRole("button", { name: "Save 09:00\u201317:00" })
+    );
 
     await item.findByText("09:00\u201317:00");
 

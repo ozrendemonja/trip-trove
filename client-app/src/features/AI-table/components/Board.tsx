@@ -74,9 +74,8 @@ import {
   type BoardPlacement
 } from "../utils/PrepareDraft";
 import {
-  formatAttractionTimePair,
   rankWorkingHours,
-  type AttractionTimeValues
+  type AttractionTimeField
 } from "../utils/AttractionTimes";
 
 export type { Column, TouristDestination } from "./Board.types";
@@ -88,7 +87,7 @@ type CardEdit = Extract<
   { type: "note" | "must-visit" | "working-hours" | "visit-time" }
 >;
 
-function cardFieldsFor(change: TripPlanningChange): Partial<Attraction> {
+function cardFieldsFor(change: CardEdit): Partial<Attraction> {
   switch (change.type) {
     case "note":
       return { note: change.note ?? "" };
@@ -98,8 +97,6 @@ function cardFieldsFor(change: TripPlanningChange): Partial<Attraction> {
       return { workingHours: change.workingHours ?? undefined };
     case "visit-time":
       return { VisitTime: change.visitTime ?? "" };
-    default:
-      throw new Error("This change does not edit an attraction card.");
   }
 }
 
@@ -459,24 +456,13 @@ const Board: React.FC<BoardProps> = ({
     )
       return;
     const remaining = cardFieldsFor(rejectedChange);
-    const durationChange = planning.feedback?.proposal.changes.find(
-      (change) => change.type === "visit-time"
-    );
     return {
       attractionId: rejectedChange.attractionId,
       field: rejectedChange.type,
       value:
-        remaining.workingHours && durationChange?.visitTime
-          ? formatAttractionTimePair(
-              remaining.workingHours,
-              durationChange.visitTime
-            )
-          : (remaining.workingHours ??
-            remaining.VisitTime ??
-            remaining.note ??
-            "")
+        remaining.workingHours ?? remaining.VisitTime ?? remaining.note ?? ""
     };
-  }, [rejectedChange, planning.feedback?.proposal.changes]);
+  }, [rejectedChange]);
   const commitRemoval = useCallback(
     (change: TripPlanningChange) => {
       if (change.type === "remove") {
@@ -828,20 +814,21 @@ const Board: React.FC<BoardProps> = ({
   );
 
   const editAttraction = useCallback(
-    (task: Attraction, changes: CardEdit[], description: string) => {
+    (task: Attraction, change: CardEdit, description: string) => {
       if (readOnly || workspace?.isWriting()) return false;
       if (
         correction?.attractionId === task.id &&
-        changes.some(({ type }) => type === correction.field)
+        (change.type === correction.field || change.type === "note")
       ) {
+        // An explicit note append can replace a rejected time correction.
         clearSaveError();
       }
       return submitPlanning({
         subjectIds: [task.id],
         subjectName: task.name,
         description,
-        changes,
-        onCommitted: (change) => {
+        changes: [change],
+        onCommitted: () => {
           const partial = cardFieldsFor(change);
           replaceSavedCities(
             savedCitiesRef.current.map((city) => ({
@@ -867,34 +854,22 @@ const Board: React.FC<BoardProps> = ({
     ]
   );
 
-  const editAttractionTimes = (
+  const editAttractionTime = (
     task: Attraction,
-    { workingHours, visitTime }: AttractionTimeValues
-  ): boolean => {
-    const changes: CardEdit[] = [];
-    const description: string[] = [];
-    const retry =
-      correction?.attractionId === task.id ? correction.field : undefined;
-    if (
-      workingHours !== undefined &&
-      (retry !== "visit-time" || workingHours !== task.workingHours)
-    ) {
-      changes.push({
-        type: "working-hours",
-        attractionId: task.id,
-        workingHours
-      });
-      description.push(`Working hours: ${workingHours ?? "(empty)"}`);
-    }
-    if (
-      visitTime !== undefined &&
-      (retry !== "working-hours" || visitTime !== task.VisitTime)
-    ) {
-      changes.push({ type: "visit-time", attractionId: task.id, visitTime });
-      description.push(`Visit duration: ${visitTime ?? "(empty)"}`);
-    }
-    return editAttraction(task, changes, description.join(" \u00b7 "));
-  };
+    field: AttractionTimeField,
+    value: string | null
+  ): boolean =>
+    field === "working-hours"
+      ? editAttraction(
+          task,
+          { type: field, attractionId: task.id, workingHours: value },
+          `Working hours: ${value ?? "(empty)"}`
+        )
+      : editAttraction(
+          task,
+          { type: field, attractionId: task.id, visitTime: value },
+          `Visit duration: ${value ?? "(empty)"}`
+        );
 
   const toggleAttractionPermanentlyClosed = useCallback(
     (attractionId: number, isClosed: boolean) => {
@@ -1877,28 +1852,24 @@ const Board: React.FC<BoardProps> = ({
                         onUpdateNote={(_column, index, note) =>
                           editAttraction(
                             filteredTasks[index],
-                            [
-                              {
-                                type: "note",
-                                attractionId: filteredTasks[index].id,
-                                note: note || null
-                              }
-                            ],
+                            {
+                              type: "note",
+                              attractionId: filteredTasks[index].id,
+                              note: note || null
+                            },
                             `Trip note: ${note || "(empty)"}`
                           )
                         }
                         rankedHours={rankedHours}
-                        onUpdateTimes={editAttractionTimes}
+                        onUpdateTime={editAttractionTime}
                         onToggleMustVisit={(_column, index) =>
                           editAttraction(
                             filteredTasks[index],
-                            [
-                              {
-                                type: "must-visit",
-                                attractionId: filteredTasks[index].id,
-                                mustVisit: !filteredTasks[index].mustVisit
-                              }
-                            ],
+                            {
+                              type: "must-visit",
+                              attractionId: filteredTasks[index].id,
+                              mustVisit: !filteredTasks[index].mustVisit
+                            },
                             starActionLabel(filteredTasks[index].mustVisit)
                           )
                         }

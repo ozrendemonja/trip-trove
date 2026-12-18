@@ -50,3 +50,10 @@ For UI changes, including prototypes (the user's design principles):
   the time spent there is the value.
 - Split a task into steps only when the gain outweighs the time it costs.
   Animation or video can help.
+
+## Learnings
+
+- Keep backend domain models independent of external libraries. Put JSON
+  property names, null and omission rules, and deserialization in DTOs or
+  adapters. For example, the domain requires a seven-day calendar; the DTO
+  decides how to represent an absent season in JSON.

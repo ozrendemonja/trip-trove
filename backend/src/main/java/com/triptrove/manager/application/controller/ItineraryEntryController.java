@@ -191,7 +191,7 @@ public class ItineraryEntryController {
         var transfersToRemoveWithSourceEntry =
                 ItineraryTransferDTO.toSummaries(request.transfersToRemoveWithSourceEntry());
         entryEditor.joinAttraction(tripId, hostEntryId, request.attractionId(), request.sourceEntryId(),
-                request.visitDuration(), transfersToRemoveWithSourceEntry, request.boundaryApproval(),
+                request.toVisitDuration(), transfersToRemoveWithSourceEntry, request.boundaryApproval(),
                 ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }

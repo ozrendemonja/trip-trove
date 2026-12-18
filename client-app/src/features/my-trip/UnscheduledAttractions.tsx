@@ -50,6 +50,7 @@ import {
   type ReactElement
 } from "react";
 import type { GetItineraryResponse } from "../../clients/manager";
+import { formatVisitDuration } from "../AI-table/utils/AttractionTimes";
 import {
   attractionFactsTriggerId,
   useItineraryCardDrag,
@@ -205,8 +206,8 @@ const AttractionCard = ({
       <div className={classes.unscheduledFacts}>
         <span id={factsId}>
           <Caption1 className={classes.visuallyHidden}>{label}</Caption1>
-          {visitDuration?.trim() && (
-            <Caption1>Visit duration: {visitDuration}</Caption1>
+          {visitDuration && (
+            <Caption1>Visit duration: {formatVisitDuration(visitDuration)}</Caption1>
           )}
         </span>
         <Button

@@ -1,0 +1,34 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/db.changelog-master.yaml
+  - changeSet:
+      id: test-visit-duration-bounds
+      author: trip-trove
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              ALTER TABLE trip_attraction
+                  ADD COLUMN visit_duration_min_minutes INTEGER,
+                  ADD COLUMN visit_duration_max_minutes INTEGER,
+                  ADD CONSTRAINT ck_trip_attraction_visit_duration CHECK (
+                      (visit_duration_min_minutes IS NULL AND visit_duration_max_minutes IS NULL)
+                      OR (visit_duration_min_minutes IS NOT NULL AND visit_duration_max_minutes IS NOT NULL
+                          AND 0 <= visit_duration_min_minutes
+                          AND visit_duration_min_minutes <= visit_duration_max_minutes)
+                  );
+
+              CREATE OR REPLACE FUNCTION itinerary_watched_values(item trip_attraction) RETURNS JSONB
+              LANGUAGE sql STABLE AS $$
+                  SELECT jsonb_build_object(
+                      'WORKING_HOURS', item.working_hours,
+                      'VISIT_DURATION', 'minutes:' || item.visit_duration_min_minutes || ':' || item.visit_duration_max_minutes,
+                      'MUST_VISIT', CASE WHEN item.must_visit THEN 'YES' ELSE 'NO' END,
+                      'IMPORTANCE', CASE item.attraction_group
+                          WHEN 'PRIMARY' THEN CASE WHEN item.must_visit THEN 'MUST_SEE' ELSE 'WORTH_SEEING' END
+                          WHEN 'SECONDARY' THEN CASE WHEN item.must_visit THEN 'FIT_IN_NEARBY' ELSE 'IF_PASSING_BY' END
+                          ELSE item.attraction_group
+                      END,
+                      'TRIP_NOTE', item.note
+                  )
+              $$;

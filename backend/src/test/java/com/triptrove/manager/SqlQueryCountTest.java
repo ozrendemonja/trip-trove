@@ -857,7 +857,8 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
         mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(resultSize));
+                .andExpect(jsonPath("$.length()").value(resultSize))
+                .andExpect(jsonPath("$[0].visitDuration").exists());
 
         assertReadOnlySelectCount(2);
     }
@@ -883,16 +884,26 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     @ValueSource(ints = {3, 30})
     void itineraryAndPlanKeepTheirSelectBudgetsWithGroupedAttractions(int hostCount) throws Exception {
         seedItineraryWithGroupedAttractions(hostCount);
+        entityManager.createNativeQuery("""
+                UPDATE trip_attraction SET visit_duration_min_minutes = 45, visit_duration_max_minutes = 60
+                WHERE trip_id = 1 AND attraction_id <= :scheduled
+                """).setParameter("scheduled", 2 * hostCount).executeUpdate();
         resetSqlStatementCounts();
 
         mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.changeNotices.length()").value(hostCount))
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges").isNotEmpty())
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges").isNotEmpty())
                 .andExpect(jsonPath("$.days[1].entries.length()").value(hostCount))
                 .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions").isNotEmpty())
                 .andExpect(jsonPath("$.days[1].entries[0].infoFrom").exists())
+                .andExpect(jsonPath("$.days[1].entries[0].visitDuration").exists())
                 .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions[0].infoFrom").exists())
+                .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions[0].visitDuration").exists())
                 .andExpect(jsonPath("$.unscheduledAttractions.length()").value(1))
-                .andExpect(jsonPath("$.unscheduledAttractions[0].infoFrom").exists());
+                .andExpect(jsonPath("$.unscheduledAttractions[0].infoFrom").exists())
+                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration").exists());
 
         assertReadOnlySelectCount(1);
         mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
@@ -900,6 +911,25 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(2 * hostCount + 1));
 
         assertReadOnlySelectCount(3);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 20})
+    void updatingAVisitDurationDoesNotReadTheItinerary(int resultSize) throws Exception {
+        KeysetTestFixtures.clear(entityManager);
+        KeysetTestFixtures.populateTripBoardWithDistinctRelationships(entityManager, resultSize);
+        var request = new UpdateTripAttractionVisitTimeRequest(new VisitDurationDTO(45, 60));
+        resetSqlStatementCounts();
+
+        mockMvc.perform(put(BOARD_ATTRACTION + "/visit-time", 1L).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+
+        assertSelectCount(1);
+        assertInsertCount(0);
+        assertUpdateCount(1);
+        assertDeleteCount(0);
     }
 
     @ParameterizedTest
@@ -1171,7 +1201,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 WHERE trip_id = 1 AND date = :date AND path_position = 1;
                 UPDATE itinerary_entry SET zone_id = 'Europe/Rome'
                 WHERE trip_id = 1 AND date = :date AND path_position > 1;
-                UPDATE trip_attraction SET visit_time = '1m' WHERE trip_id = 1 AND attraction_id = :unscheduled;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 1, visit_duration_max_minutes = 1 WHERE trip_id = 1 AND attraction_id = :unscheduled;
                 """).setParameter("date", date).setParameter("unscheduled", unscheduled).executeUpdate();
         long first = typedEntryIdAtPosition(date, 1);
         long second = typedEntryIdAtPosition(date, 2);
@@ -1468,7 +1498,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         var host = entryIdAtPosition(hostCount);
         var member = 2L * hostCount;
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '0-5m'
+                UPDATE trip_attraction SET visit_duration_min_minutes = 0, visit_duration_max_minutes = 5
                 WHERE trip_id = 1 AND attraction_id = :member
                 """).setParameter("member", member).executeUpdate();
         var request = new UpdateGroupedAttractionContributionRequest(BigDecimal.valueOf(2));
@@ -1502,7 +1532,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         var host = entryIdAtPosition(hostCount);
         var member = 2L * hostCount;
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_time = '2-5m'
+                UPDATE trip_attraction SET visit_duration_min_minutes = 2, visit_duration_max_minutes = 5
                 WHERE trip_id = 1 AND attraction_id = :member
                 """).setParameter("member", member).executeUpdate();
         var request = new UpdateGroupedAttractionContributionRequest(BigDecimal.valueOf(minutes));
@@ -1610,10 +1640,10 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     void joiningAnUnscheduledAttractionWithDurationCorrectionUsesThreeSelects(int hostCount) throws Exception {
         seedItineraryWithGroupedAttractions(hostCount);
         var attractionId = 2L * hostCount + 1;
-        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_time = NULL WHERE attraction_id = :id")
+        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_duration_min_minutes = NULL, visit_duration_max_minutes = NULL WHERE attraction_id = :id")
                 .setParameter("id", attractionId).executeUpdate();
         var hostId = entryIdAtPosition(hostCount);
-        var request = new JoinItineraryAttractionRequest(attractionId, null, "5m", null);
+        var request = new JoinItineraryAttractionRequest(attractionId, null, new VisitDurationDTO(0, 5), null);
         resetSqlStatementCounts();
 
         mockMvc.perform(post("/trips/{tripId}/itinerary/entries/{hostEntryId}/grouped-attractions", 1L, hostId)
@@ -1852,7 +1882,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         entityManager.createNativeQuery("""
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                 WHERE attraction_id > 1;
-                UPDATE trip_attraction SET visit_time = '15m' WHERE attraction_id = :draftAttraction;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 15, visit_duration_max_minutes = 15 WHERE attraction_id = :draftAttraction;
                 UPDATE itinerary_entry SET planned_minutes = 120 WHERE trip_id = 1 AND attraction_id = 1;
                 UPDATE itinerary_entry SET start_time = TIME '07:30' WHERE trip_id = 1 AND attraction_id = 2;
                 CREATE TEMP TABLE seeded_alternative ON COMMIT DROP AS
@@ -2000,7 +2030,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 FROM itinerary_entry following WHERE entry.trip_id = 1 AND following.trip_id = 1
                     AND entry.alternative_id IS NULL AND following.alternative_id IS NULL
                     AND entry.path_position = 1 AND following.path_position = 2 AND entry.date = following.date;
-                UPDATE trip_attraction SET visit_time = '5m' WHERE attraction_id = :draftAttraction;
+                UPDATE trip_attraction SET visit_duration_min_minutes = 5, visit_duration_max_minutes = 5 WHERE attraction_id = :draftAttraction;
                 """).setParameter("draftAttraction", draftAttraction)
                 .setParameter("alternativeCount", alternativeCount).executeUpdate();
         var path = (Long) entityManager.createNativeQuery("""
@@ -2139,7 +2169,8 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     void itineraryReadWithWatchedSourceNoticesUsesOneSelect(int entryCount) throws Exception {
         seedItineraryWithEntries(entryCount);
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET working_hours = '08:00-20:00'
+                UPDATE trip_attraction SET working_hours = '08:00-20:00',
+                    visit_duration_min_minutes = 45, visit_duration_max_minutes = 60
                 WHERE trip_id = 1 AND attraction_id <= :entryCount;
                 UPDATE attraction SET tip = 'Updated tip ' || id WHERE id <= :entryCount;
                 """).setParameter("entryCount", entryCount).executeUpdate();
@@ -2148,7 +2179,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.changeNotices.length()").value(entryCount))
-                .andExpect(jsonPath("$.changeNotices[0].sourceChanges").isNotEmpty());
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges.length()").value(3));
 
         assertReadOnlySelectCount(1);
     }
@@ -2159,7 +2190,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         seedItineraryWithEntries(entryCount);
         entityManager.createNativeQuery("""
                 UPDATE attraction SET permanently_closed_at = '2026-08-31T09:00:00' WHERE id <= :entryCount;
-                UPDATE trip_attraction SET visit_time = '3-4h'
+                UPDATE trip_attraction SET visit_duration_min_minutes = 180, visit_duration_max_minutes = 240
                 WHERE trip_id = 1 AND attraction_id <= :entryCount;
                 """).setParameter("entryCount", entryCount).executeUpdate();
         resetSqlStatementCounts();
@@ -2279,7 +2310,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
             """)
     void editingTimingAndPropagatingUsesOneSelect(int entryCount, String field, String request) throws Exception {
         seedItineraryWithEntries(entryCount);
-        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_time = '30-45m' WHERE id = 1").executeUpdate();
+        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_duration_min_minutes = 30, visit_duration_max_minutes = 45 WHERE id = 1").executeUpdate();
         var firstEntryId = entityManager.createNativeQuery("""
                 SELECT id FROM itinerary_entry WHERE trip_id = 1 AND path_position = 1
                 """).getSingleResult();
@@ -2639,14 +2670,13 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     @ValueSource(ints = {2, 30})
     void firstEntryWithSourceCorrectionHasABoundedSqlBudget(int boardSize) throws Exception {
         seedSchedulingBoard(boardSize);
-        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_time = NULL WHERE id = 1").executeUpdate();
-        var intent = """
-                {"attractionId":1,"date":"2026-09-02","startTime":"09:00","timeZone":"Europe/Belgrade","visitDuration":"45m"}
-                """;
+        entityManager.createNativeQuery("UPDATE trip_attraction SET visit_duration_min_minutes = NULL, visit_duration_max_minutes = NULL WHERE id = 1").executeUpdate();
+        var intent = new ScheduleAttractionRequest(1L, LocalDate.parse("2026-09-02"), "09:00", "Europe/Belgrade",
+                new VisitDurationDTO(30, 45));
         resetSqlStatementCounts();
 
         mockMvc.perform(post("/trips/1/itinerary/attractions").header("x-api-version", "1")
-                        .contentType(MediaType.APPLICATION_JSON).content(intent))
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(intent)))
                 .andExpect(status().isNoContent());
         entityManager.flush();
 

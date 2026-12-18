@@ -95,9 +95,24 @@ public record GetItineraryResponse(
                 String baseline,
                 @Schema(description = "Current value, if recorded. Visit periods use a start/end date range.")
                 String current,
+                @Schema(description = "Recorded estimate at scheduling or last check, for VISIT_DURATION only.")
+                VisitDurationDTO baselineVisitDuration,
+                @Schema(description = "Current recorded estimate, for VISIT_DURATION only.")
+                VisitDurationDTO currentVisitDuration,
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean restored) {
+            public SourceChange(WatchedSourceChangeSummary.Field field, String baseline, String current, boolean restored) {
+                this(field, baseline, current, null, null, restored);
+            }
+
             private static SourceChange from(WatchedSourceChangeSummary change) {
-                return new SourceChange(change.field(), change.baseline(), change.current(), change.restored());
+                if (change.field() != WatchedSourceChangeSummary.Field.VISIT_DURATION) {
+                    return new SourceChange(change.field(), change.baseline(), change.current(), change.restored());
+                }
+                var baseline = VisitDurationDTO.fromWatchedValue(change.baseline());
+                var current = VisitDurationDTO.fromWatchedValue(change.current());
+                // Preserve historical wording verbatim, never alongside a structured estimate.
+                return new SourceChange(change.field(), baseline == null ? change.baseline() : null,
+                        current == null ? change.current() : null, baseline, current, change.restored());
             }
         }
     }
@@ -148,7 +163,7 @@ public record GetItineraryResponse(
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean fixedStart,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ItineraryTimingResponse timing,
             String workingHours,
-            String visitDuration,
+            VisitDurationDTO visitDuration,
             String tripNote,
             @Schema(description = "Entered transfer to the immediately following entry, if any.")
             ItineraryTransferDTO outgoingTransfer,
@@ -174,14 +189,14 @@ public record GetItineraryResponse(
                 String infoFrom,
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int contributionMinutes,
                 String workingHours,
-                String visitDuration,
+                VisitDurationDTO visitDuration,
                 String tripNote,
                 @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ItineraryDetails.EntryWarning> warnings) {
             static GroupedAttraction from(ItineraryGroupedAttractionSummary attraction) {
                 return new GroupedAttraction(attraction.attractionId(), attraction.name(),
                         TripAttractionGroupDTO.valueOf(attraction.attractionGroup().name()), attraction.mustVisit(),
                         AttractionCategoryResponse.from(attraction.category()), attraction.infoFrom(),
-                        attraction.contributionMinutes(), attraction.workingHours(), attraction.visitDuration(),
+                        attraction.contributionMinutes(), attraction.workingHours(), VisitDurationDTO.from(attraction.visitDuration()),
                         attraction.tripNote(), attraction.warnings());
             }
         }
@@ -190,7 +205,7 @@ public record GetItineraryResponse(
             return new AttractionEntry(entry.entryId(), entry.attractionId(), entry.name(),
                     TripAttractionGroupDTO.valueOf(entry.attractionGroup().name()), entry.mustVisit(),
                     AttractionCategoryResponse.from(entry.category()), entry.infoFrom(), entry.fixedStart(),
-                    ItineraryTimingResponse.from(entry.timing()), entry.workingHours(), entry.visitDuration(),
+                    ItineraryTimingResponse.from(entry.timing()), entry.workingHours(), VisitDurationDTO.from(entry.visitDuration()),
                     entry.tripNote(),
                     entry.outgoingTransfer() == null ? null : ItineraryTransferDTO.from(entry.outgoingTransfer()),
                     entry.warnings(), entry.groupedAttractions().stream().map(GroupedAttraction::from).toList(),
@@ -211,7 +226,7 @@ public record GetItineraryResponse(
                     description = "Where information about the attraction comes from.")
             String infoFrom,
             String workingHours,
-            String visitDuration,
+            VisitDurationDTO visitDuration,
             String tripNote,
             Integer cityId,
             Long mainAttractionId) {
@@ -219,7 +234,7 @@ public record GetItineraryResponse(
             return new UnscheduledAttraction(attraction.attractionId(), attraction.name(), attraction.place(),
                     TripAttractionGroupDTO.valueOf(attraction.attractionGroup().name()), attraction.mustVisit(),
                     AttractionCategoryResponse.from(attraction.category()), attraction.infoFrom(),
-                    attraction.workingHours(), attraction.visitDuration(), attraction.tripNote(), attraction.cityId(),
+                    attraction.workingHours(), VisitDurationDTO.from(attraction.visitDuration()), attraction.tripNote(), attraction.cityId(),
                     attraction.mainAttractionId());
         }
     }

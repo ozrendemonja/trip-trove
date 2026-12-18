@@ -16,6 +16,7 @@ import type {
   AddAttractionUnderTripRequest,
   AddItineraryItemRequest,
   AttractionEntry,
+  ErrorResponse,
   GetAttractionResponse,
   GetItineraryResponse,
   GetSearchAttractionResponse,
@@ -566,8 +567,7 @@ export const CancelsAnInlineAttractionDraft: Story = {
             attractionGroup: "PRIMARY",
             mustVisit: true,
             category: "ART_MUSEUM",
-            infoFrom: "Lonely Planet",
-            visitDuration: "Ask at the desk"
+            infoFrom: "Lonely Planet"
           }
         ])
       );
@@ -619,9 +619,8 @@ export const CancelsAnInlineAttractionDraft: Story = {
     await closeCheckDetails(canvasElement, user, blocked);
     await user.click(draft.getByRole("button", { name: "Cancel" }));
     await expect(days.queryByRole("form")).not.toBeInTheDocument();
-    await expect(
-      canvas.getByText("Visit duration: Ask at the desk")
-    ).toBeVisible();
+    const attraction = within(canvas.getByRole("article", { name: "Art museum" }));
+    await expect(attraction.queryByText(/^Visit duration:/)).not.toBeInTheDocument();
     await expect(schedulingPosts).not.toHaveBeenCalled();
     const ready = await openCheckDetails(canvasElement, user);
     await expect(
@@ -679,7 +678,7 @@ function compositionTimeline(): ItineraryFixture {
     category: "EATERY",
     infoFrom: "Lonely Planet",
     mustVisit: false,
-    visitDuration: "30m"
+    visitDuration: { minMinutes: 30, maxMinutes: 30 }
   });
   return saved;
 }
@@ -2307,7 +2306,7 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
                 regionName: "Lazio",
                 countryName: "Italy",
                 workingHours,
-                visitTime: visitDuration
+                visitDuration: visitDuration
               }) satisfies TripAttractionFromServer
           ),
         { timing: 0 }
@@ -2338,7 +2337,7 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
             ({ attractionId }) =>
               String(attractionId) === request.params.attractionId
           )!;
-          attraction.visitDuration = change.visitTime ?? undefined;
+          attraction.visitDuration = change.visitDuration ?? undefined;
           visitDurationPuts(request.params.attractionId, change);
           return new MirageResponse(204);
         },
@@ -2506,7 +2505,7 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
     ).toBeVisible();
     await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
     await expect(visitDurationPuts).toHaveBeenCalledWith("5", {
-      visitTime: "15m"
+      visitDuration: { minMinutes: 15, maxMinutes: 15 }
     });
 
     await user.click(colosseum.getByTitle("Edit working hours"));
@@ -2600,7 +2599,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
       const [museum] = saved.days[0].entries;
       const [cafe] = museum.groupedAttractions!;
       cafe.workingHours = "By appointment except Mondays";
-      cafe.visitDuration = "2-5m";
+      cafe.visitDuration = { minMinutes: 2, maxMinutes: 5 };
       cafe.contributionMinutes = 5;
       museum.timing.end = "2099-06-10T10:05+02:00";
       const visitAttempts = [
@@ -2610,8 +2609,8 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
             {},
             { errorMessage: "Visit duration rejected." }
           ),
-        (visitTime?: string | null) => {
-          cafe.visitDuration = visitTime ?? undefined;
+        (visitDuration: UpdateTripAttractionVisitTimeRequest["visitDuration"]) => {
+          cafe.visitDuration = visitDuration ?? undefined;
           return new MirageResponse(503);
         }
       ];
@@ -2624,7 +2623,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
             attractionName: cafe.name,
             attractionCategory: cafe.category,
             workingHours: cafe.workingHours,
-            visitTime: cafe.visitDuration
+            visitDuration: cafe.visitDuration
           } satisfies TripAttractionFromServer
         ],
         { timing: 0 }
@@ -2657,7 +2656,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
           );
           visitDurationPuts(change);
           return (
-            visitAttempts.shift()?.(change.visitTime) ?? new MirageResponse(409)
+            visitAttempts.shift()?.(change.visitDuration) ?? new MirageResponse(409)
           );
         },
         { timing: 0 }
@@ -2691,7 +2690,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
     const visit = cafe.getByRole("textbox", { name: "Visit duration" });
     await expect(visit).toHaveFocus();
     await expect(visit).toHaveProperty("selectionStart", 0);
-    await expect(visit).toHaveProperty("selectionEnd", "2-5m".length);
+    await expect(visit).toHaveProperty("selectionEnd", "2m-5m".length);
     await user.clear(visit);
     await user.type(visit, "75-30 min");
     await expect(cafe.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -2740,7 +2739,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
     );
     await feedback.findByText("Visit duration rejected.");
     await expect(cafe.getByText("By appointment except Mondays")).toBeVisible();
-    await expect(cafe.getByText("2-5m")).toBeVisible();
+    await expect(cafe.getByText("2m-5m")).toBeVisible();
     await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
     await expect(boardHours).not.toHaveBeenCalled();
 
@@ -2749,7 +2748,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
     await expect(remaining).toHaveValue("45m");
     await user.keyboard("50 min{Enter}");
     await feedback.findByText("Unconfirmed");
-    await expect(cafe.getByText("2-5m")).toBeVisible();
+    await expect(cafe.getByText("2m-5m")).toBeVisible();
     await expect(
       cafe.getByRole("button", { name: "Edit visit duration" })
     ).toBeDisabled();
@@ -2763,10 +2762,10 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
     await expect(boardHours).not.toHaveBeenCalled();
     await expect(visitDurationPuts).toHaveBeenCalledTimes(2);
     await expect(visitDurationPuts).toHaveBeenNthCalledWith(1, {
-      visitTime: "45m"
+      visitDuration: { minMinutes: 45, maxMinutes: 45 }
     });
     await expect(visitDurationPuts).toHaveBeenNthCalledWith(2, {
-      visitTime: "50m"
+      visitDuration: { minMinutes: 50, maxMinutes: 50 }
     });
 
     await reopenTrip(canvas, user);
@@ -2809,7 +2808,7 @@ export const ReviewsQualifiedHoursBeforeAppendingOnlyATripNote: Story = {
       );
       const [museum] = saved.days[0].entries;
       museum.workingHours = "09:00-17:00";
-      museum.visitDuration = "45m";
+      museum.visitDuration = { minMinutes: 45, maxMinutes: 45 };
       museum.tripNote = "Use the side gate.\nBring the museum pass.";
       server.get(itineraryUrl, () => saved, { timing: 0 });
       server.get(
@@ -2821,7 +2820,7 @@ export const ReviewsQualifiedHoursBeforeAppendingOnlyATripNote: Story = {
             attractionName: museum.name,
             attractionCategory: museum.category,
             workingHours: museum.workingHours,
-            visitTime: museum.visitDuration,
+            visitDuration: museum.visitDuration,
             note: museum.tripNote
           } satisfies TripAttractionFromServer
         ],
@@ -2940,12 +2939,13 @@ export const ReviewsQualifiedHoursBeforeAppendingOnlyATripNote: Story = {
 export const ShowsEditedVisitDurationInTheItinerary: Story = {
   parameters: {
     configureTripServer: (server: Server) => {
+      visitDurationPuts.mockClear();
       const saved = savedTimeline(
         "2099-06-10T09:00+02:00",
-        "2099-06-10T09:30+02:00"
+        "2099-06-10T10:30+02:00"
       );
       const [entry] = saved.days[0].entries;
-      entry.visitDuration = "30m";
+      entry.visitDuration = { minMinutes: 30, maxMinutes: 30 };
       entry.workingHours = "By appointment except Mondays";
       server.get("http://localhost:8080/attractions/5", () => museumCatalogue);
       server.get(
@@ -2956,7 +2956,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
             attractionId: 5,
             attractionName: "Museum",
             attractionCategory: "ART_MUSEUM",
-            visitTime: entry.visitDuration,
+            visitDuration: entry.visitDuration,
             workingHours: entry.workingHours
           }
         ],
@@ -2966,9 +2966,10 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
       server.put(
         "http://localhost:8080/trips/1/attractions/5/visit-time",
         (_schema, request) => {
-          const { visitTime }: UpdateTripAttractionVisitTimeRequest =
+          const change: UpdateTripAttractionVisitTimeRequest =
             JSON.parse(request.requestBody);
-          entry.visitDuration = visitTime ?? undefined;
+          visitDurationPuts(change);
+          entry.visitDuration = change.visitDuration ?? undefined;
           return new MirageResponse(204);
         },
         { timing: 0 }
@@ -2996,7 +2997,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     );
     const duration = canvas.getByRole("textbox", { name: "Visit duration" });
     await user.clear(duration);
-    await user.type(duration, "90 min");
+    await user.type(duration, "1,5h");
     await user.click(canvas.getByRole("button", { name: "Save 1h 30m" }));
     const feedback = within(
       await canvas.findByRole("status", { name: "Marked change for Museum" })
@@ -3026,15 +3027,26 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     const visit = dialog.getByRole("textbox", { name: "Visit duration" });
     await expect(visit).toHaveValue("1h 30m");
     await user.clear(visit);
-    await user.type(visit, "1h 30m-2h");
+    await user.type(visit, "00-24");
+    await expect(
+      dialog.getByText("Enter a whole-minute duration or range", { exact: false })
+    ).toBeVisible();
+    await user.keyboard("{Enter}");
+    await expect(visit).toHaveValue("00-24");
+    await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
+    await expect(visitDurationPuts).toHaveBeenCalledWith({
+      visitDuration: { minMinutes: 90, maxMinutes: 90 }
+    });
+    await user.clear(visit);
+    await user.type(visit, "2-3h");
     await expect(
       dialog.queryByRole("button", { name: "Edit trip data on board" })
     ).not.toBeInTheDocument();
-    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await user.click(dialog.getByRole("button", { name: "Save 2h-3h" }));
     await waitFor(() =>
       expect(
         museum().getByText(
-          "Art museum · 1h 30m-2h · By appointment except Mondays"
+          "Art museum · 2h-3h · By appointment except Mondays"
         )
       ).toBeVisible()
     );
@@ -3043,7 +3055,10 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     ).toHaveValue("09:00");
     await expect(
       museum().getByRole("textbox", { name: "End clock for Museum" })
-    ).toHaveValue("09:30");
+    ).toHaveValue("10:30");
+    await expect(visitDurationPuts).toHaveBeenNthCalledWith(2, {
+      visitDuration: { minMinutes: 120, maxMinutes: 180 }
+    });
 
     await user.click(museum().getByRole("button", { name: "Museum" }));
     const reopened = within(
@@ -3051,13 +3066,28 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     );
     await expect(
       reopened.getByRole("textbox", { name: "Visit duration" })
-    ).toHaveValue("1h 30m-2h");
+    ).toHaveValue("2h-3h");
     await user.click(
       reopened.getByRole("button", { name: "Edit trip data on board" })
     );
     await expect(
-      await canvas.findByText("1h 30m-2h", { exact: true })
+      await canvas.findByText("2h-3h", { exact: true })
     ).toBeVisible();
+
+    await user.click(canvas.getByRole("button", { name: "Itinerary" }));
+    await user.click(await museum().findByRole("button", { name: "Museum" }));
+    const clear = within(
+      await overlay(canvasElement).findByRole("dialog", { name: "Museum" })
+    );
+    await user.clear(clear.getByRole("textbox", { name: "Visit duration" }));
+    await user.keyboard("{Enter}");
+    await expect(visitDurationPuts).toHaveBeenCalledTimes(2);
+    await user.click(clear.getByRole("button", { name: "Remove visit duration" }));
+    await waitFor(() =>
+      expect(museum().getByText("Art museum · By appointment except Mondays")).toBeVisible()
+    );
+    await expect(visitDurationPuts).toHaveBeenCalledTimes(3);
+    await expect(visitDurationPuts).toHaveBeenNthCalledWith(3, { visitDuration: null });
   }
 };
 
@@ -3077,10 +3107,10 @@ export const InspectsAnUnconfirmedVisitDurationWithoutResendingIt: Story = {
       server.put(
         "http://localhost:8080/trips/1/attractions/8/visit-time",
         (_schema, request) => {
-          const { visitTime }: UpdateTripAttractionVisitTimeRequest =
+          const { visitDuration }: UpdateTripAttractionVisitTimeRequest =
             JSON.parse(request.requestBody);
-          visitDurationPuts(visitTime);
-          cafe.visitDuration = visitTime ?? undefined;
+          visitDurationPuts(visitDuration);
+          cafe.visitDuration = visitDuration ?? undefined;
           return new MirageResponse(503);
         }
       );
@@ -3102,7 +3132,7 @@ export const InspectsAnUnconfirmedVisitDurationWithoutResendingIt: Story = {
     const visit = dialog.getByRole("textbox", { name: "Visit duration" });
     await user.clear(visit);
     await user.type(visit, "45m");
-    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await user.click(dialog.getByRole("button", { name: "Save 45m" }));
     const inspect = await dialog.findByRole("button", {
       name: "Inspect saved itinerary"
     });
@@ -3113,7 +3143,7 @@ export const InspectsAnUnconfirmedVisitDurationWithoutResendingIt: Story = {
     await waitFor(() => expect(details).toHaveFocus());
     await expect(cafe.getByText("Visit duration: 45m")).toBeVisible();
     await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
-    await expect(visitDurationPuts).toHaveBeenCalledWith("45m");
+    await expect(visitDurationPuts).toHaveBeenCalledWith({ minMinutes: 45, maxMinutes: 45 });
   }
 };
 
@@ -3132,7 +3162,7 @@ export const AttractionFactsOpenFromDetailsOrScheduledNames: Story = {
       const saved = compositionTimeline();
       Object.assign(saved.days[0].entries[0], {
         workingHours: "09:00-17:00",
-        visitDuration: "45-60m",
+        visitDuration: { minMinutes: 45, maxMinutes: 60 },
         tripNote: "Try the side entrance"
       });
       Object.assign(saved.unscheduledAttractions[0], {
@@ -3258,7 +3288,7 @@ export const AttractionFactsOpenFromDetailsOrScheduledNames: Story = {
     await expect(trip.getByText("09:00-17:00")).toBeVisible();
     await expect(
       trip.getByRole("textbox", { name: "Visit duration" })
-    ).toHaveValue("45-60m");
+    ).toHaveValue("45m-1h");
     await expect(trip.queryByText("Must-visit")).not.toBeInTheDocument();
     await expect(trip.getByText("Must see")).toBeVisible();
     await expect(entryFacts.getByText("30 min")).toBeVisible();
@@ -3966,6 +3996,10 @@ export const PoolDropCollectsMissingDurationAndKeepsTheEditedClock: Story = {
         end: "08:30",
         index: 0
       });
+      scheduled.days[0].entries[0].visitDuration = {
+        minMinutes: 30,
+        maxMinutes: 30
+      };
       server.get(itineraryUrl, () => saved);
       server.post(schedulingUrl, (_schema, request) => {
         compositionWrites(JSON.parse(request.requestBody));
@@ -3996,17 +4030,25 @@ export const PoolDropCollectsMissingDurationAndKeepsTheEditedClock: Story = {
     const draft = within(
       await canvas.findByRole("form", { name: "Add Luna Cafe" })
     );
-    await user.type(draft.getByLabelText("Visit duration"), "30m");
+    const duration = draft.getByLabelText("Visit duration");
+    await user.type(duration, "3-2h");
     const clock = draft.getByLabelText("Start clock");
     await user.click(clock);
     fireEvent.change(clock, { target: { value: "08:00" } });
+    await expect(
+      draft.getByRole("button", { name: "Add to day" })
+    ).toBeDisabled();
+    await expect(duration).toHaveValue("3-2h");
+    await user.clear(duration);
+    await expect(compositionWrites).not.toHaveBeenCalled();
+    await user.type(duration, "0,5h");
     await user.click(draft.getByRole("button", { name: "Add to day" }));
     await waitFor(() =>
       expect(compositionWrites).toHaveBeenNthCalledWith(1, {
         attractionId: 8,
         date: "2099-06-10",
         startTime: "08:00",
-        visitDuration: "30m"
+        visitDuration: { minMinutes: 30, maxMinutes: 30 }
       })
     );
     await expectLunaCafeScheduled(canvas, "08:00");
@@ -5504,6 +5546,47 @@ export const EditsSavedTimingAndShowsUpdatedFreeTime: Story = {
       await expect(notice.getAllByText("Start clock changed")).toHaveLength(2);
       await expect(notice.getByText("Planned length changed")).toBeVisible();
     });
+  }
+};
+
+export const ShowsTheVisitDurationReturnedWithARejectedLength: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = savedTimeline(
+        "2099-06-10T09:00+02:00",
+        "2099-06-10T09:30+02:00"
+      );
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.put(
+        `${entryUrl}/planned-length`,
+        () =>
+          new MirageResponse(400, {}, {
+            errorCode: "BAD_REQUEST",
+            errorMessage:
+              "The planned length for Museum must be within its current visit duration.",
+            visitDuration: { minMinutes: 45, maxMinutes: 90 }
+          } satisfies ErrorResponse)
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const end = await canvas.findByRole("textbox", {
+      name: "End clock for Museum"
+    });
+    const timing = await openEntryTiming(canvasElement, user, "Museum");
+    const length = timing.getByRole("textbox", {
+      name: "Planned length for Museum"
+    });
+    await user.clear(length);
+    await user.type(length, "100{Enter}");
+    await expect(await timing.findByRole("alert")).toHaveTextContent(
+      "The planned length for Museum must be within its current visit duration. Allowed: 45m-1h 30m."
+    );
+    await expect(end).toHaveValue("09:30");
   }
 };
 
@@ -7510,6 +7593,74 @@ export const ShowsWatchedSourceValuesAndKeepsLaterNotices: Story = {
   }
 };
 
+export const ShowsVisitDurationChangesForHostAndMember: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = groupedContributionTimeline();
+      const [host] = saved.days[0].entries;
+      const [member] = host.groupedAttractions!;
+      host.visitDuration = { minMinutes: 45, maxMinutes: 60 };
+      delete member.visitDuration;
+      member.warnings = ["UNUSABLE_SOURCE_DURATION"];
+      saved.checkState = "CHANGED_SINCE_LAST_CHECK";
+      saved.changeNotices = [
+        {
+          entryId: host.entryId,
+          subject: host.name,
+          date: saved.days[0].date,
+          reasons: [],
+          sourceBaseline: "AT_LAST_CHECK",
+          sourceChanges: [
+            {
+              field: "VISIT_DURATION",
+              baselineVisitDuration: { minMinutes: 90, maxMinutes: 90 },
+              currentVisitDuration: host.visitDuration,
+              restored: false
+            }
+          ],
+          groupedSourceChanges: [
+            {
+              attractionId: member.attractionId,
+              subject: member.name,
+              sourceBaseline: "AT_LAST_CHECK",
+              sourceChanges: [
+                {
+                  field: "VISIT_DURATION",
+                  baselineVisitDuration: { minMinutes: 0, maxMinutes: 5 },
+                  restored: false
+                }
+              ]
+            }
+          ]
+        }
+      ];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(
+      await canvas.findByRole("button", { name: /1 change to check/ })
+    );
+    const dialog = within(
+      await overlay(canvasElement).findByRole("dialog", {
+        name: "Itinerary check details"
+      })
+    );
+    const changes = within(
+      dialog.getByRole("tabpanel", { name: "Changes to check (1)" })
+    );
+    await expect(changes.getAllByText("Visit duration")).toHaveLength(2);
+    await waitFor(() => expect(changes.getByText("1h 30m")).toBeVisible());
+    await expect(changes.getByText("45m-1h")).toBeVisible();
+    await expect(changes.getByText("Luna Cafe")).toBeVisible();
+    await expect(changes.getByText("0m-5m")).toBeVisible();
+    await expect(changes.getByText("Not recorded")).toBeVisible();
+  }
+};
+
 export const OpensOnlyTheSelectedDaysWarnings: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,
@@ -7573,7 +7724,7 @@ export const AcceptsTwoWarningsOnOneEntryWithoutClearingThem: Story = {
       const [entry] = saved.days[0].entries.splice(0, 1);
       saved.days[10].entries.push({
         ...entry,
-        visitDuration: "3-4h",
+        visitDuration: { minMinutes: 180, maxMinutes: 240 },
         warnings: ["PERMANENTLY_CLOSED", "PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE"]
       });
       saved.checkState = "CHANGED_SINCE_LAST_CHECK";
@@ -7928,7 +8079,7 @@ export const OpensTheSavedItineraryAndSavesTheSuggestedClockOnBlur: Story = {
           mustVisit: false,
           category: "HISTORIC_SITE",
           infoFrom: "Lonely Planet",
-          visitDuration: "0m"
+          visitDuration: { minMinutes: 0, maxMinutes: 0 }
         }
       ]);
       saved.timeZone = "Europe/Belgrade";
@@ -8058,7 +8209,7 @@ export const EditsTheSuggestedStartBeforeSavingOnBlur: Story = {
           mustVisit: true,
           category: "ART_MUSEUM",
           infoFrom: "Lonely Planet",
-          visitDuration: "90m"
+          visitDuration: { minMinutes: 90, maxMinutes: 90 }
         }
       ]);
       saved.timeZone = zone;
@@ -8202,7 +8353,7 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
           mustVisit: true,
           category: "ART_MUSEUM",
           infoFrom: "Lonely Planet",
-          visitDuration: "3-2h"
+          visitDuration: { minMinutes: 120, maxMinutes: 180 }
         }
       ]);
       const timing = {
@@ -8223,6 +8374,7 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
           mustVisit: true,
           fixedStart: false,
           warnings: [],
+          visitDuration: { minMinutes: 30, maxMinutes: 45 },
           timing
         }
       ];
@@ -8312,7 +8464,7 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
       attractionId: 42,
       date: "2099-06-10",
       startTime: "09:00",
-      visitDuration: "30-45m",
+      visitDuration: { minMinutes: 30, maxMinutes: 45 },
       timeZone: "Europe/Belgrade"
     };
     await expect(schedulingPosts).toHaveBeenNthCalledWith(2, request);
@@ -8324,7 +8476,7 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
     await expect(schedulingPosts).toHaveBeenCalledTimes(3);
     await expect(schedulingPosts).toHaveBeenNthCalledWith(3, request);
     await user.click(canvas.getByRole("button", { name: "Edit" }));
-    await expect(await canvas.findByText("30-45m")).toBeVisible();
+    await expect(await canvas.findByText("30m-45m", { exact: true })).toBeVisible();
   }
 };
 
@@ -8421,7 +8573,7 @@ export const KeepsAnInvalidSpringClockAndSavesTheFirstFallOccurrenceWithoutAProm
             mustVisit: true,
             category: "ART_MUSEUM",
             infoFrom: "Lonely Planet",
-            visitDuration: "30m"
+            visitDuration: { minMinutes: 30, maxMinutes: 30 }
           }
         ]);
         original.days.push({
@@ -8599,7 +8751,7 @@ const lookupAttractions: GetItineraryResponse["unscheduledAttractions"] = [
     mustVisit: true,
     category: "ART_MUSEUM",
     infoFrom: "Lonely Planet",
-    visitDuration: "1h"
+    visitDuration: { minMinutes: 60, maxMinutes: 60 }
   },
   {
     attractionId: 10,
@@ -8618,7 +8770,7 @@ const lookupAttractions: GetItineraryResponse["unscheduledAttractions"] = [
     mustVisit: true,
     category: "OTHER_LANDMARK",
     infoFrom: "Lonely Planet",
-    visitDuration: "30m"
+    visitDuration: { minMinutes: 30, maxMinutes: 30 }
   },
   {
     attractionId: 8,
@@ -8699,7 +8851,7 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
               category: "ZOO_AND_AQUARIUM",
               infoFrom: "Lonely Planet",
               workingHours: "09:00-17:00",
-              visitDuration: "45-60 min"
+              visitDuration: { minMinutes: 45, maxMinutes: 60 }
             },
             {
               attractionId: 5,
@@ -8778,7 +8930,7 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
       within(zoo).queryByText("Working hours: 09:00-17:00")
     ).not.toBeInTheDocument();
     await expect(
-      within(zoo).getByText("Visit duration: 45-60 min")
+      within(zoo).getByText("Visit duration: 45m-1h")
     ).toBeVisible();
     await expect(arcade).toHaveAccessibleName("Arcade");
     await expect(arcade).toHaveAccessibleDescription(/Worth seeing/);
@@ -8867,7 +9019,7 @@ export const SchedulesFourAttractionsWithoutReselectingPoznan: Story = {
         mustVisit,
         category: "HISTORIC_SITE",
         infoFrom: "Example trip",
-        visitDuration: "30m"
+        visitDuration: { minMinutes: 30, maxMinutes: 30 }
       }));
       const saved = itineraryFixture(poznanTrip.fromDate, poznanTrip.toDate);
       saved.timeZone = "Europe/Warsaw";
@@ -10230,7 +10382,7 @@ export const PlanLinksToSavedEntriesAndKeepsTheBoardFilters: Story = {
       {
         ...SAVED_ATTRACTIONS[0],
         workingHours: "09:00-17:00",
-        visitTime: "45m",
+        visitDuration: { minMinutes: 45, maxMinutes: 45 },
         note: "Arrive before the crowds."
       },
       {
@@ -10440,7 +10592,7 @@ const planStatusUnscheduled: GetItineraryResponse["unscheduledAttractions"] = [
     mustVisit: false,
     category: "HISTORIC_SITE",
     infoFrom: "Lonely Planet",
-    visitDuration: "45m"
+    visitDuration: { minMinutes: 45, maxMinutes: 45 }
   }
 ];
 
@@ -10678,7 +10830,7 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
         infoFrom: "Lonely Planet",
         mustVisit: true,
         tripNote: "Use the steps by the fountain.",
-        visitDuration: "5-15m"
+        visitDuration: { minMinutes: 5, maxMinutes: 15 }
       } as const;
       const candidates = [
         {
@@ -10887,7 +11039,7 @@ function groupedContributionTimeline(): ItineraryFixture {
       infoFrom: "Lonely Planet",
       mustVisit: false,
       fixedStart: true,
-      visitDuration: "45m",
+      visitDuration: { minMinutes: 45, maxMinutes: 45 },
       warnings: [],
       timing: {
         start: "2099-06-10T09:00+02:00",
@@ -10903,7 +11055,7 @@ function groupedContributionTimeline(): ItineraryFixture {
           infoFrom: "Lonely Planet",
           mustVisit: false,
           contributionMinutes: 5,
-          visitDuration: "2-5m",
+          visitDuration: { minMinutes: 2, maxMinutes: 5 },
           tripNote: "Use the side door.",
           warnings: []
         },
@@ -10915,7 +11067,7 @@ function groupedContributionTimeline(): ItineraryFixture {
           infoFrom: "Lonely Planet",
           mustVisit: false,
           contributionMinutes: 15,
-          visitDuration: "15m",
+          visitDuration: { minMinutes: 15, maxMinutes: 15 },
           warnings: []
         }
       ]
@@ -10929,7 +11081,7 @@ function groupedContributionTimeline(): ItineraryFixture {
       infoFrom: "Lonely Planet",
       mustVisit: false,
       fixedStart: true,
-      visitDuration: "30m",
+      visitDuration: { minMinutes: 30, maxMinutes: 30 },
       warnings: [],
       timing: {
         start: "2099-06-10T11:00+02:00",
@@ -11003,7 +11155,7 @@ export const EditsAndCancelsTheSavedContributionFromTheMembersRow: Story = {
     });
     await expect(input).toHaveValue("5");
     await waitFor(() =>
-      expect(cancelled.getByText("Current visit duration: 2-5m")).toBeVisible()
+      expect(cancelled.getByText("Current visit duration: 2m-5m")).toBeVisible()
     );
     await user.clear(input);
     await user.type(input, "1.5");
@@ -11085,7 +11237,7 @@ export const EditsAndCancelsTheSavedContributionFromTheMembersRow: Story = {
       reopened.getByRole("textbox", { name: /^Contribution \(minutes\)/ })
     ).toHaveValue("2");
     await waitFor(() =>
-      expect(reopened.getByText("Current visit duration: 2-5m")).toBeVisible()
+      expect(reopened.getByText("Current visit duration: 2m-5m")).toBeVisible()
     );
     await user.click(reopened.getByRole("button", { name: "Cancel" }));
     await expect(compositionWrites).toHaveBeenCalledTimes(1);
@@ -11202,7 +11354,7 @@ export const InspectsAnUnconfirmedZeroContributionBeforeADeliberateRetry: Story 
         const saved = groupedContributionTimeline();
         const [host] = saved.days[0].entries;
         const [member] = host.groupedAttractions ?? [];
-        member.visitDuration = "0-5m";
+        member.visitDuration = { minMinutes: 0, maxMinutes: 5 };
         server.get(itineraryUrl, () => saved, { timing: 0 });
         server.put(
           `${entryUrl}/grouped-attractions/:attractionId/duration-contribution`,
@@ -11274,7 +11426,7 @@ export const InspectsAnUnconfirmedZeroContributionBeforeADeliberateRetry: Story 
       const [host] = applied.days[0].entries;
       const [member] = host.groupedAttractions ?? [];
       member.contributionMinutes = 0;
-      member.visitDuration = "0-5m";
+      member.visitDuration = { minMinutes: 0, maxMinutes: 5 };
       host.timing.end = "2099-06-10T10:00+02:00";
       applied.checkState = "CHANGED_SINCE_LAST_CHECK";
       applied.changeNotices = [
@@ -11699,7 +11851,7 @@ export const CorrectsMissingDurationOnlyWhenAddingAGroupedAttraction: Story = {
             {
               ...member,
               contributionMinutes: 0,
-              visitDuration: "0m",
+              visitDuration: { minMinutes: 0, maxMinutes: 0 },
               warnings: []
             }
           ];
@@ -11741,11 +11893,15 @@ export const CorrectsMissingDurationOnlyWhenAddingAGroupedAttraction: Story = {
     );
     const duration = corrected.getByRole("textbox", { name: "Visit duration" });
     await expect(duration).toHaveValue("");
-    await user.type(duration, "0m");
+    await user.type(duration, "0.01h{Enter}");
+    await expect(duration).toHaveValue("0.01h");
+    await expect(compositionWrites).not.toHaveBeenCalled();
+    await user.clear(duration);
+    await user.type(duration, "0");
     await user.click(corrected.getByRole("button", { name: "Add to group" }));
     await expect(compositionWrites).toHaveBeenCalledWith({
       attractionId: 8,
-      visitDuration: "0m"
+      visitDuration: { minMinutes: 0, maxMinutes: 0 }
     });
     const group = within(
       await canvas.findByRole("list", { name: "Grouped attractions on Museum" })

@@ -31,6 +31,7 @@ import {
   type ReactElement
 } from "react";
 import { readableFactValue } from "./AttractionFactsDialog";
+import { formatVisitDuration } from "../AI-table/utils/AttractionTimes";
 import {
   useItineraryCard,
   type DraggedItineraryItem,
@@ -499,7 +500,7 @@ export function TimelineEntry({
             <Caption1 block className={classes.timelineMeta}>
               {[
                 readableFactValue(entry.category),
-                entry.visitDuration,
+                formatVisitDuration(entry.visitDuration),
                 entry.workingHours
               ]
                 .filter(Boolean)

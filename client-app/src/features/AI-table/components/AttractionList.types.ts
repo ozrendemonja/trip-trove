@@ -1,4 +1,4 @@
-import type { LocationResponse } from "../../../clients/manager";
+import type { LocationResponse, VisitDurationDto } from "../../../clients/manager";
 import { Rating } from "../../my-trip/domain/Trip.types";
 import type { VisitHistoryMap } from "../utils/Mapper";
 import type { ReactNode } from "react";
@@ -50,7 +50,7 @@ export interface Attraction {
   note: string;
   optimalVisitPeriod?: string;
   workingHours?: string;
-  VisitTime: string;
+  visitDuration?: VisitDurationDto;
 }
 
 export interface AttractionListProps {

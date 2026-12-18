@@ -33,6 +33,7 @@ import type {
   GetItineraryResponse,
   SourceChange
 } from "../../clients/manager";
+import { formatVisitDuration } from "../AI-table/utils/AttractionTimes";
 import {
   formatVisitPeriod,
   readableFactValue,
@@ -100,8 +101,21 @@ const baselineLabels: Record<
   AT_LAST_CHECK: "At last check"
 };
 
-const sourceValue = (field: SourceChange["field"], value?: string): string => {
-  switch (field) {
+const sourceValue = (
+  change: SourceChange,
+  side: "baseline" | "current"
+): string => {
+  const value = change[side];
+  switch (change.field) {
+    case "VISIT_DURATION": {
+      const duration =
+        side === "baseline"
+          ? change.baselineVisitDuration
+          : change.currentVisitDuration;
+      return duration
+        ? formatVisitDuration(duration)
+        : recordedFactValue(value);
+    }
     case "MAIN_ATTRACTION":
       return value ?? "None";
     case "OPTIMAL_VISIT_PERIOD": {
@@ -239,13 +253,13 @@ function SourceChanges({
               <Caption1Strong>{baselineLabels[baseline]}</Caption1Strong>
             </dt>
             <dd>
-              <Caption1>{sourceValue(change.field, change.baseline)}</Caption1>
+              <Caption1>{sourceValue(change, "baseline")}</Caption1>
             </dd>
             <dt>
               <Caption1Strong>Current value</Caption1Strong>
             </dt>
             <dd>
-              <Caption1>{sourceValue(change.field, change.current)}</Caption1>
+              <Caption1>{sourceValue(change, "current")}</Caption1>
             </dd>
           </dl>
           {change.restored && (

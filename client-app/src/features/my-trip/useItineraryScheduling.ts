@@ -3,14 +3,17 @@ import type {
   GetItineraryResponse,
   ItineraryTransferRemovalResponse,
   MissingInputs,
-  ScheduleAttractionRequest
+  ScheduleAttractionRequest,
+  VisitDurationDto
 } from "../../clients/manager";
+import { parseVisitDuration } from "../AI-table/utils/AttractionTimes";
 import { EntrySaveError, saveEntry } from "./infra/ItinerarySchedulingApi";
 import { PlanningSaveError, saveWithZoneReview } from "./infra/PlanningApi";
 import { clockOffset, localClock } from "./itineraryClocks";
 import {
   entriesOnPath,
   isAttractionEntry,
+  locateAttraction,
   type DayPath
 } from "./itineraryEntries";
 import type { PlanningWorkspace } from "./useTripPlanningWorkspace";
@@ -19,12 +22,6 @@ type Attraction = GetItineraryResponse["unscheduledAttractions"][number];
 type Input = NonNullable<MissingInputs["requiredInputs"]>[number];
 type Field = "startTime" | "visitDuration" | "timeZone";
 type Suggestion = Pick<ScheduleAttractionRequest, "startTime" | "startOffset">;
-
-const durationFormat =
-  /^(?:(?:\d+h(?:\s*\d+m)?|\d+m)(?:\s*-\s*(?:\d+h(?:\s*\d+m)?|\d+m))?|\d+\s*-\s*\d+[hm])$/;
-
-export const hasVisitDurationFormat = (value?: string): boolean =>
-  durationFormat.test(value?.trim() ?? "");
 
 const suggestedStart = ({
   date,
@@ -40,6 +37,7 @@ export interface EntryDraft {
   tripId: number;
   attraction: Attraction;
   intent: ScheduleAttractionRequest;
+  durationInput?: string;
   inputs: Input[];
   activity?: "saving" | "loading";
   message?: string;
@@ -52,7 +50,7 @@ interface Context {
   timeZone?: string;
   loadSaved: () => Promise<GetItineraryResponse | undefined>;
   showDate: (date: string) => void;
-  onDurationCorrected: (attractionId: number, duration: string) => void;
+  onDurationCorrected: (attractionId: number, duration: VisitDurationDto) => void;
   workspace: PlanningWorkspace;
 }
 
@@ -100,11 +98,12 @@ export function useItineraryScheduling({
     else source?.button.focus();
   }, [state, feedback]);
 
-  const finish = (entryDraft: EntryDraft, date: string): void => {
+  const finish = (entryDraft: EntryDraft, date: string, saved?: GetItineraryResponse): void => {
     const { attractionId, visitDuration } = entryDraft.intent;
     showDate(date);
-    if (visitDuration !== undefined) {
-      onDurationCorrected(attractionId, visitDuration);
+    if (visitDuration !== undefined && saved) {
+      const duration = locateAttraction(saved, attractionId)?.attraction.visitDuration;
+      if (duration) onDurationCorrected(attractionId, duration);
     }
     setDraft(undefined);
     setFeedback({
@@ -151,8 +150,8 @@ export function useItineraryScheduling({
         });
         return;
       }
-      await loadSaved();
-      finish(entryDraft, entryDraft.intent.date);
+      const saved = await loadSaved();
+      finish(entryDraft, entryDraft.intent.date, saved);
     } finally {
       inFlight.current = false;
       release();
@@ -170,7 +169,7 @@ export function useItineraryScheduling({
     showDate(day.date);
     setFeedback(undefined);
     const inputs: Input[] = [];
-    if (!hasVisitDurationFormat(attraction.visitDuration)) {
+    if (attraction.visitDuration === undefined) {
       inputs.push("VISIT_DURATION");
     }
     if (!timeZone) inputs.push("TIME_ZONE");
@@ -189,16 +188,19 @@ export function useItineraryScheduling({
 
   const update = (field: Field, value: string): void => {
     if (!draft || inFlight.current || draft.unconfirmed) return;
-    setDraft({
+    const next = {
       ...draft,
-      intent: {
-        ...draft.intent,
-        transfersToRemove: undefined,
-        ...(field === "startTime" ? { startOffset: undefined } : {}),
-        [field]: value || undefined
-      },
+      intent: { ...draft.intent, transfersToRemove: undefined },
       message: undefined
-    });
+    };
+    if (field === "visitDuration") {
+      next.durationInput = value;
+      next.intent.visitDuration = parseVisitDuration(value);
+    } else {
+      next.intent[field] = value || undefined;
+      if (field === "startTime") next.intent.startOffset = undefined;
+    }
+    setDraft(next);
   };
 
   const submit = async (): Promise<void> => {
@@ -243,7 +245,7 @@ export function useItineraryScheduling({
             "The saved itinerary couldn't be loaded. Try inspecting it again."
         });
       } else if (savedDay) {
-        finish(draft, savedDay.date);
+        finish(draft, savedDay.date, saved);
       } else {
         setDraft({
           ...draft,

@@ -238,7 +238,7 @@ class ReadProjectionTest extends AbstractIntegrationTest {
                 tripAttraction.getAttractionGroup(),
                 tripAttraction.isMustVisit(),
                 tripAttraction.getWorkingHours(),
-                tripAttraction.getVisitTime(),
+                tripAttraction.getVisitDuration(),
                 tripAttraction.isWouldVisitAgain());
     }
 }

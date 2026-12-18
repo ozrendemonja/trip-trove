@@ -1,6 +1,7 @@
 import type {
   ItineraryRemovalRequest,
-  UpdateTripRangeRequest
+  UpdateTripRangeRequest,
+  VisitDurationDto
 } from "../../../clients/manager";
 
 export type TripAttractionGroup = "PRIMARY" | "SECONDARY" | "EXCLUDED";
@@ -44,7 +45,7 @@ export type TripPlanningChange =
       attractionId: number;
       workingHours: string | null;
     }
-  | { type: "visit-time"; attractionId: number; visitTime: string | null }
+  | { type: "visit-time"; attractionId: number; visitDuration: VisitDurationDto | null }
   | { type: "note"; attractionId: number; note: string | null };
 
 export type BoardRemovalChange =

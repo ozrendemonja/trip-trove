@@ -66,7 +66,7 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
     @Query("""
             SELECT new com.triptrove.manager.domain.model.ItineraryTimingEditSummary(
                 entry, COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
-                item.visitTime, trip.from, trip.to, itinerary.timeZone,
+                item.visitDuration, trip.from, trip.to, itinerary.timeZone,
                 COALESCE(members.lastPosition, 0), COALESCE(members.totalContribution, 0L),
                 CASE WHEN (entry.attractionId IS NULL OR (item.attractionGroup = SECONDARY AND NOT item.mustVisit))
                     AND NOT EXISTS (

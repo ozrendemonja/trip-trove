@@ -73,8 +73,8 @@ public class TripAttraction {
     @Column(name = "working_hours", length = 128)
     private String workingHours;
 
-    @Column(name = "visit_time", length = 64)
-    private String visitTime;
+    @Embedded
+    private VisitDuration visitDuration;
 
     @Column(name = "would_visit_again", nullable = false)
     private boolean wouldVisitAgain;

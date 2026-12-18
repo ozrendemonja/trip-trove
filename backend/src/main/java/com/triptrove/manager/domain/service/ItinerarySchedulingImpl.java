@@ -58,13 +58,13 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
         if (tripAttraction.groupedUnderEntryId() != null || itinerary.isAlreadyScheduled(attractionId)) {
             throw new BaseApiException("The attraction already has an itinerary placement", ITINERARY_ATTRACTION_ALREADY_SCHEDULED);
         }
-        var visitDurationMinutes = tripAttraction.resolveVisitDurationMinutes(attraction.visitDuration());
+        var duration = tripAttraction.resolveVisitDuration(attraction.visitDuration());
         validateStartAndTimeZone(attraction.start(), itineraryTimeZone);
 
         var offset = attraction.startOffset() == null ? review.offsetFor(null) : attraction.startOffset();
         var canOriginate = alternativeId == null && tripAttraction.ifPassingBy();
         var main = itinerary.zoneTimeline(itineraryTimeZone);
-        var proposedInterval = main.resolve(date, attraction.start(), visitDurationMinutes, offset, tripAttraction.name(),
+        var proposedInterval = main.resolve(date, attraction.start(), duration.maximumMinutes(), offset, tripAttraction.name(),
                         timing -> timing.fitsTripDates(itinerary.tripStart(), itinerary.tripEnd())
                                 && (canOriginate || itinerary.findOverlap(timing, alternativeId).isEmpty())
                                 && (alternativeId != null || !itinerary.overlapsZoneTransferOnAnotherDay(timing)));
@@ -73,7 +73,7 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
             itinerary.requireAlternativeCanInclude(null, proposedInterval, main);
             ItineraryAlternativePreview.requireConfirmation(review, tripAttraction.name(), proposedInterval, List.of());
             if (attraction.visitDuration() != null) {
-                tripAttractions.correctSchedulingDuration(tripAttraction.tripAttractionId(), attraction.visitDuration());
+                tripAttractions.correctSchedulingDuration(tripAttraction.tripAttractionId(), duration);
             }
             var originator = new ItineraryEntry(tripId, attractionId, 1, proposedInterval);
             originator.startAlternative(alternatives.save(new ItineraryAlternative(tripId)).getId());
@@ -113,7 +113,7 @@ public class ItinerarySchedulingImpl implements ItineraryScheduling {
             itineraries.getReferenceById(tripId).initializeTimeZone(itineraryTimeZone);
         }
         if (attraction.visitDuration() != null) {
-            tripAttractions.correctSchedulingDuration(tripAttraction.tripAttractionId(), attraction.visitDuration());
+            tripAttractions.correctSchedulingDuration(tripAttraction.tripAttractionId(), duration);
         }
         for (var removal : disconnectedTransfers) {
             var transfer = removal.transfer();

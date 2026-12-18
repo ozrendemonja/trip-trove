@@ -31,11 +31,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.LocalDate;
 import java.time.Month;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -769,24 +771,28 @@ public class TripTest extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @MethodSource("provideValidVisitTimeValues")
-    void visitTimeShouldBeUpdatedWhenValidValueIsProvided(String visitTime) throws Exception {
-        var request = new UpdateTripAttractionVisitTimeRequest(visitTime);
+    @CsvSource({"45, 60", "0, 0", "0, 5", "2147483647, 2147483647"})
+    void visitDurationRoundTripsThroughBoardAndItinerary(int minMinutes, int maxMinutes) throws Exception {
+        initializeItineraryForVisitDurationReadBack();
+        putVisitDuration(1, new UpdateTripAttractionVisitTimeRequest(new VisitDurationDTO(minMinutes, maxMinutes)));
+        entityManager.flush();
+        entityManager.clear();
 
-        mockMvc.perform(put("/trips/" + 1 + "/attractions/" + 1 + "/visit-time").contentType(MediaType.APPLICATION_JSON).header("x-api-version", "1").content(mapper.writeValueAsString(request))).andExpect(status().isNoContent());
-
-        var tripAttraction = tripRepo.findById(1L).get().getAttractions().stream().filter(ta -> ta.getAttraction().getId().equals(1L)).findFirst().orElseThrow();
-        assertThat(tripAttraction.getVisitTime()).isEqualTo(visitTime);
-    }
-
-    private static Stream<Arguments> provideValidVisitTimeValues() {
-        return Stream.of(arguments(Named.of("valid visit time", "2 hours")), arguments(Named.of("null visit time", (String) null)));
+        mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].visitDuration.minMinutes").value(minMinutes))
+                .andExpect(jsonPath("$[0].visitDuration.maxMinutes").value(maxMinutes))
+                .andExpect(jsonPath("$[0].visitTime").doesNotHaveJsonPath());
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration.minMinutes").value(minMinutes))
+                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration.maxMinutes").value(maxMinutes));
     }
 
     @ParameterizedTest
     @MethodSource("provideInvalidVisitTimeTargets")
-    void visitTimeShouldNotBeUpdatedWhenTripOrAttractionIsNotFound(InvalidReviewTarget input) throws Exception {
-        var request = new UpdateTripAttractionVisitTimeRequest("2 hours");
+    void visitDurationShouldNotBeUpdatedWhenTripOrAttractionIsNotFound(InvalidReviewTarget input) throws Exception {
+        var request = new UpdateTripAttractionVisitTimeRequest(new VisitDurationDTO(120, 120));
 
         var jsonResponse = mockMvc.perform(put("/trips/" + input.tripId + "/attractions/" + input.attractionId + "/visit-time").contentType(MediaType.APPLICATION_JSON).header("x-api-version", "1").content(mapper.writeValueAsString(request))).andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
 
@@ -799,15 +805,60 @@ public class TripTest extends AbstractIntegrationTest {
         return Stream.of(arguments(Named.of("non-existent trip", new InvalidReviewTarget(100L, 1L, 1L))), arguments(Named.of("attraction not under trip", new InvalidReviewTarget(1L, 4L, 4L))));
     }
 
-    @Test
-    void visitTimeShouldNotBeUpdatedWhenValueIsTooLong() throws Exception {
-        var request = new UpdateTripAttractionVisitTimeRequest("a".repeat(65));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidDurationRequests")
+    void invalidDurationRequestsDoNotClearOrReplaceTheEstimate(String scenario, Map<String, ?> request,
+                                                                String errorMessage) throws Exception {
+        putVisitDuration(1, new UpdateTripAttractionVisitTimeRequest(new VisitDurationDTO(45, 60)));
 
-        var jsonResponse = mockMvc.perform(put("/trips/" + 1 + "/attractions/" + 1 + "/visit-time").contentType(MediaType.APPLICATION_JSON).header("x-api-version", "1").content(mapper.writeValueAsString(request))).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        mockMvc.perform(put("/trips/1/attractions/1/visit-time")
+                        .header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(errorMessage));
+        mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].visitDuration.minMinutes").value(45))
+                .andExpect(jsonPath("$[0].visitDuration.maxMinutes").value(60));
+    }
 
-        var actual = mapper.readValue(jsonResponse, ErrorResponse.class);
-        assertThat(actual.errorCode()).isEqualTo(ErrorCodeResponse.BAD_REQUEST);
-        assertThat(actual.errorMessage()).isEqualTo("{visitTime = Visit time may not be longer then 64}");
+    private static Stream<Arguments> invalidDurationRequests() {
+        var invalidJson = "Request body must contain valid JSON with the expected field types.";
+        return Stream.of(
+                arguments("missing visitDuration", Map.of(), invalidJson),
+                arguments("old visitTime field", Map.of("visitTime", "45m"), invalidJson),
+                arguments("text instead of bounds", Map.of("visitDuration", "45m"), invalidJson),
+                arguments("missing maximum", Map.of("visitDuration", Map.of("minMinutes", 45)),
+                        "{visitDuration.maxMinutes = must not be null}"),
+                arguments("null minimum", Map.of("visitDuration", mapper.createObjectNode()
+                                .putNull("minMinutes").put("maxMinutes", 60)),
+                        "{visitDuration.minMinutes = must not be null}"),
+                arguments("fractional minutes", Map.of("visitDuration", Map.of("minMinutes", 2.5, "maxMinutes", 5)), invalidJson),
+                arguments("coercible string", Map.of("visitDuration", Map.of("minMinutes", "2", "maxMinutes", 5)), invalidJson),
+                arguments("integer overflow", Map.of("visitDuration", Map.of("minMinutes", 2, "maxMinutes", 2147483648L)), invalidJson),
+                arguments("negative minutes", Map.of("visitDuration", Map.of("minMinutes", -2, "maxMinutes", 5)),
+                        "{visitDuration.minMinutes = must be greater than or equal to 0}"),
+                arguments("reversed range", Map.of("visitDuration", Map.of("minMinutes", 60, "maxMinutes", 45)),
+                        "{visitDuration.ordered = Maximum visit duration must be at least the minimum}"));
+    }
+
+    private void putVisitDuration(long tripId, UpdateTripAttractionVisitTimeRequest request) throws Exception {
+        mockMvc.perform(put("/trips/{tripId}/attractions/1/visit-time", tripId)
+                        .header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(request)))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+    }
+
+    private void initializeItineraryForVisitDurationReadBack() {
+        entityManager.createNativeQuery("""
+                INSERT INTO itinerary(trip_id) VALUES (1);
+                INSERT INTO itinerary_day(trip_id, date)
+                SELECT id, day::date FROM trip
+                CROSS JOIN LATERAL generate_series(trip_start_date, trip_end_date, INTERVAL '1 day') day
+                WHERE id = 1;
+                """).executeUpdate();
     }
 
     @ParameterizedTest
@@ -1600,14 +1651,22 @@ public class TripTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void shouldUpdateAttractionVisitTimeWhenVisitTimeIsAtMaxLength() throws Exception {
-        var visitTime = "a".repeat(64);
-        var request = new UpdateTripAttractionVisitTimeRequest(visitTime);
+    void explicitNullRemovesOnlyTheCurrentTripsVisitDuration() throws Exception {
+        initializeItineraryForVisitDurationReadBack();
+        putVisitDuration(1, new UpdateTripAttractionVisitTimeRequest(new VisitDurationDTO(0, 0)));
+        putVisitDuration(2, new UpdateTripAttractionVisitTimeRequest(new VisitDurationDTO(0, 5)));
+        putVisitDuration(1, new UpdateTripAttractionVisitTimeRequest(null));
 
-        mockMvc.perform(put("/trips/" + 1 + "/attractions/" + 1 + "/visit-time").contentType(MediaType.APPLICATION_JSON).header("x-api-version", "1").content(mapper.writeValueAsString(request))).andExpect(status().isNoContent());
-
-        var tripAttraction = tripRepo.findById(1L).get().getAttractions().stream().filter(ta -> ta.getAttraction().getId().equals(1L)).findFirst().orElseThrow();
-        assertThat(tripAttraction.getVisitTime()).isEqualTo(visitTime);
+        mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].visitDuration").doesNotHaveJsonPath());
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration").doesNotHaveJsonPath());
+        mockMvc.perform(get("/trips/2/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].visitDuration.minMinutes").value(0))
+                .andExpect(jsonPath("$[0].visitDuration.maxMinutes").value(5));
     }
 
     @Test

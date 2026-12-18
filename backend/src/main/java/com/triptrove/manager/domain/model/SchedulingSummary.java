@@ -9,7 +9,7 @@ import java.util.List;
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode.*;
 
 public record SchedulingSummary(Long tripAttractionId, TripAttractionGroup group, LocalDateTime permanentlyClosedAt,
-                                String visitDuration, Long groupedUnderEntryId, String name, boolean mustVisit,
+                                VisitDuration visitDuration, Long groupedUnderEntryId, String name, boolean mustVisit,
                                 AttractionCategory category) {
     public boolean ifPassingBy() {
         return TripAttraction.isIfPassingBy(group, mustVisit);
@@ -21,13 +21,15 @@ public record SchedulingSummary(Long tripAttractionId, TripAttractionGroup group
         }
     }
 
-    public int resolveVisitDurationMinutes(String requestedDuration) {
-        if (requestedDuration != null && VisitDuration.upperBound(visitDuration).isPresent()) {
+    public VisitDuration resolveVisitDuration(VisitDuration requestedDuration) {
+        if (requestedDuration != null && visitDuration != null) {
             throw new BaseApiException("Scheduling can correct only an unusable source duration",
                     ITINERARY_DURATION_ALREADY_VALID);
         }
-        return VisitDuration.upperBound(requestedDuration == null ? visitDuration : requestedDuration)
-                .orElseThrow(() -> new BaseApiException(ITINERARY_INPUT_REQUIRED,
-                        new MissingInputs(List.of(RequiredInput.VISIT_DURATION))));
+        var resolved = requestedDuration == null ? visitDuration : requestedDuration;
+        if (resolved == null) {
+            throw new BaseApiException(ITINERARY_INPUT_REQUIRED, new MissingInputs(List.of(RequiredInput.VISIT_DURATION)));
+        }
+        return resolved;
     }
 }

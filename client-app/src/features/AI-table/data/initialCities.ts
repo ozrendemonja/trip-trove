@@ -19,7 +19,7 @@ export const initialCities: TouristDestination[] = [
             category: "POINT_OF_INTEREST_AND_LANDMARK",
             infoFrom: "Official site + guides",
             note: "Book summit tickets in advance; best at sunset",
-            VisitTime: "1.5–2h"
+            visitDuration: { minMinutes: 90, maxMinutes: 120 }
           },
           {
             id: 2,
@@ -33,7 +33,7 @@ export const initialCities: TouristDestination[] = [
             infoFrom: "Official site; audio guide",
             note: "Closed Tue; arrive early; focus on Denon wing",
             workingHours: "09:00–18:00 (Fri late 21:00)",
-            VisitTime: "3–4h"
+            visitDuration: { minMinutes: 180, maxMinutes: 240 }
           },
           {
             id: 3,
@@ -47,7 +47,7 @@ export const initialCities: TouristDestination[] = [
             infoFrom: "City updates",
             note: "Restoration ongoing; view from Pont au Double",
             workingHours: "Exterior accessible; interior reopening timeline",
-            VisitTime: "30–45m"
+            visitDuration: { minMinutes: 30, maxMinutes: 45 }
           }
         ]
       },
@@ -66,7 +66,7 @@ export const initialCities: TouristDestination[] = [
             category: "RELIGIOUS_SITE",
             infoFrom: "Walking guides",
             note: "View at dusk; avoid tourist traps on Place du Tertre",
-            VisitTime: "1.5–2h"
+            visitDuration: { minMinutes: 90, maxMinutes: 120 }
           },
           {
             id: 5,
@@ -79,7 +79,7 @@ export const initialCities: TouristDestination[] = [
             category: "ART_MUSEUM",
             infoFrom: "Official site",
             note: "Impressionists highlight; Mon closed",
-            VisitTime: "2–3h"
+            visitDuration: { minMinutes: 120, maxMinutes: 180 }
           },
           {
             id: 6,
@@ -94,7 +94,7 @@ export const initialCities: TouristDestination[] = [
             note: "Night cruise for lights; sit starboard for Eiffel views",
             optimalVisitPeriod: "01 Jan - 30 Mar",
             workingHours: "Frequent departures; evening best",
-            VisitTime: "1h"
+            visitDuration: { minMinutes: 60, maxMinutes: 60 }
           }
         ]
       },
@@ -113,7 +113,6 @@ export const initialCities: TouristDestination[] = [
             category: "OTHER_LANDMARK",
             infoFrom: "Blogs",
             note: "Skip due to time; far from core sights",
-            VisitTime: "—"
           },
           {
             id: 8,
@@ -126,7 +125,7 @@ export const initialCities: TouristDestination[] = [
             category: "VIEWPOINT",
             infoFrom: "Store site",
             note: "",
-            VisitTime: "20m"
+            visitDuration: { minMinutes: 20, maxMinutes: 20 }
           }
         ]
       }
@@ -150,7 +149,7 @@ export const initialCities: TouristDestination[] = [
             category: "HISTORIC_SITE",
             infoFrom: "Official site",
             note: "Book tickets; join Yeoman Warder tour",
-            VisitTime: "2–3h"
+            visitDuration: { minMinutes: 120, maxMinutes: 180 }
           }
         ]
       },
@@ -169,7 +168,7 @@ export const initialCities: TouristDestination[] = [
             category: "FOOD",
             infoFrom: "Market site",
             note: "Best weekday mornings",
-            VisitTime: "1–1.5h"
+            visitDuration: { minMinutes: 60, maxMinutes: 90 }
           }
         ]
       },
@@ -188,7 +187,6 @@ export const initialCities: TouristDestination[] = [
             category: "SPECIALITY_MUSEUM",
             infoFrom: "Guides",
             note: "Skipping due to time",
-            VisitTime: "—"
           }
         ]
       }

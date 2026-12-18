@@ -12,6 +12,7 @@ import com.triptrove.manager.application.dto.TripBoardItemRequest;
 import com.triptrove.manager.application.dto.UpdateAttractionGroupRequest;
 import com.triptrove.manager.application.dto.UpdateTripAttractionVisitTimeRequest;
 import com.triptrove.manager.application.dto.UpdateTripRangeRequest;
+import com.triptrove.manager.application.dto.VisitDurationDTO;
 import jakarta.transaction.Transactional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -77,11 +78,11 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"45m,09:45", "2h,11:00", "1h 30m,10:30", "1h\u00a030m,10:30",
-            "2-3h,12:00", "1h 30m-2h,11:00", "0m,09:00"})
-    void anEntryUsesTheUpperBoundOfTheSourceDuration(String duration, String endClock) throws Exception {
+    @CsvSource({"45,45,09:45", "120,120,11:00", "90,90,10:30",
+            "120,180,12:00", "90,120,11:00", "0,0,09:00", "0,5,09:05"})
+    void anEntryUsesTheUpperBoundOfTheSourceDuration(int minMinutes, int maxMinutes, String endClock) throws Exception {
         seedBoard("2027-03-28", "2027-03-28");
-        setVisitDuration(1, duration);
+        setVisitDuration(1, minMinutes, maxMinutes);
 
         schedule(new ScheduleAttractionRequest(
                 1L, LocalDate.of(2027, 3, 28), "09:00", "Europe/Belgrade", null))
@@ -176,11 +177,10 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.hasItineraryEntries").value(true));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", "-30m", "3-2h", "about an hour", "99999999999h"})
-    void anInvalidSourceRequestsDurationBeforeStartAndTimeZone(String duration) throws Exception {
+    @Test
+    void aMissingSourceRequestsDurationBeforeStartAndTimeZone() throws Exception {
         seedBoard("2027-03-28", "2027-03-29");
-        setVisitDuration(1, duration);
+        putVisitDuration(1, new UpdateTripAttractionVisitTimeRequest(null));
 
         schedule(new ScheduleAttractionRequest(
                 1L, LocalDate.of(2027, 3, 28), null, null, null))
@@ -192,7 +192,7 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.schedulingInputs.offsets").doesNotHaveJsonPath());
 
         schedule(new ScheduleAttractionRequest(
-                1L, LocalDate.of(2027, 3, 28), null, null, "45m"))
+                1L, LocalDate.of(2027, 3, 28), null, null, new VisitDurationDTO(45, 45)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.errorMessage").value("Enter the required details to add this attraction."))
@@ -200,18 +200,18 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
 
         itinerary().andExpect(jsonPath("$.timeZone").doesNotExist())
                 .andExpect(jsonPath("$.days[0].entries").isEmpty())
-                .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", contains(1, 2, 3)));
+                .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", contains(1, 2, 3)))
+                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration").doesNotHaveJsonPath());
     }
 
-    @Test
-    void correctingAMissingDurationAndSettingTheZoneSucceedOnlyWithAValidProposedInterval() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {30, 45})
+    void correctingAMissingDurationAndSettingTheZoneSucceedOnlyWithAValidProposedInterval(int minMinutes) throws Exception {
         seedBoard("2027-03-28", "2027-03-29");
-        mockMvc.perform(put("/trips/1/attractions/1/visit-time").header("x-api-version", "1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(mapper.writeValueAsString(new UpdateTripAttractionVisitTimeRequest(null))))
-                .andExpect(status().isNoContent());
+        putVisitDuration(1, new UpdateTripAttractionVisitTimeRequest(null));
+        var correction = new VisitDurationDTO(minMinutes, 45);
         schedule(new ScheduleAttractionRequest(
-                1L, LocalDate.of(2027, 3, 29), "23:30", "Europe/Belgrade", "45m"))
+                1L, LocalDate.of(2027, 3, 29), "23:30", "Europe/Belgrade", correction))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.errorMessage").value("The entry would end after the trip, which ends on 2027-03-29."));
@@ -220,35 +220,39 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration").doesNotExist());
 
         schedule(new ScheduleAttractionRequest(
-                1L, LocalDate.of(2027, 3, 28), "09:00", "Europe/Belgrade", "45m"))
+                1L, LocalDate.of(2027, 3, 28), "09:00", "Europe/Belgrade", correction))
                 .andExpect(status().isNoContent());
         itinerary().andExpect(jsonPath("$.timeZone").value("Europe/Belgrade"))
-                .andExpect(jsonPath("$.days[0].entries[0].visitDuration").value("45m"))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.minMinutes").value(minMinutes))
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.maxMinutes").value(45))
                 .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-28T09:45+02:00"));
         mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].visitTime").value("45m"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].visitDuration.minMinutes").value(minMinutes))
+                .andExpect(jsonPath("$[0].visitDuration.maxMinutes").value(45));
     }
 
     @Test
     void schedulingCannotReplaceAValidSourceDurationWithABriefStop() throws Exception {
         seedBoard("2027-03-28", "2027-03-29");
-        setVisitDuration(1, "2h");
+        setVisitDuration(1, 120, 120);
 
         schedule(new ScheduleAttractionRequest(
-                1L, LocalDate.of(2027, 3, 28), "09:00", "Europe/Belgrade", "0m"))
+                1L, LocalDate.of(2027, 3, 28), "09:00", "Europe/Belgrade", new VisitDurationDTO(0, 0)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
                 .andExpect(jsonPath("$.errorMessage")
                         .value("The trip already has a valid visit duration for this attraction. Edit it on the board to change it."));
         itinerary().andExpect(jsonPath("$.days[0].entries").isEmpty())
-                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration").value("2h"));
+                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration.minMinutes").value(120))
+                .andExpect(jsonPath("$.unscheduledAttractions[0].visitDuration.maxMinutes").value(120));
     }
 
     @Test
     void aBriefStopCanBeScheduledAtTheChosenEndOfThePreviousVisit() throws Exception {
         seedBoard("2027-03-28", "2027-03-29");
-        setVisitDuration(2, "30m");
-        setVisitDuration(1, "0m");
+        setVisitDuration(2, 30, 30);
+        setVisitDuration(1, 0, 0);
         schedule(new ScheduleAttractionRequest(
                 2L, LocalDate.of(2027, 3, 28), "01:45", "Europe/Belgrade", null))
                 .andExpect(status().isNoContent());
@@ -271,8 +275,8 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
     @Test
     void briefStopsAtTheSameInstantKeepTheirVisitOrderAfterReload() throws Exception {
         seedBoard("2027-03-28", "2027-03-28");
-        setVisitDuration(3, "0m");
-        setVisitDuration(1, "0m");
+        setVisitDuration(3, 0, 0);
+        setVisitDuration(1, 0, 0);
 
         schedule(new ScheduleAttractionRequest(
                 3L, LocalDate.of(2027, 3, 28), "10:30", "Europe/Belgrade", null))
@@ -287,7 +291,7 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
     @Test
     void reopeningUsesTheLocalStartAndCurrentPlannedLength() throws Exception {
         seedBoard("2027-01-15", "2027-01-15");
-        setVisitDuration(1, "2h");
+        setVisitDuration(1, 120, 120);
         schedule(new ScheduleAttractionRequest(
                 1L, LocalDate.of(2027, 1, 15), "10:00", "Asia/Bangkok", null))
                 .andExpect(status().isNoContent());
@@ -355,8 +359,8 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
     @Test
     void aRepeatedClockUsesTheFirstOccurrence() throws Exception {
         seedBoard("2027-10-31", "2027-10-31");
-        setVisitDuration(1, "30m");
-        setVisitDuration(2, "30m");
+        setVisitDuration(1, 30, 30);
+        setVisitDuration(2, 30, 30);
         schedule(new ScheduleAttractionRequest(
                 1L, LocalDate.of(2027, 10, 31), "02:30", "Europe/Belgrade", null))
                 .andExpect(status().isNoContent());
@@ -377,8 +381,8 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
     @Test
     void aRepeatedSuggestedEndStillUsesTheFirstOccurrenceAndCanOverlap() throws Exception {
         seedBoard("2027-10-31", "2027-10-31");
-        setVisitDuration(1, "90m");
-        setVisitDuration(2, "0m");
+        setVisitDuration(1, 90, 90);
+        setVisitDuration(2, 0, 0);
         schedule(new ScheduleAttractionRequest(
                 1L, LocalDate.of(2027, 10, 31), "01:30", "Europe/Belgrade", null))
                 .andExpect(status().isNoContent());
@@ -397,7 +401,7 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
     @Test
     void reopeningPreservesAnExistingSecondOccurrence() throws Exception {
         seedBoard("2027-10-31", "2027-10-31");
-        setVisitDuration(1, "30m");
+        setVisitDuration(1, 30, 30);
         schedule(new ScheduleAttractionRequest(
                 1L, LocalDate.of(2027, 10, 31), "02:30", "Europe/Belgrade", null))
                 .andExpect(status().isNoContent());
@@ -413,7 +417,7 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
     @Test
     void anEndAtTheTripBoundaryFitsButALaterEndOrStartOnTheNextDayDoesNot() throws Exception {
         seedBoard("2027-03-28", "2027-03-28");
-        setVisitDuration(1, "30m");
+        setVisitDuration(1, 30, 30);
         schedule(new ScheduleAttractionRequest(
                 1L, LocalDate.of(2027, 3, 28), "23:31", "Europe/Belgrade", null))
                 .andExpect(status().isBadRequest())
@@ -451,9 +455,9 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
     @Test
     void anEarlierFreeClockInsertsBeforeSavedVisitsWithoutMovingTheirTimes() throws Exception {
         seedBoard("2027-03-28", "2027-03-29");
-        setVisitDuration(1, "2h");
-        setVisitDuration(2, "1h");
-        setVisitDuration(3, "30m");
+        setVisitDuration(1, 120, 120);
+        setVisitDuration(2, 60, 60);
+        setVisitDuration(3, 30, 30);
         schedule(new ScheduleAttractionRequest(
                 1L, LocalDate.of(2027, 3, 28), "09:00", "Europe/Belgrade", null))
                 .andExpect(status().isNoContent());
@@ -572,12 +576,14 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)));
     }
 
-    private void setVisitDuration(int attractionId, String duration) throws Exception {
+    private void setVisitDuration(int attractionId, int minMinutes, int maxMinutes) throws Exception {
+        putVisitDuration(attractionId, new UpdateTripAttractionVisitTimeRequest(new VisitDurationDTO(minMinutes, maxMinutes)));
+    }
+
+    private void putVisitDuration(int attractionId, UpdateTripAttractionVisitTimeRequest request) throws Exception {
         mockMvc.perform(put("/trips/1/attractions/{id}/visit-time", attractionId).header("x-api-version", "1")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"visitTime":"%s"}
-                                """.formatted(duration)))
+                        .content(mapper.writeValueAsString(request)))
                 .andExpect(status().isNoContent());
     }
 

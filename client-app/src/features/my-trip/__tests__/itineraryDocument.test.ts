@@ -38,7 +38,7 @@ const square: AttractionEntry = {
   },
   warnings: ["PERMANENTLY_CLOSED"],
   workingHours: "09:00-18:30",
-  visitDuration: "45-60 min",
+  visitDuration: { minMinutes: 45, maxMinutes: 60 },
   tripNote: "Kod fontane\nDrugi red",
   outgoingTransfer: {
     fromEntryId: 1,

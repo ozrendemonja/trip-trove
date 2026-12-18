@@ -4,6 +4,7 @@ import com.triptrove.manager.application.dto.ItineraryAlternativePreviewResponse
 import com.triptrove.manager.application.dto.ItineraryBoundaryRemovalResponse;
 import com.triptrove.manager.application.dto.ItineraryStayPreviewResponse;
 import com.triptrove.manager.application.dto.ItineraryTransferRemovalResponse;
+import com.triptrove.manager.application.dto.VisitDurationDTO;
 import com.triptrove.manager.application.dto.error.ErrorCodeResponse;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
 import com.triptrove.manager.domain.model.AttractionToSchedule.MissingInputs;
@@ -19,6 +20,7 @@ import com.triptrove.manager.domain.model.ItineraryTimingIssue;
 import com.triptrove.manager.domain.model.ItineraryTransferRemovalSummary;
 import com.triptrove.manager.domain.model.ItineraryZonePreview;
 import com.triptrove.manager.domain.model.ItineraryZoneStartChoices;
+import com.triptrove.manager.domain.model.VisitDuration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.beans.TypeMismatchException;
@@ -165,6 +167,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         var boundaryRemoval = !context.isEmpty() && context.getLast() instanceof ItineraryBoundaryRemovalPreview preview
                 ? ItineraryBoundaryRemovalResponse.from(preview) : null;
         var dayMovePreview = !context.isEmpty() && context.getLast() instanceof ItineraryDayMoveDetails preview ? preview : null;
+        var visitDuration = !context.isEmpty() && context.getLast() instanceof VisitDuration duration
+                ? VisitDurationDTO.from(duration) : null;
         ItineraryZoneStartChoices zoneStartChoices = null;
         List<ItineraryTransferRemovalResponse> transfersToRemove = null;
         if (exception.getErrorCode() == BaseApiException.ErrorCode.ITINERARY_INPUT_REQUIRED
@@ -210,7 +214,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(httpStatus(responseCode)).contentType(MediaType.APPLICATION_JSON)
                 .body(new ErrorResponse(responseCode, userMessage, schedulingInputs, moveStartChoices, transfersToRemove,
                         maximumPlannedMinutes, zonePreview, zoneStartChoices, stayPreview, alternativePreview, boundaryRemoval,
-                        dayMovePreview));
+                        dayMovePreview, visitDuration));
     }
 
     @ExceptionHandler(Exception.class)

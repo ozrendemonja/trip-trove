@@ -1,3 +1,4 @@
+import type { VisitDurationDto } from "../../../clients/manager";
 import {
   durationLabel,
   isLocalClock,
@@ -197,26 +198,48 @@ function durationNotation(raw: string): string {
     .replace(/minutes?|minut[ai]|mins?\.?/g, "m");
 }
 
-function readVisitDuration(text: string): string | undefined {
+function readVisitDuration(text: string): VisitDurationDto | undefined {
   const [first, last, ...rest] = text.split(rangeSeparator);
-  if (rest.length) return;
+  if (rest.length || (last !== undefined && !/[hm]/.test(text))) return;
   const sharedHours =
     last !== undefined &&
     /^\d+(?:[.,]\d+)?$/.test(first) &&
     /^\d+(?:[.,]\d+)?\s*h$/.test(last);
   const lower = durationMinutes(sharedHours ? `${first}h` : first);
   if (lower === undefined) return;
-  if (last === undefined) return durationLabel(lower);
-  const upper = durationMinutes(last);
+  const upper = last === undefined ? lower : durationMinutes(last);
   if (upper !== undefined && lower <= upper) {
-    return `${durationLabel(lower)}-${durationLabel(upper)}`;
+    return { minMinutes: lower, maxMinutes: upper };
   }
+}
+
+export function parseVisitDuration(raw: string): VisitDurationDto | undefined {
+  return readVisitDuration(durationNotation(raw.trim()));
+}
+
+export function formatVisitDuration(duration?: VisitDurationDto | null): string {
+  if (!duration) return "";
+  const { minMinutes, maxMinutes } = duration;
+  const minimum = durationLabel(minMinutes);
+  return minMinutes === maxMinutes
+    ? minimum
+    : `${minimum}-${durationLabel(maxMinutes)}`;
+}
+
+export function sameVisitDuration(
+  first?: VisitDurationDto | null,
+  second?: VisitDurationDto | null
+): boolean {
+  return (
+    first?.minMinutes === second?.minMinutes &&
+    first?.maxMinutes === second?.maxMinutes
+  );
 }
 
 function readCombinedTimes(
   text: string
-): { workingHours: string; visitTime: string } | undefined {
-  let result: { workingHours: string; visitTime: string } | undefined;
+): { workingHours: string; duration: string } | undefined {
+  let result: { workingHours: string; duration: string } | undefined;
   for (const { index, 0: separator } of text.matchAll(/[\s,;|\u00b7]+/g)) {
     const left = text.slice(0, index);
     const right = text.slice(index + separator.length);
@@ -227,14 +250,14 @@ function readCombinedTimes(
       const workingHours = readOpeningPeriods(hours);
       const notation = durationNotation(duration);
       if (!workingHours || !/[hm]/.test(notation)) continue;
-      const visitTime = readVisitDuration(notation);
-      if (!visitTime) continue;
+      const durationText = formatVisitDuration(readVisitDuration(notation));
+      if (!durationText) continue;
       if (
         result &&
-        (result.workingHours !== workingHours || result.visitTime !== visitTime)
+        (result.workingHours !== workingHours || result.duration !== durationText)
       )
         return;
-      result = { workingHours, visitTime };
+      result = { workingHours, duration: durationText };
     }
   }
   return result;
@@ -256,14 +279,14 @@ export function interpretAttractionTime(
   const value =
     field === "working-hours"
       ? readOpeningPeriods(text)
-      : readVisitDuration(durationNotation(text));
+      : formatVisitDuration(parseVisitDuration(text));
   if (value) return { kind: "ready", value };
   const pair = readCombinedTimes(text);
   if (pair) {
     return {
       kind: "mixed",
       activeValue:
-        field === "working-hours" ? pair.workingHours : pair.visitTime
+        field === "working-hours" ? pair.workingHours : pair.duration
     };
   }
   if (field === "working-hours" && isLegacyWeekdayText(text)) {

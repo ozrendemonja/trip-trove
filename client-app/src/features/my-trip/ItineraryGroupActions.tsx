@@ -17,6 +17,7 @@ import type {
   GetItineraryResponse,
   ItineraryTransferRemovalResponse
 } from "../../clients/manager";
+import { formatVisitDuration } from "../AI-table/utils/AttractionTimes";
 import { useClasses } from "./Itinerary.styles";
 import type { GroupedAttraction, GroupMemberItem } from "./ItineraryDrag";
 import {
@@ -308,7 +309,7 @@ export function GroupMemberDialog({
                 <Field
                   label="Contribution (minutes)"
                   required
-                  hint={`Current visit duration: ${member.visitDuration || "not recorded"}`}
+                  hint={`Current visit duration: ${formatVisitDuration(member.visitDuration) || "not recorded"}`}
                   validationState={minutes === undefined ? "error" : undefined}
                   validationMessage={
                     minutes === undefined

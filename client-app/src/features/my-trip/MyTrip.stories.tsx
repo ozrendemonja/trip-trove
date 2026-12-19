@@ -6254,9 +6254,9 @@ export const CancelsRemovalThenFindsTheSavedRemovalAfterALostResponse: Story = {
     await expect(
       await canvas.findByText("Museum removed from the itinerary.")
     ).toHaveAttribute("role", "status");
-    await expect(
-      await canvas.findByRole("article", { name: "Museum" })
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(canvas.getByRole("article", { name: "Museum" })).toBeVisible()
+    );
     await expect(compositionWrites).toHaveBeenNthCalledWith(1, "42");
     await expect(compositionWrites).toHaveBeenCalledTimes(1);
     await expect(

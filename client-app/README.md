@@ -45,6 +45,11 @@ times. **Unscheduled** keeps hours in **Details** instead of on the card.
 After moving or swapping a day's plans, **Recheck for** shows the hours for
 the new dates. An unknown or unconfirmed date is not a closure.
 
+Use **Download itinerary** for a Word snapshot of the saved itinerary. The
+document shows the host attraction's hours for its saved dates in Serbian
+Latin, including overnight openings and last admissions. Later edits and
+downloads do not change an earlier file or its tick boxes.
+
 On the **Edit** board, use **+ hours**, **+ visit** or the pencil. Pick a
 suggestion to save it in one step. Working-hours suggestions are shortcuts
 from the trip and typical closing times, not verified opening hours. You

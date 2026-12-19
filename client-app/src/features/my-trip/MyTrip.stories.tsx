@@ -10920,10 +10920,21 @@ export const DownloadWaitsForPlanningChanges: Story = {
 export const DownloadsOnlyTheRefreshedItinerary: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,
+    trip: nightMuseumTrip,
     configureTripServer: (server: Server) => {
-      const saved = savedTimeline(
-        "2099-06-10T09:00+02:00",
-        "2099-06-10T09:30+02:00"
+      const saved = itineraryFixture<ItineraryEntry>(
+        firstSaturday,
+        extendedMuseumTripEnd
+      );
+      saved.timeZone = "Europe/Rome";
+      saved.days[0].entries.push(
+        hoursVisit(
+          42,
+          "Night Museum",
+          `${firstSaturday}T00:45`,
+          `${firstSaturday}T01:15`,
+          nightMuseumWorkingHours
+        )
       );
       saved.checkState = "NOT_YET_CHECKED";
       server.get(itineraryUrl, () => saved, { timing: 0 });
@@ -10933,7 +10944,7 @@ export const DownloadsOnlyTheRefreshedItinerary: Story = {
     const canvas = within(canvasElement);
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
-    await canvas.findByRole("listitem", { name: "Museum" });
+    await canvas.findByRole("listitem", { name: "Night Museum" });
     const header = within(
       canvas.getByRole("region", { name: "Trip overview" })
     );
@@ -10963,14 +10974,21 @@ export const DownloadsOnlyTheRefreshedItinerary: Story = {
         overlay(canvasElement).queryByText("Download requested")
       ).not.toBeInTheDocument();
 
-      const refreshed = savedTimeline(
-        "2099-06-10T10:00+02:00",
-        "2099-06-10T10:30+02:00"
+      const refreshed = itineraryFixture<ItineraryEntry>(
+        firstSaturday,
+        extendedMuseumTripEnd
       );
-      const [day] = refreshed.days;
-      const [entry] = day.entries;
-      entry.name = "Refreshed Museum";
+      refreshed.timeZone = "Europe/Rome";
+      const day = refreshed.days.find(({ date }) => date === secondSaturday)!;
+      const entry = hoursVisit(
+        42,
+        "Night Museum",
+        `${secondSaturday}T00:45`,
+        `${secondSaturday}T01:15`,
+        nightMuseumWorkingHours
+      );
       entry.warnings = ["PLANNED_LENGTH_OUTSIDE_SOURCE_RANGE"];
+      day.entries.push(entry);
       refreshed.checkState = "CHANGED_SINCE_LAST_CHECK";
       refreshed.changeNotices = [
         { subject: entry.name, date: day.date, reasons: ["START_CHANGED"] }
@@ -10988,8 +11006,9 @@ export const DownloadsOnlyTheRefreshedItinerary: Story = {
         .filter((value) => value instanceof Blob);
       const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
       const xml = strFromU8(files["word/document.xml"]);
-      await expect(xml).toContain("Refreshed Museum");
-      await expect(xml).not.toContain(">Museum<");
+      await expect(xml).toContain(">Night Museum<");
+      await expect(xml).toContain(">Radno vreme: zatvoreno<");
+      await expect(xml).not.toContain("poslednji ulazak sub");
       await expect(
         await findCheckSign(canvasElement, "Changed since last check")
       ).toBeVisible();

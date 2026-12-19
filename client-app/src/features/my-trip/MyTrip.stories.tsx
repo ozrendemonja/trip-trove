@@ -1200,7 +1200,7 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
     await waitFor(() =>
       expect(preview.getByText(/23:00.*Europe\/Lisbon/)).toBeVisible()
     );
-    await user.click(preview.getByRole("button", { name: "Cancel" }));
+    await user.click(await preview.findByRole("button", { name: "Cancel" }));
     await expect(
       canvas.queryByRole("listitem", { name: "Belgrade \u2192 Lisbon" })
     ).not.toBeInTheDocument();
@@ -1209,7 +1209,9 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
     const reopened = within(
       await body.findByRole("dialog", { name: "Map the days" })
     );
-    await user.click(reopened.getByRole("button", { name: "Confirm changes" }));
+    await user.click(
+      await reopened.findByRole("button", { name: "Confirm changes" })
+    );
     const entry = within(
       await canvas.findByRole("listitem", { name: "Belgrade \u2192 Lisbon" })
     );
@@ -1255,7 +1257,7 @@ export const ReviewsAJourneyZoneBeforeSaving: Story = {
     const review = within(
       await body.findByRole("dialog", { name: "Map the days" })
     );
-    await user.click(review.getByRole("button", { name: "Cancel" }));
+    await user.click(await review.findByRole("button", { name: "Cancel" }));
     await waitFor(() =>
       expect(edit.getByRole("button", { name: "Save" })).toBeEnabled()
     );

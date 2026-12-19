@@ -2,13 +2,21 @@ import type {
   ItineraryTimingResponse,
   WorkingHoursDto
 } from "../../clients/manager";
-import { clockDate, clockInstant, localClock } from "./itineraryClocks";
+import {
+  clockDate,
+  clockInstant,
+  clockOffset,
+  entryZone,
+  localClock,
+  utcOffsetLabel,
+  type EntryZoneClock,
+  type LocalMinute
+} from "./itineraryClocks";
 import { formatShortItineraryDate } from "./itineraryDateLabel";
 import {
   adjacentDate,
   resolveDatedWorkingHours,
-  type DatedOpening,
-  type LocalMinute
+  type DatedOpening
 } from "./itineraryWorkingHours";
 
 type Interval = Pick<ItineraryTimingResponse, "start" | "end" | "zone">;
@@ -20,68 +28,10 @@ type Opening = {
 };
 type Gap = Span & { uncertain: boolean };
 
-interface EntryZoneClock {
-  occurrences: (minute: LocalMinute) => number[];
-  startOfDate: (date: string) => number;
-  localIso: (instant: number) => string;
-}
-
 export interface ScheduledHoursWarning {
   kind: "conflict" | "uncertain";
   reasons: string[];
   limits: string[];
-}
-
-const dayMs = 86_400_000;
-const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function entryZone(zone: string): EntryZoneClock {
-  const formatter =
-    offsetFormatters.get(zone) ??
-    new Intl.DateTimeFormat("en", {
-      timeZone: zone,
-      timeZoneName: "longOffset"
-    });
-  offsetFormatters.set(zone, formatter);
-  const offsetAt = (instant: number): number => {
-    const offset = formatter
-      .formatToParts(instant)
-      .find(({ type }) => type === "timeZoneName")?.value;
-    if (!offset) throw new Error(`Missing UTC offset for ${zone}.`);
-    return -clockInstant(`1970-01-01T00:00${offset.slice(3) || "Z"}`);
-  };
-  const candidates = (wall: number): number[] =>
-    [
-      ...new Set(
-        [wall - dayMs, wall, wall + dayMs].map(
-          (probe) => wall - offsetAt(probe)
-        )
-      )
-    ].sort((a, b) => a - b);
-  const wallInstant = (instant: number): number => instant + offsetAt(instant);
-  const occurrences = ({ date, clock }: LocalMinute): number[] => {
-    const wall = Date.parse(`${date}T${clock}Z`);
-    return candidates(wall).filter((instant) => wallInstant(instant) === wall);
-  };
-  const startOfDate = (date: string): number => {
-    const wall = Date.parse(`${date}T00:00Z`);
-    const probes = candidates(wall);
-    const exact = probes.find((instant) => wallInstant(instant) === wall);
-    if (exact !== undefined) return exact;
-
-    // Midnight can be skipped. Use the first actual instant of the date.
-    let before = probes[0];
-    let after = probes[probes.length - 1];
-    while (after - before > 1) {
-      const middle = Math.floor((before + after) / 2);
-      if (wallInstant(middle) < wall) before = middle;
-      else after = middle;
-    }
-    return after;
-  };
-  const localIso = (instant: number): string =>
-    new Date(wallInstant(instant)).toISOString();
-  return { occurrences, startOfDate, localIso };
 }
 
 function openingInZone(
@@ -93,9 +43,7 @@ function openingInZone(
       ? [clock.startOfDate(start.date)]
       : clock.occurrences(start);
   const ends =
-    end.clock === "00:00"
-      ? [clock.startOfDate(end.date)]
-      : clock.occurrences(end);
+    kind === "all-day" ? [clock.startOfDate(end.date)] : clock.occurrences(end);
   const firstStart = starts[0];
   const lastStart = starts.at(-1);
   const firstEnd = ends[0];
@@ -165,7 +113,8 @@ function clockLabel(iso: string): string {
 }
 
 function spanLabel(gap: Span, date: string, clock: EntryZoneClock): string {
-  const from = clockLabel(clock.localIso(gap.start));
+  const start = clock.localIso(gap.start);
+  const from = clockLabel(start);
   const day = formatShortItineraryDate(date);
   if (gap.start === gap.end) return `at ${from} on ${day}`;
   const end = clock.localIso(gap.end);
@@ -173,7 +122,13 @@ function spanLabel(gap: Span, date: string, clock: EntryZoneClock): string {
     clockDate(end) > date && clockLabel(end) === "00:00"
       ? "24:00"
       : clockLabel(end);
-  return `on ${day}, ${from}-${to}`;
+  const fromOffset = clockOffset(start);
+  const toOffset = clockOffset(end);
+  const range =
+    fromOffset === toOffset
+      ? `${from}-${to}`
+      : `${from} ${utcOffsetLabel(fromOffset)} - ${to} ${utcOffsetLabel(toOffset)}`;
+  return `on ${day}, ${range}`;
 }
 
 function admissionAt(

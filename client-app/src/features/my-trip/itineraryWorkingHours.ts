@@ -7,18 +7,18 @@ import {
   formatShortHoursDate,
   ruleStartingOn
 } from "../AI-table/utils/WorkingHours";
-import { clockDate, occupiesEndDate } from "./itineraryClocks";
+import {
+  clockDate,
+  entryZone,
+  occupiesEndDate,
+  type LocalMinute
+} from "./itineraryClocks";
 import {
   formatItineraryWeekday,
   formatShortItineraryDate
 } from "./itineraryDateLabel";
 
 type Interval = Pick<ItineraryTimingResponse, "start" | "end" | "zone">;
-
-export interface LocalMinute {
-  date: string;
-  clock: string;
-}
 
 export interface DatedOpening {
   start: LocalMinute;
@@ -138,12 +138,17 @@ export function resolveDatedWorkingHours(
       ? endDate
       : adjacentDate(endDate, -1);
   const readings: DatedHoursReading[] = [];
+  const clock = entryZone(zone);
   // A recorded overnight opening survives the next day's replacement or closure.
   let previous = hoursStartingOn(hours, adjacentDate(first, -1));
   for (let date = first; date <= last; date = adjacentDate(date, 1)) {
     const current = hoursStartingOn(hours, date);
+    // An ambiguous midnight closing can leave coverage unresolved on the next date.
     const continuing = previous.openings.filter(
-      ({ end, kind }) => kind === "overnight" && end.date === date
+      ({ end, kind }) =>
+        end.date === date &&
+        (kind === "overnight" ||
+          (kind === "until-midnight" && clock.occurrences(end).length !== 1))
     );
     readings.push({
       ...current,
@@ -156,6 +161,7 @@ export function resolveDatedWorkingHours(
 
 function formatOpening(
   { start, end, lastAdmission, kind }: DatedOpening,
+  showWeekdays: boolean,
   includeDates: boolean,
   copy: DatedHoursCopy
 ): string {
@@ -165,12 +171,12 @@ function formatOpening(
   const span =
     kind === "all-day"
       ? "00-24"
-      : kind === "overnight"
+      : showWeekdays
         ? `${weekdayClock(start, includeDates)} - ${weekdayClock(end, includeDates)}`
         : `${start.clock}-${closing}`;
   const admission =
     lastAdmission &&
-    (kind === "overnight"
+    (showWeekdays
       ? weekdayClock(lastAdmission, false)
       : lastAdmission.clock);
   return admission ? `${span} (${copy.lastAdmission} ${admission})` : span;
@@ -191,8 +197,10 @@ export function formatDatedWorkingHours(
     for (const opening of openings) {
       if (shown.has(opening)) continue;
       shown.add(opening);
-      const text = formatOpening(opening, multipleDates, copy);
-      if (multipleDates && opening.kind !== "overnight" && !labelledSameDay) {
+      const showWeekdays =
+        opening.kind === "overnight" || opening.start.date !== date;
+      const text = formatOpening(opening, showWeekdays, multipleDates, copy);
+      if (multipleDates && !showWeekdays && !labelledSameDay) {
         lines.push(`${dateLabel} ${text}`);
         labelledSameDay = true;
       } else {

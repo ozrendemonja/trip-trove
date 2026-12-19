@@ -919,6 +919,34 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         assertReadOnlySelectCount(3);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {3, 30})
+    void itineraryWithHistoricalHostAndMemberFactChangesUsesOneSelect(int hostCount) throws Exception {
+        seedItineraryWithGroupedAttractions(hostCount);
+        populateFullWorkingHoursCalendars();
+        entityManager.createNativeQuery("""
+                UPDATE trip_attraction SET visit_duration_min_minutes = 45, visit_duration_max_minutes = 60
+                WHERE trip_id = 1;
+                UPDATE itinerary_entry SET watched_source_baseline = jsonb_set(
+                    jsonb_set(watched_source_baseline, '{values,WORKING_HOURS}', 'null'),
+                    '{labels,WORKING_HOURS}', to_jsonb('By appointment'::text))
+                WHERE trip_id = 1;
+                UPDATE itinerary_grouped_attraction SET watched_source_baseline = jsonb_set(
+                    jsonb_set(watched_source_baseline, '{values,VISIT_DURATION}', 'null'),
+                    '{labels,VISIT_DURATION}', to_jsonb('Allow time for a guided visit'::text))
+                WHERE trip_id = 1;
+                """).executeUpdate();
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.changeNotices.length()").value(hostCount))
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges").isNotEmpty())
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges").isNotEmpty());
+
+        assertReadOnlySelectCount(1);
+    }
+
     private void populateFullWorkingHoursCalendars() {
         entityManager.createNativeQuery("""
                 UPDATE trip_attraction SET working_hours_calendar = CAST(:calendar AS JSONB)

@@ -57,6 +57,7 @@ import com.triptrove.manager.application.dto.UpdateTripAttractionVisitTimeReques
 import com.triptrove.manager.application.dto.UpdateTripAttractionWorkingHoursRequest;
 import com.triptrove.manager.application.dto.WorkingDayDTO;
 import com.triptrove.manager.application.dto.WorkingHoursDTO;
+import com.triptrove.manager.application.dto.WorkingHoursSeasonDTO;
 import com.triptrove.manager.application.dto.UpdateTripRangeRequest;
 import com.triptrove.manager.application.dto.VisitDurationDTO;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
@@ -89,6 +90,8 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static com.triptrove.manager.domain.model.WatchedSourceChangeSummary.Field.*;
+import static java.time.DayOfWeek.MONDAY;
+import static java.time.DayOfWeek.TUESDAY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
@@ -4766,6 +4769,191 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void showsTheOriginalWordingOfIndependentHistoricalBaselinesUntilTheNextCheck() throws Exception {
+        seedTrip(TODAY, TODAY, 2);
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(90, 90));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(30, 30));
+        var host = schedule(1L, TODAY, "09:00");
+        join(host, new JoinItineraryAttractionRequest(2L, null, null, null)).andExpect(status().isNoContent());
+        checkItinerary();
+        entityManager.createNativeQuery("""
+                UPDATE itinerary_entry SET watched_source_baseline = jsonb_set(
+                    jsonb_set(watched_source_baseline, '{values,WORKING_HOURS}', 'null'),
+                    '{labels,WORKING_HOURS}', to_jsonb(CAST(:historicalHours AS text)))
+                WHERE id = :host
+                """).setParameter("host", host)
+                .setParameter("historicalHours", "By appointment except Mondays").executeUpdate();
+        entityManager.createNativeQuery("""
+                UPDATE itinerary_grouped_attraction SET watched_source_baseline = jsonb_set(
+                    jsonb_set(watched_source_baseline, '{values,VISIT_DURATION}', 'null'),
+                    '{labels,VISIT_DURATION}', to_jsonb(CAST(:historicalDuration AS text)))
+                WHERE host_entry_id = :host AND attraction_id = 2
+                """).setParameter("host", host)
+                .setParameter("historicalDuration", "Allow time for a guided visit").executeUpdate();
+
+        putFact("/trips/1/attractions/1/working-hours", WorkingHoursFixtures.dailyRequest("10:00", "18:00"));
+        putFact("/trips/1/attractions/2/visit-time", visitDurationRequest(45, 60));
+
+        saved().andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
+                .andExpect(jsonPath("$.changeNotices[0].sourceBaseline").value("AT_LAST_CHECK"))
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges[0].baseline").value("By appointment except Mondays"))
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges[0].current").value("10:00-18:00"))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceBaseline").value("AT_LAST_CHECK"))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].baseline")
+                        .value("Allow time for a guided visit"))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].currentVisitDuration",
+                        equalTo(Map.of("minMinutes", 45, "maxMinutes", 60))));
+
+        putFact("/trips/1/attractions/1/working-hours", new UpdateTripAttractionWorkingHoursRequest(null));
+        putFact("/trips/1/attractions/2/visit-time", new UpdateTripAttractionVisitTimeRequest(null));
+        saved().andExpect(jsonPath("$.changeNotices[0].sourceChanges[0].current").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.changeNotices[0].sourceChanges[0].restored").value(false))
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].currentVisitDuration")
+                        .doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges[0].restored").value(false))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T11:00+02:00"));
+        checkItinerary();
+        saved().andExpect(jsonPath("$.checkState").value("MANUALLY_CHECKED"))
+                .andExpect(jsonPath("$.changeNotices").isEmpty());
+    }
+
+    @Test
+    void equivalentCalendarAndDurationSavesLeaveTheCheckAndRestoredNoticeUnchanged() throws Exception {
+        var june24 = LocalDate.parse("2027-06-24");
+        seedTrip(june24, june24, 1);
+        var hoursPath = "/trips/1/attractions/1/working-hours";
+        var durationPath = "/trips/1/attractions/1/visit-time";
+        var hours = WorkingHoursFixtures.nightMuseum();
+        var tuesday = hours.week().get(TUESDAY);
+        var original = new WorkingHoursDTO(hours.week(), hours.season(), Map.of("2027-07-02", tuesday));
+        putFact(hoursPath, new UpdateTripAttractionWorkingHoursRequest(original));
+        putFact(durationPath, visitDurationRequest(90, 90));
+        schedule(1L, june24, "09:00");
+        checkItinerary();
+        var checked = saved().andReturn().getResponse().getContentAsString();
+
+        var morning = tuesday.periods().getFirst();
+        var afternoon = tuesday.periods().getLast();
+        var reordered = new WorkingDayDTO(null, List.of(afternoon, morning, afternoon, morning));
+        var week = new EnumMap<>(hours.week());
+        week.put(TUESDAY, reordered);
+        var season = hours.season();
+        var monday = season.weekdays().get(MONDAY).periods().getFirst();
+        var repeatedSeason = new WorkingHoursSeasonDTO(season.coveredFrom(), season.coveredThrough(),
+                season.effectiveFrom(), Map.of(MONDAY, new WorkingDayDTO(null, List.of(monday, monday))));
+        var equivalent = new UpdateTripAttractionWorkingHoursRequest(
+                new WorkingHoursDTO(week, repeatedSeason, Map.of("2027-07-02", reordered)));
+        putFact(hoursPath, equivalent);
+        putFact(durationPath, visitDurationRequest(90, 90));
+        saved().andExpect(content().json(checked, JsonCompareMode.STRICT));
+
+        putFact(durationPath, visitDurationRequest(120, 120));
+        putFact(durationPath, visitDurationRequest(90, 90));
+        var restored = saved()
+                .andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
+                .andExpect(jsonPath("$.changeNotices[0].sourceBaseline").value("AT_LAST_CHECK"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-06-24T10:30+02:00"))
+                .andReturn().getResponse().getContentAsString();
+        var ninetyMinutes = new VisitDurationDTO(90, 90);
+        assertSourceChanges(new SourceChange(VISIT_DURATION, null, null, ninetyMinutes, ninetyMinutes, true));
+
+        putFact(hoursPath, equivalent);
+        putFact(durationPath, visitDurationRequest(90, 90));
+        saved().andExpect(content().json(restored, JsonCompareMode.STRICT));
+        checkItinerary();
+        saved().andExpect(jsonPath("$.checkState").value("MANUALLY_CHECKED"))
+                .andExpect(jsonPath("$.changeNotices").isEmpty());
+    }
+
+    @Test
+    void aRestoredDurationNoticeFollowsItsAttractionIntoAndOutOfAGroup() throws Exception {
+        seedTrip(TODAY, TOMORROW, 2);
+        var duration = "/trips/1/attractions/2/visit-time";
+        putFact(duration, visitDurationRequest(90, 90));
+        var host = schedule(1L, TODAY, "09:00");
+        var garden = schedule(2L, TODAY, "11:00");
+        checkItinerary();
+
+        putFact(duration, visitDurationRequest(120, 120));
+        putFact(duration, visitDurationRequest(90, 90));
+        putFact("/trips/1/attractions/2/note", new UpdateTripAttractionNoteRequest("Use the south gate"));
+        var gardenChanges = "$.changeNotices[?(@.subject == 'Garden')]";
+        var durationChange = ".sourceChanges[?(@.field == 'VISIT_DURATION')]";
+        saved().andExpect(jsonPath(gardenChanges + ".entryId", contains(garden.intValue())))
+                .andExpect(jsonPath(gardenChanges + durationChange + ".restored", contains(true)));
+
+        join(host, new JoinItineraryAttractionRequest(2L, garden, null, null)).andExpect(status().isNoContent());
+        var member = "$.changeNotices[?(@.entryId == " + host + ")].groupedSourceChanges[?(@.attractionId == 2)]";
+        saved().andExpect(jsonPath(member + ".sourceBaseline", contains("AT_LAST_CHECK")))
+                .andExpect(jsonPath(member + durationChange + ".restored", contains(true)));
+
+        extract(host, 2L, new ExtractGroupedAttractionRequest(TOMORROW, null, "14:00", null))
+                .andExpect(status().isNoContent());
+        saved().andExpect(jsonPath(gardenChanges + ".date", contains(TOMORROW.toString())))
+                .andExpect(jsonPath(gardenChanges + ".sourceBaseline", contains("AT_LAST_CHECK")))
+                .andExpect(jsonPath(gardenChanges + durationChange + ".restored", contains(true)));
+        checkItinerary();
+        saved().andExpect(jsonPath("$.checkState").value("MANUALLY_CHECKED"))
+                .andExpect(jsonPath("$.changeNotices").isEmpty());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("distinctRecordedCalendars")
+    void distinctCalendarRulesChangeTheRecordedFact(String scenario, WorkingHoursDTO original,
+                                                    WorkingHoursDTO edited, String explanation) throws Exception {
+        seedTrip(TODAY, TOMORROW, 1);
+        var path = "/trips/1/attractions/1/working-hours";
+        putFact(path, new UpdateTripAttractionWorkingHoursRequest(original));
+        schedule(1L, TODAY, "09:00");
+        checkItinerary();
+
+        putFact(path, new UpdateTripAttractionWorkingHoursRequest(edited));
+        var response = saved().andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
+                .andExpect(jsonPath("$.changeNotices.length()").value(1))
+                .andExpect(jsonPath("$.changeNotices[0].sourceBaseline").value("AT_LAST_CHECK"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readValue(response, GetItineraryResponse.class).changeNotices().getFirst().sourceChanges())
+                .singleElement().satisfies(change -> {
+                    assertThat(change.field()).isEqualTo(WORKING_HOURS);
+                    assertThat(change.restored()).isFalse();
+                    assertThat(change.current()).contains(explanation).isNotEqualTo(change.baseline());
+                });
+    }
+
+    private static Stream<Arguments> distinctRecordedCalendars() {
+        var daily = WorkingHoursFixtures.dailyRequest("09:00", "17:00").workingHours();
+        var week = new EnumMap<>(daily.week());
+        var regularMonday = new OpeningPeriodDTO("09:00", "17:00", null, "16:00");
+        week.put(MONDAY, new WorkingDayDTO(null, List.of(regularMonday)));
+        var changedDays = Map.of(TUESDAY, new WorkingDayDTO("CLOSED", null));
+        var season = new WorkingHoursSeasonDTO("2027-03-29", "2027-04-04", "2027-03-30", changedDays);
+        var original = new WorkingHoursDTO(week, season, Map.of());
+        var earlierCutoff = new OpeningPeriodDTO("09:00", "17:00", null, "15:00");
+        return Stream.of(
+                Arguments.of("split touching openings", original, withMonday(original,
+                                new OpeningPeriodDTO("09:00", "12:00", null, null),
+                                new OpeningPeriodDTO("12:00", "17:00", null, "16:00")),
+                        "Mon 09:00-12:00, 12:00-17:00 (last admission 16:00)"),
+                Arguments.of("changed cutoff", original, withMonday(original, earlierCutoff),
+                        "Mon 09:00-17:00 (last admission 15:00)"),
+                Arguments.of("overlapping openings with different cutoffs", original,
+                        withMonday(original, regularMonday, earlierCutoff),
+                        "Mon 09:00-17:00 (last admission 15:00), 09:00-17:00 (last admission 16:00)"),
+                Arguments.of("widened confirmed range", original, new WorkingHoursDTO(week,
+                                new WorkingHoursSeasonDTO("2027-03-29", "2027-04-05", "2027-03-30", changedDays), Map.of()),
+                        "confirmed 2027-03-29 to 2027-04-05"),
+                Arguments.of("exception equal to the usual day", original,
+                        new WorkingHoursDTO(week, season, Map.of("2027-03-29", week.get(MONDAY))),
+                        "2027-03-29 09:00-17:00 (last admission 16:00)"));
+    }
+
+    private static WorkingHoursDTO withMonday(WorkingHoursDTO original, OpeningPeriodDTO... periods) {
+        var week = new EnumMap<>(original.week());
+        week.put(MONDAY, new WorkingDayDTO(null, List.of(periods)));
+        return new WorkingHoursDTO(week, original.season(), original.exceptions());
+    }
+
+    @Test
     void aCheckCanOnlyAcknowledgeTheSourcesThatWereDisplayedForIt() throws Exception {
         seedTrip(TODAY, TOMORROW, 1);
         var workingHours = "/trips/1/attractions/1/working-hours";
@@ -5034,6 +5222,11 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 new SourceChange(VISIT_DURATION, null, null, new VisitDurationDTO(90, 90), new VisitDurationDTO(120, 120), false),
                 new SourceChange(TRIP_NOTE, "Trip note", "Try the bakery", false),
                 new SourceChange(CATALOGUE_TIP, "Catalogue tip", "Enter from the square", false));
+        putFact("/trips/1/attractions/1/working-hours", new UpdateTripAttractionWorkingHoursRequest(null));
+        saved().andExpect(jsonPath("$.days[0].entries[0].workingHours").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.days[0].entries[0].visitDuration.minMinutes").value(120))
+                .andExpect(jsonPath("$.days[0].entries[0].tripNote").value("Try the bakery"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T10:30+02:00"));
         mockMvc.perform(get("/trips/2/itinerary").header("x-api-version", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unscheduledAttractions[0].attractionId").value(1))

@@ -110,13 +110,13 @@ public record GetItineraryResponse(
                             WorkingHoursChangeLabel.fromWatchedValue(change.current()), change.restored());
                 }
                 if (change.field() != WatchedSourceChangeSummary.Field.VISIT_DURATION) {
-                    return new SourceChange(change.field(), change.baseline(), change.current(), change.restored());
+                    return new SourceChange(change.field(), change.baseline().display(), change.current().display(),
+                            change.restored());
                 }
-                var baseline = VisitDurationDTO.fromWatchedValue(change.baseline());
-                var current = VisitDurationDTO.fromWatchedValue(change.current());
-                // Preserve historical wording verbatim, never alongside a structured estimate.
-                return new SourceChange(change.field(), baseline == null ? change.baseline() : null,
-                        current == null ? change.current() : null, baseline, current, change.restored());
+                var baseline = VisitDurationDTO.fromWatchedValue(change.baseline().canonical());
+                var current = VisitDurationDTO.fromWatchedValue(change.current().canonical());
+                return new SourceChange(change.field(), change.baseline().historicalWording(),
+                        change.current().historicalWording(), baseline, current, change.restored());
             }
         }
     }

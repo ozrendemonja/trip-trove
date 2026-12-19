@@ -16,3 +16,14 @@ Notes:
   `onFail: MARK_RAN` precondition checking for the absence of the `continent`
   table, so environments where Hibernate previously created the schema simply
   record the changeset as applied instead of attempting to recreate tables.
+
+### Watched trip facts at cutover
+
+Convert each host and grouped attraction's snapshot independently of the
+current trip attraction. Preserve its versions and check reference.
+`values.WORKING_HOURS` is the canonical calendar serialized as PostgreSQL
+JSONB text, just as in the watched-source function. `values.VISIT_DURATION`
+uses `minutes:<min>:<max>`. For approved historical-only wording, put the
+original in the corresponding `labels` field and leave the value null.
+That wording remains readable in a change notice but is not a recorded fact
+or equivalent to clearing the fact.

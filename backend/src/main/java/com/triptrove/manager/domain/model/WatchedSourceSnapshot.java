@@ -1,6 +1,7 @@
 package com.triptrove.manager.domain.model;
 
 import com.triptrove.manager.domain.model.WatchedSourceChangeSummary.Field;
+import com.triptrove.manager.domain.model.WatchedSourceChangeSummary.WatchedValue;
 
 import java.util.Arrays;
 import java.util.List;
@@ -11,12 +12,16 @@ public record WatchedSourceSnapshot(Map<Field, String> values, Map<Field, String
     public List<WatchedSourceChangeSummary> changesFrom(WatchedSourceSnapshot baseline) {
         return Arrays.stream(Field.values())
                 .filter(field -> !Objects.equals(baseline.versions.get(field), versions.get(field)))
-                .map(field -> new WatchedSourceChangeSummary(field, baseline.label(field), label(field),
-                        Objects.equals(baseline.values.get(field), values.get(field))))
+                .map(field -> {
+                    var previous = baseline.watched(field);
+                    var current = watched(field);
+                    return new WatchedSourceChangeSummary(field, previous, current, previous.sameFactAs(current));
+                })
                 .toList();
     }
 
-    private String label(Field field) {
-        return labels.getOrDefault(field, values.get(field));
+    private WatchedValue watched(Field field) {
+        var canonical = values.get(field);
+        return new WatchedValue(canonical, labels.getOrDefault(field, canonical));
     }
 }

@@ -31,7 +31,10 @@ public record VisitDurationDTO(
 
     static VisitDurationDTO fromWatchedValue(String value) {
         var prefix = "minutes:";
-        if (value == null || !value.startsWith(prefix)) return null;
+        if (value == null) return null;
+        if (!value.startsWith(prefix)) {
+            throw new IllegalArgumentException("Expected a canonical watched visit duration");
+        }
         var bounds = value.substring(prefix.length()).split(":", -1);
         if (bounds.length != 2) {
             throw new IllegalArgumentException("Expected two minute bounds in the watched visit duration");

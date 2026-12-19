@@ -2669,6 +2669,70 @@ function serveNightMuseum(
   return saved;
 }
 
+export const InspectsUnconfirmedWorkingHoursUsingTheWholeCalendar: Story = {
+  parameters: {
+    configureTripServer: (server: Server) => {
+      const saved = serveNightMuseum(
+        server,
+        "2099-06-10",
+        "2099-06-24",
+        regularNightMuseumWeek
+      );
+      const morning = { opens: "09:00", closes: "12:00" };
+      server.put(
+        "http://localhost:8080/trips/1/attractions/5/working-hours",
+        (_schema, request) => {
+          boardHours(JSON.parse(request.requestBody));
+          saved.unscheduledAttractions[0].workingHours = dailyWorkingHours(
+            { opens: "20:00", closes: "00:00", lastAdmission: "23:00" },
+            morning,
+            morning
+          );
+          return new MirageResponse(503);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const card = within(
+      (await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!
+    );
+    await user.click(card.getByTitle("Edit working hours"));
+    await user.paste("20-24 @23:00, 9-12");
+    await user.keyboard("{Enter}");
+    const feedback = within(
+      await card.findByRole("status", { name: "Marked change for Night Museum" })
+    );
+    await feedback.findByText("Unconfirmed");
+    await user.click(
+      feedback.getByRole("button", { name: "Reload saved planning" })
+    );
+    await expect(await feedback.findByText("Saved")).toBeVisible();
+    await expect(boardHours).toHaveBeenCalledTimes(1);
+
+    await user.click(card.getByTitle("Edit working hours"));
+    await user.paste("9-12, 20-24 @22:00");
+    await user.keyboard("{Enter}");
+    await feedback.findByText("Unconfirmed");
+    await user.click(
+      feedback.getByRole("button", { name: "Reload saved planning" })
+    );
+    await expect(
+      await feedback.findByText(
+        "Saved planning is loaded. This change is not reflected in the saved board."
+      )
+    ).toBeVisible();
+    await user.click(card.getByTitle("Edit working hours"));
+    await expect(
+      card.getByRole("textbox", { name: "Working hours" })
+    ).toHaveValue("09:00\u201312:00 \u00b7 20:00\u201324:00 @22:00");
+    await expect(boardHours).toHaveBeenCalledTimes(2);
+  }
+};
+
 export const SavesAPastedWeekWithoutDroppingRetainedRules: Story = {
   parameters: {
     configureTripServer: (server: Server) =>
@@ -8394,14 +8458,19 @@ export const ShowsWatchedSourceValuesAndKeepsLaterNotices: Story = {
   }
 };
 
-export const ShowsVisitDurationChangesForHostAndMember: Story = {
+const changedMuseumHoursLabel =
+  "20:00-02:00 (last admission 01:00); Season from 2099-06-20 (confirmed 2099-06-10 to 2099-06-24): Mon 10:00-18:00; 2099-06-21 Closed; 2099-06-25 Unknown";
+
+export const ShowsTripFactChangesForHostAndMember: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,
     configureTripServer: (server: Server) => {
       const saved = groupedContributionTimeline();
       const [host] = saved.days[0].entries;
       const [member] = host.groupedAttractions!;
+      host.workingHours = nightMuseumHours;
       host.visitDuration = { minMinutes: 45, maxMinutes: 60 };
+      member.workingHours = dailyWorkingHours({ opens: "09:00", closes: "17:00" });
       delete member.visitDuration;
       member.warnings = ["UNUSABLE_SOURCE_DURATION"];
       saved.checkState = "CHANGED_SINCE_LAST_CHECK";
@@ -8413,6 +8482,12 @@ export const ShowsVisitDurationChangesForHostAndMember: Story = {
           reasons: [],
           sourceBaseline: "AT_LAST_CHECK",
           sourceChanges: [
+            {
+              field: "WORKING_HOURS",
+              baseline: "By appointment except Mondays",
+              current: changedMuseumHoursLabel,
+              restored: false
+            },
             {
               field: "VISIT_DURATION",
               baselineVisitDuration: { minMinutes: 90, maxMinutes: 90 },
@@ -8426,6 +8501,12 @@ export const ShowsVisitDurationChangesForHostAndMember: Story = {
               subject: member.name,
               sourceBaseline: "AT_LAST_CHECK",
               sourceChanges: [
+                {
+                  field: "WORKING_HOURS",
+                  baseline: "09:00-17:00",
+                  current: "09:00-17:00",
+                  restored: true
+                },
                 {
                   field: "VISIT_DURATION",
                   baselineVisitDuration: { minMinutes: 0, maxMinutes: 5 },
@@ -8453,8 +8534,13 @@ export const ShowsVisitDurationChangesForHostAndMember: Story = {
     const changes = within(
       dialog.getByRole("tabpanel", { name: "Changes to check (1)" })
     );
-    await expect(changes.getAllByText("Visit duration")).toHaveLength(2);
     await waitFor(() => expect(changes.getByText("1h 30m")).toBeVisible());
+    await expect(changes.getAllByText("Working hours")).toHaveLength(2);
+    await expect(changes.getByText("By appointment except Mondays")).toBeVisible();
+    await expect(changes.getByText(changedMuseumHoursLabel)).toBeVisible();
+    await expect(changes.getAllByText("09:00-17:00")).toHaveLength(2);
+    await expect(changes.getByText("Changed in between and restored.")).toBeVisible();
+    await expect(changes.getAllByText("Visit duration")).toHaveLength(2);
     await expect(changes.getByText("45m-1h")).toBeVisible();
     await expect(changes.getByText("Luna Cafe")).toBeVisible();
     await expect(changes.getByText("0m-5m")).toBeVisible();

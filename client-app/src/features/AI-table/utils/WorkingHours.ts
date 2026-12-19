@@ -522,13 +522,20 @@ export function rankWorkingHours(
 }
 
 function hoursKey(hours: WorkingHoursDto): string {
-  const rules = (values: Record<string, WorkingDayDto>): [string, string][] =>
+  const rules = (values: Record<string, WorkingDayDto>) =>
     Object.keys(values)
       .sort()
-      .map((key) => [key, formatDayRule(values[key])]);
+      .map((key) => {
+        const result = validateWorkingDay(values[key]);
+        if ("code" in result) {
+          throw new Error("Cannot compare calendars with an invalid day rule.");
+        }
+        const { state, periods } = result.day;
+        return [key, state, periods?.map(periodKey)];
+      });
   const { season } = hours;
   return JSON.stringify([
-    formatWorkingWeek(hours.week),
+    rules(hours.week),
     season && [
       season.coveredFrom,
       season.coveredThrough,

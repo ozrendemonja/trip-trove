@@ -882,15 +882,17 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         assertReadOnlySelectCount(3);
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {3, 30})
-    void itineraryAndPlanKeepTheirSelectBudgetsWithGroupedAttractions(int hostCount) throws Exception {
+    @ParameterizedTest(name = "{0} hosts with grouped attractions and {1}-{2} minute estimates")
+    @CsvSource({"3, 45, 60", "30, 45, 60", "3, 0, 0", "30, 0, 0"})
+    void itineraryAndPlanKeepTheirSelectBudgetsWithGroupedAttractions(int hostCount, int minMinutes, int maxMinutes)
+            throws Exception {
         seedItineraryWithGroupedAttractions(hostCount);
         populateFullWorkingHoursCalendars();
         entityManager.createNativeQuery("""
-                UPDATE trip_attraction SET visit_duration_min_minutes = 45, visit_duration_max_minutes = 60
+                UPDATE trip_attraction SET visit_duration_min_minutes = :min, visit_duration_max_minutes = :max
                 WHERE trip_id = 1 AND attraction_id <= :scheduled
-                """).setParameter("scheduled", 2 * hostCount).executeUpdate();
+                """).setParameter("min", minMinutes).setParameter("max", maxMinutes)
+                .setParameter("scheduled", 2 * hostCount).executeUpdate();
         resetSqlStatementCounts();
 
         mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))

@@ -510,7 +510,8 @@ export const useClasses = makeStyles({
     color: tokens.colorNeutralForeground3
   },
   timelineMeta: {
-    color: tokens.colorNeutralForeground3
+    color: tokens.colorNeutralForeground3,
+    overflowWrap: "anywhere"
   },
   timelineNote: {
     display: "inline-flex",

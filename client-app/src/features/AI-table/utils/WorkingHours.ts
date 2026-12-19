@@ -371,8 +371,18 @@ const hoursDateLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC"
 });
 
+const shortHoursDateLabel = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC"
+});
+
 export function formatHoursDate(date: string): string {
   return hoursDateLabel.format(new Date(date));
+}
+
+export function formatShortHoursDate(date: string): string {
+  return shortHoursDateLabel.format(new Date(date));
 }
 
 export function describeDatedRules({ season, exceptions }: DatedHours): string {
@@ -473,8 +483,10 @@ export function resolveWorkingWeekDraft(draft: WorkingWeek): {
   return { groups, week: issues.length ? undefined : week, issues };
 }
 
-export function formatWorkingWeek(week: WorkingWeek): string {
-  const groups = groupWeekdays((key) => ({ hours: formatDayRule(week[key]) }));
+const savedWeekGroups = (week: WorkingWeek): WorkingWeekGroup[] =>
+  groupWeekdays((key) => ({ hours: formatDayRule(week[key]) }));
+
+function formatWeekGroups(groups: readonly WorkingWeekGroup[]): string {
   if (groups.length === 1) {
     const { hours } = groups[0];
     return hours === "Closed" || hours === "Unknown" ? `Daily ${hours}` : hours;
@@ -484,8 +496,79 @@ export function formatWorkingWeek(week: WorkingWeek): string {
     .join("; ");
 }
 
+export function formatWorkingWeek(week: WorkingWeek): string {
+  return formatWeekGroups(savedWeekGroups(week));
+}
+
 export function formatWeeklyHours(hours?: WorkingHoursDto | null): string {
   return hours ? formatWorkingWeek(hours.week) : "";
+}
+
+export function boardWorkingHours({ week, season, exceptions }: WorkingHoursDto): {
+  full: string;
+  summary: string;
+} {
+  const groups = savedWeekGroups(week);
+  const dated = [];
+  if (season) dated.push(`Changes ${formatShortHoursDate(season.effectiveFrom)}`);
+  const count = Object.keys(exceptions).length;
+  if (count > 0)
+    dated.push(`${count} ${count === 1 ? "exception" : "exceptions"}`);
+
+  const fullWeek = formatWeekGroups(groups);
+  const summary = [];
+  if (groups.length > 1) {
+    summary.push("Varies by day");
+  } else {
+    const { periods } = week.MONDAY;
+    if (periods?.length) {
+      summary.push(
+        "Daily",
+        `${periods.length} ${periods.length === 1 ? "opening" : "openings"}`
+      );
+      if (periods.some(({ lastAdmission }) => lastAdmission))
+        summary.push("Last admission");
+    } else {
+      summary.push(fullWeek);
+    }
+  }
+  return {
+    full: [fullWeek, ...dated].join(" \u00b7 "),
+    summary: [...summary, ...dated].join(" \u00b7 ")
+  };
+}
+
+export function workingHoursRuleFacts({
+  week,
+  season,
+  exceptions
+}: WorkingHoursDto): (readonly [string, string])[] {
+  const facts: (readonly [string, string])[] = [
+    ["Usual week", formatWorkingWeek(week)]
+  ];
+  if (season) {
+    const changedDays = weekdays.flatMap((day) => {
+      const rule = season.weekdays[day];
+      return rule ? [`${weekdayName(day)} ${formatDayRule(rule)}`] : [];
+    });
+    facts.push(
+      [
+        `Seasonal change from ${formatHoursDate(season.effectiveFrom)}`,
+        changedDays.join("; ")
+      ],
+      [
+        "Confirmed dates",
+        `${formatHoursDate(season.coveredFrom)} to ${formatHoursDate(season.coveredThrough)}`
+      ]
+    );
+  }
+  for (const date of Object.keys(exceptions).sort()) {
+    facts.push([
+      `Exception on ${formatHoursDate(date)}`,
+      formatDayRule(exceptions[date])
+    ]);
+  }
+  return facts;
 }
 
 export function isAlwaysOpen(hours: WorkingHoursDto): boolean {

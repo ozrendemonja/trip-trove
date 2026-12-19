@@ -8,6 +8,11 @@ take priority over Secondary Spots; a star adds priority within a column.
 Use the **Star status** filter to show **Starred**, **Not starred** or **Any**.
 In Edit, use **Add star** or **Remove star** on the card.
 
+A card's working hours describe its usual week, not a particular visit.
+When the whole description does not fit, the card shows a summary with any
+seasonal change date and the number of date exceptions. Select the hours to
+see the full week, confirmed dates and exceptions.
+
 ## Editing an itinerary
 
 To change a start or end time, click its clock on the left of the timeline
@@ -32,6 +37,13 @@ it does not change the entry's scheduled times. **Importance** includes the
 trip's must-visit mark. Use **Edit trip data on board** in **Trip data**
 for other changes. The catalogue shows a closure date only for a permanently
 closed attraction.
+
+The timeline shows all recorded openings for the local dates an attraction
+occupies, including an overnight opening that started the night before.
+Grouped attractions show their own hours in **Trip data**, using their host's
+times. **Unscheduled** keeps hours in **Details** instead of on the card.
+After moving or swapping a day's plans, **Recheck for** shows the hours for
+the new dates. An unknown or unconfirmed date is not a closure.
 
 On the **Edit** board, use **+ hours**, **+ visit** or the pencil. Pick a
 suggestion to save it in one step. Working-hours suggestions are shortcuts

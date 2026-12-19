@@ -24,7 +24,11 @@ import {
   type ReactElement,
   type ReactNode
 } from "react";
-import type { VisitDurationDto } from "../../clients/manager";
+import type {
+  ItineraryTimingResponse,
+  VisitDurationDto,
+  WorkingHoursDto
+} from "../../clients/manager";
 import { PermanentlyClosedSince } from "../../shared/attraction-status/PermanentlyClosedStatus";
 import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
 import type { Attraction } from "../continent/domain/Attraction.types";
@@ -35,10 +39,11 @@ import {
   parseVisitDuration,
   sameVisitDuration
 } from "../AI-table/utils/AttractionTimes";
-import { formatWeeklyHours } from "../AI-table/utils/WorkingHours";
+import { workingHoursRuleFacts } from "../AI-table/utils/WorkingHours";
 import { useClasses } from "./Itinerary.styles";
 import type { ItineraryAttraction } from "./itineraryEntries";
 import { elapsedMinutes } from "./itineraryClocks";
+import { formatDatedWorkingHours } from "./itineraryWorkingHours";
 import {
   editKind,
   visitDurationKey,
@@ -68,6 +73,21 @@ export const formatVisitPeriod = (from?: string, to?: string): string => {
 };
 
 type Fact = readonly [label: string, value: string];
+
+function attractionHoursFacts(
+  hours?: WorkingHoursDto,
+  timing?: ItineraryTimingResponse
+): Fact[] {
+  if (!hours) return [["Working hours", "Not recorded"]];
+  const [usualWeek, ...datedRules] = workingHoursRuleFacts(hours);
+  return timing
+    ? [
+        ["Working hours", formatDatedWorkingHours(hours, timing)],
+        usualWeek,
+        ...datedRules
+      ]
+    : [["Working hours", usualWeek[1]], ...datedRules];
+}
 
 function catalogueFacts(attraction: Attraction): Fact[] {
   const { address, destination, optimalVisitPeriod } = attraction;
@@ -158,6 +178,7 @@ type CatalogueRead =
 
 export function AttractionFactsDialog({
   attraction,
+  timing,
   mealMember = false,
   importance,
   editing,
@@ -167,6 +188,7 @@ export function AttractionFactsDialog({
   onEditTripData
 }: {
   attraction: ItineraryAttraction;
+  timing?: ItineraryTimingResponse;
   mealMember?: boolean;
   importance: string;
   editing: ItineraryTimingEditing;
@@ -272,12 +294,7 @@ export function AttractionFactsDialog({
               title="Trip data"
               facts={[
                 ...(!mealMember
-                  ? [
-                      [
-                        "Working hours",
-                        recordedFactValue(formatWeeklyHours(workingHours))
-                      ] as const
-                    ]
+                  ? attractionHoursFacts(workingHours, timing)
                   : []),
                 ["Importance", importance],
                 ["Trip note", recordedFactValue(tripNote)]

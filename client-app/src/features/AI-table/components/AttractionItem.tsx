@@ -14,6 +14,7 @@ import {
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
 import { copyNameFormat } from "../utils/copyNameFormat";
 import { BoardEditButton } from "./BoardEditButton";
+import { BoardWorkingHours } from "./BoardWorkingHours";
 import { AttractionReview } from "./AttractionReview";
 import VisitHistoryBadge from "./VisitHistoryBadge";
 import { isFoodOrDrink } from "../../continent/domain/Attraction.types";
@@ -349,17 +350,27 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
             />
           ) : (
             timeFields.map(({ field, add }) => {
-              const value = field === "working-hours"
-                ? formatWeeklyHours(attraction.workingHours)
-                : formatVisitDuration(attraction.visitDuration);
+              const hours =
+                field === "working-hours" ? attraction.workingHours : undefined;
+              const value =
+                field === "visit-time"
+                  ? formatVisitDuration(attraction.visitDuration)
+                  : "";
+              const hasValue = !!hours || !!value;
               const name = attractionTimeCopy[field].label.toLowerCase();
-              const action = `${value ? "Edit" : "Add"} ${name}`;
+              const action = `${hasValue ? "Edit" : "Add"} ${name}`;
               return (
                 <Fragment key={field}>
                   {field === "visit-time" &&
                     attraction.workingHours &&
                     value && <span className="hours-separator">|</span>}
                   <span className="attraction-time-segment">
+                    {hours && (
+                      <BoardWorkingHours
+                        hours={hours}
+                        attractionName={attraction.name}
+                      />
+                    )}
                     {value && (
                       <span className="attraction-time-value">{value}</span>
                     )}
@@ -375,10 +386,10 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                         className={
                           readOnly ? "board-edit-control-space" : undefined
                         }
-                        appearance={value ? "subtle" : "secondary"}
-                        icon={value ? <Edit16Regular /> : undefined}
+                        appearance={hasValue ? "subtle" : "secondary"}
+                        icon={hasValue ? <Edit16Regular /> : undefined}
                         title={canEditTimes ? action : undefined}
-                        aria-label={canEditTimes && value ? action : undefined}
+                        aria-label={canEditTimes && hasValue ? action : undefined}
                         aria-hidden={readOnly || undefined}
                         disabled={
                           readOnly ||
@@ -407,7 +418,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                           });
                         }}
                       >
-                        {!value && add}
+                        {!hasValue && add}
                       </Button>
                     )}
                   </span>

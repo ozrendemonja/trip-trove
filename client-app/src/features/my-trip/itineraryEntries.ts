@@ -4,6 +4,7 @@ import type {
   GroupedAttraction,
   ItineraryBoundaryRemovalResponse,
   ItineraryStayResponse,
+  ItineraryTimingResponse,
   TypedItineraryEntryResponse,
   UnscheduledAttraction
 } from "../../clients/manager";
@@ -200,13 +201,18 @@ export function locateAttraction(
   itinerary: GetItineraryResponse | undefined,
   attractionId: number
 ):
-  | { attraction: ItineraryAttraction; date?: string; mealMember?: boolean }
+  | {
+      attraction: ItineraryAttraction;
+      date?: string;
+      timing?: ItineraryTimingResponse;
+      mealMember?: boolean;
+    }
   | undefined {
   if (!itinerary) return;
   for (const day of itinerary.days) {
     for (const entry of day.entries) {
       if (isAttractionEntry(entry) && entry.attractionId === attractionId)
-        return { attraction: entry, date: day.date };
+        return { attraction: entry, date: day.date, timing: entry.timing };
       const member = entry.groupedAttractions?.find(
         (item) => item.attractionId === attractionId
       );
@@ -214,6 +220,7 @@ export function locateAttraction(
         return {
           attraction: member,
           date: day.date,
+          timing: entry.timing,
           mealMember: isMealEntry(entry)
         };
     }

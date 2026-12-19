@@ -12,6 +12,8 @@ export interface Trip {
   status: TripStatus;
 }
 
+export type TripDates = Pick<Trip, "startDate" | "endDate">;
+
 export interface LastReadTrip {
   tripId: number;
   updatedOn?: string;

@@ -15,15 +15,19 @@ import {
 } from "@fluentui/react-components";
 import { Dismiss16Regular } from "@fluentui/react-icons";
 import type { WorkingHoursDto } from "../../../clients/manager";
+import type { TripDates } from "../../my-trip/domain/Trip.types";
 import {
   interpretAttractionTime,
   type AttractionTimeEdit,
   type AttractionTimeField
 } from "../utils/AttractionTimes";
 import {
+  describeDatedRules,
   formatWorkingWeek,
+  resolveDatedHoursDraft,
   resolveWorkingWeekDraft,
   weekdayName,
+  type DatedHours,
   type WorkingWeek
 } from "../utils/WorkingHours";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
@@ -31,6 +35,7 @@ import {
   WorkingWeekDetails,
   workingHoursIssueCopy
 } from "./WorkingWeekDetails";
+import { WorkingHoursOptions } from "./WorkingHoursOptions";
 
 export const attractionTimeCopy = {
   "working-hours": {
@@ -51,8 +56,10 @@ interface Props {
   field: AttractionTimeField;
   initialDraft: string;
   hasSavedValue: boolean;
+  initialHours?: WorkingHoursDto | null;
   savedHours?: WorkingHoursDto;
   rankedHours: readonly string[];
+  tripDates?: TripDates;
   tripNote: string;
   disabled?: boolean;
   onSave: (edit: AttractionTimeEdit) => void;
@@ -64,8 +71,10 @@ export function AttractionTimeEditor({
   field,
   initialDraft,
   hasSavedValue,
+  initialHours,
   savedHours,
   rankedHours,
+  tripDates,
   tripNote,
   disabled,
   onSave,
@@ -76,18 +85,25 @@ export function AttractionTimeEditor({
   const [original, setOriginal] = useState<string>();
   const [copyFeedback, setCopyFeedback] = useState<string>();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [weekDraft, setWeekDraft] = useState<WorkingWeek>();
+  const [datedHours, setDatedHours] = useState<DatedHours>(() => ({
+    season: initialHours?.season ?? null,
+    exceptions: initialHours?.exceptions ?? {}
+  }));
   const [noteAddition, setNoteAddition] = useState<string>();
   const reviewingNote = noteAddition !== undefined;
   const inputRef = useRef<HTMLInputElement>(null);
   const additionRef = useRef<HTMLTextAreaElement>(null);
   const detailsId = useId();
+  const optionsId = useId();
+  const removalId = useId();
   const copy = attractionTimeCopy[field];
   const interpretation = interpretAttractionTime(field, draft, rankedHours);
   const suggestions =
     interpretation.kind === "suggestions" ? interpretation.suggestions : [];
   const ready = interpretation.kind === "ready" ? interpretation : undefined;
-  const storedWeek = savedHours?.week;
+  const storedWeek = initialHours?.week;
   const baseWeek =
     ready?.edit.field === "working-hours"
       ? storedWeek && draft === formatWorkingWeek(storedWeek)
@@ -97,17 +113,21 @@ export function AttractionTimeEditor({
   const week = weekDraft ?? baseWeek;
   const checkedWeek = week ? resolveWorkingWeekDraft(week) : undefined;
   const weekIssue = checkedWeek?.issues[0];
-  const edit: AttractionTimeEdit | undefined = weekDraft
-    ? checkedWeek?.week && { field: "working-hours", week: checkedWeek.week }
-    : ready?.edit;
-  const value = weekDraft
-    ? checkedWeek?.week && formatWorkingWeek(checkedWeek.week)
-    : ready?.value;
-  const exceptionCount = Object.keys(savedHours?.exceptions ?? {}).length;
-  const retainedRules = [
-    savedHours?.season && "the seasonal change",
-    exceptionCount > 0 && `${exceptionCount} date ${exceptionCount === 1 ? "exception" : "exceptions"}`
-  ].filter(Boolean).join(" and ");
+  const checkedDatedHours = resolveDatedHoursDraft(datedHours);
+  const edit: AttractionTimeEdit | undefined =
+    field === "working-hours"
+      ? checkedWeek?.week && checkedDatedHours && {
+          field,
+          workingHours: { week: checkedWeek.week, ...checkedDatedHours }
+        }
+      : ready?.edit.field === "visit-time" ? ready.edit : undefined;
+  const value =
+    edit?.field === "working-hours" && edit.workingHours
+      ? formatWorkingWeek(edit.workingHours.week)
+      : edit && ready?.value;
+  const retainedRules = describeDatedRules(datedHours);
+  const savedRules = savedHours && describeDatedRules(savedHours);
+  const canEditDatedHours = !!week || !!retainedRules;
   const invalid = interpretation.kind === "invalid";
   const hasAccessCondition = interpretation.kind === "access-condition";
   const validationMessage =
@@ -156,10 +176,17 @@ export function AttractionTimeEditor({
   };
   const saveSuggestion = (text: string): void => {
     const suggested = interpretAttractionTime(field, text, []);
-    if (suggested.kind !== "ready") {
+    if (suggested.kind !== "ready" || !checkedDatedHours) {
       throw new Error("Cannot save an invalid time suggestion.");
     }
-    onSave(suggested.edit);
+    onSave(
+      suggested.edit.field === "working-hours"
+        ? {
+            field: "working-hours",
+            workingHours: { week: suggested.edit.week, ...checkedDatedHours }
+          }
+        : suggested.edit
+    );
   };
   const copyOriginal = async (text: string): Promise<void> => {
     const clipboard = navigator.clipboard;
@@ -257,7 +284,7 @@ export function AttractionTimeEditor({
           size="small"
           shape="circular"
           title={`Save ${suggestedValue}`}
-          disabled={disabled}
+          disabled={disabled || !checkedDatedHours}
           onClick={() => saveSuggestion(suggestedValue)}
         >
           {label}
@@ -311,8 +338,16 @@ export function AttractionTimeEditor({
           )}
         </div>
       </Field>
-      {retainedRules && value && (
+      {retainedRules && (
         <Text block size={200}>Saving the week keeps {retainedRules}.</Text>
+      )}
+      {savedRules && !retainedRules && (value || suggestions.length > 0) && (
+        <Text block size={200}>Saving keeps only the usual week and removes {savedRules}.</Text>
+      )}
+      {!checkedDatedHours && (
+        <Text block size={200} role="status" className="attraction-time-error">
+          Review the dates and hours in More options before saving.
+        </Text>
       )}
       {suggestions.length > 1 && choices}
       {interpretation.kind === "mixed" && (
@@ -412,18 +447,36 @@ export function AttractionTimeEditor({
             Details
           </Button>
         )}
+        {canEditDatedHours && (
+          <Button
+            type="button"
+            size="small"
+            appearance="subtle"
+            aria-expanded={optionsOpen}
+            aria-controls={optionsId}
+            onClick={() => setOptionsOpen(!optionsOpen)}
+          >
+            More options
+          </Button>
+        )}
         {hasSavedValue && !draft.trim() && (
           <Button
             type="button"
             size="small"
             appearance="subtle"
             disabled={disabled}
-            onClick={() => onSave(field === "working-hours" ? { field, week: null } : { field, visitDuration: null })}
+            aria-describedby={savedRules ? removalId : undefined}
+            onClick={() => onSave(field === "working-hours" ? { field, workingHours: null } : { field, visitDuration: null })}
           >
             {copy.remove}
           </Button>
         )}
       </div>
+      {savedRules && !draft.trim() && (
+        <Text block size={200} id={removalId}>
+          Remove working hours also deletes {savedRules}.
+        </Text>
+      )}
       {week && checkedWeek && (
         <div
           id={detailsId}
@@ -439,6 +492,17 @@ export function AttractionTimeEditor({
             disabled={disabled}
             onChange={setWeekDraft}
             onUndo={weekDraft ? () => setWeekDraft(undefined) : undefined}
+          />
+        </div>
+      )}
+      {canEditDatedHours && (
+        <div id={optionsId} hidden={!optionsOpen}>
+          <WorkingHoursOptions
+            week={week ?? storedWeek}
+            datedHours={datedHours}
+            tripDates={tripDates}
+            disabled={disabled}
+            onChange={setDatedHours}
           />
         </div>
       )}

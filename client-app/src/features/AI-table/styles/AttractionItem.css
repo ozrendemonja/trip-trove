@@ -33,10 +33,13 @@
 .working-week-group, .working-week-days, .working-week-clocks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacingHorizontalXXS); }
 .working-week-group { padding-block-start: var(--spacingVerticalXXS); border-block-start: var(--strokeWidthThin) solid var(--colorNeutralStroke2); }
 .working-week-opening + .working-week-opening, .working-week-day + .working-week-day { padding-block-start: var(--spacingVerticalXS); border-block-start: var(--strokeWidthThin) solid var(--colorNeutralStroke2); }
-.working-week-group .working-week-hours { text-align: start; overflow-wrap: anywhere; }
+.working-week-group .working-week-hours, .attraction-time-actions .working-week-hours { text-align: start; overflow-wrap: anywhere; }
 .working-week-clocks { align-items: flex-start; }
 .working-week-clocks > .fui-Field { flex: 1 1 5em; min-width: 0; }
 .working-week-clocks .fui-Input { min-width: 0; }
+.working-hours-dates { display: flex; flex-wrap: wrap; gap: var(--spacingHorizontalXS); }
+.working-hours-dates > .fui-Field { flex: 1 1 10em; min-width: 0; }
+.working-hours-dates .fui-Input, .working-hours-dates input { min-width: 0; }
 .attraction-time-preserved-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .sticky-note { background: #fff8c2; border: var(--strokeWidthThin) solid #e3d27a; border-radius: var(--borderRadiusMedium); padding: var(--spacingVerticalSNudge) var(--spacingHorizontalS); font-size: 0.7rem; position: relative; box-shadow: var(--shadow4); white-space: pre-line; }
 .sticky-note:before { content: ""; position: absolute; top:0; left:0; right:0; height:6px; background: repeating-linear-gradient(-45deg,#ffe690,#ffe690 6px,#ffd86b 6px,#ffd86b 12px); border-top-left-radius:var(--borderRadiusMedium); border-top-right-radius:var(--borderRadiusMedium); }

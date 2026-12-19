@@ -32,7 +32,7 @@ import {
 } from "@fluentui/react-icons";
 import { starActionLabel } from "./AttractionItem";
 import AttractionList from "./AttractionList";
-import type { Attraction } from "./AttractionList.types";
+import type { Attraction, AttractionListProps } from "./AttractionList.types";
 import "../styles/Board.css";
 import {
   fetchTripBoard,
@@ -204,6 +204,7 @@ const Board: React.FC<BoardProps> = ({
   ref,
   initialCities,
   tripId,
+  tripDates,
   initialReviewData,
   initialSavedAttractionIds,
   onPlanningChange,
@@ -453,7 +454,7 @@ const Board: React.FC<BoardProps> = ({
     isPrepare,
     submitPlanning
   ]);
-  const correction = useMemo(() => {
+  const correction = useMemo((): AttractionListProps["correction"] => {
     if (
       !rejectedChange ||
       (rejectedChange.type !== "note" &&
@@ -461,15 +462,20 @@ const Board: React.FC<BoardProps> = ({
         rejectedChange.type !== "visit-time")
     )
       return;
+    if (rejectedChange.type === "working-hours") {
+      return {
+        attractionId: rejectedChange.attractionId,
+        field: rejectedChange.type,
+        workingHours: rejectedChange.workingHours
+      };
+    }
     return {
       attractionId: rejectedChange.attractionId,
       field: rejectedChange.type,
       value:
-        rejectedChange.type === "working-hours"
-          ? formatWeeklyHours(rejectedChange.workingHours)
-          : rejectedChange.type === "note"
-            ? (rejectedChange.note ?? "")
-            : formatVisitDuration(rejectedChange.visitDuration)
+        rejectedChange.type === "note"
+          ? (rejectedChange.note ?? "")
+          : formatVisitDuration(rejectedChange.visitDuration)
     };
   }, [rejectedChange]);
   const commitRemoval = useCallback(
@@ -868,11 +874,7 @@ const Board: React.FC<BoardProps> = ({
     change: AttractionTimeEdit
   ): boolean => {
     if (change.field === "working-hours") {
-      const workingHours = change.week && {
-        week: change.week,
-        season: task.workingHours?.season ?? null,
-        exceptions: task.workingHours?.exceptions ?? {}
-      };
+      const { workingHours } = change;
       return editAttraction(
         task,
         { type: change.field, attractionId: task.id, workingHours },
@@ -1876,6 +1878,7 @@ const Board: React.FC<BoardProps> = ({
                           )
                         }
                         rankedHours={rankedHours}
+                        tripDates={tripDates}
                         onUpdateTime={editAttractionTime}
                         onToggleMustVisit={(_column, index) =>
                           editAttraction(

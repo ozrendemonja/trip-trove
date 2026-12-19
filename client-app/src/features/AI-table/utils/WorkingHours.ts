@@ -15,6 +15,7 @@ export const weekdays = [
 ] as const;
 export type Weekday = (typeof weekdays)[number];
 export type WorkingWeek = WorkingHoursDto["week"];
+export type DatedHours = Pick<WorkingHoursDto, "season" | "exceptions">;
 
 interface Parsed<T> {
   value: T;
@@ -288,7 +289,7 @@ function formatPeriod(period: OpeningPeriodDto): string {
   return lastAdmission ? `${hours} @${lastAdmission}` : hours;
 }
 
-function formatDayRule(day: WorkingDayDto): string {
+export function formatDayRule(day: WorkingDayDto): string {
   if (day.state === "CLOSED") return "Closed";
   if (day.state === "UNKNOWN") return "Unknown";
   if (!day.periods?.length) throw new Error("A saved open day has no periods.");
@@ -335,12 +336,12 @@ function groupWeekdays(
   return [...groups.values()];
 }
 
-type WorkingDayIssue =
+export type WorkingDayIssue =
   { code: "missing-opening" } | (OpeningPeriodIssue & { opening: number });
 
 export type WorkingWeekIssue = WorkingDayIssue & { weekday: Weekday };
 
-function validateWorkingDay(
+export function validateWorkingDay(
   day: WorkingDayDto
 ): { day: WorkingDayDto } | WorkingDayIssue {
   if (day.state) return { day };
@@ -352,6 +353,104 @@ function validateWorkingDay(
     periods.push(result.period);
   }
   return { day: { periods: sortedPeriods(periods) } };
+}
+
+export function isHoursDate(date: string): boolean {
+  if (!/^(?:199\d|20\d{2})-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(date);
+  return (
+    Number.isFinite(parsed.valueOf()) &&
+    parsed.toISOString().slice(0, 10) === date
+  );
+}
+
+const hoursDateLabel = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC"
+});
+
+export function formatHoursDate(date: string): string {
+  return hoursDateLabel.format(new Date(date));
+}
+
+export function describeDatedRules({ season, exceptions }: DatedHours): string {
+  const dates = Object.keys(exceptions).sort().map(formatHoursDate);
+  const seasonLabel =
+    season &&
+    (isHoursDate(season.effectiveFrom)
+      ? `the seasonal change from ${formatHoursDate(season.effectiveFrom)}`
+      : "the seasonal change");
+  const exceptionLabel =
+    dates.length === 1
+      ? `the date exception for ${dates[0]}`
+      : dates.length > 1 && `the date exceptions for ${dates.join(", ")}`;
+  return [seasonLabel, exceptionLabel].filter(Boolean).join(" and ");
+}
+
+export function validConfirmedRange(
+  season: NonNullable<WorkingHoursDto["season"]>
+): boolean {
+  return (
+    isHoursDate(season.coveredFrom) &&
+    isHoursDate(season.coveredThrough) &&
+    season.coveredFrom <= season.coveredThrough
+  );
+}
+
+export function prefillReplacementRule(day?: WorkingDayDto): WorkingDayDto {
+  if (!day) return unknown;
+  return day.periods
+    ? {
+        periods: day.periods.map(({ lastAdmission: _unused, ...period }) => period)
+      }
+    : day;
+}
+
+export function ruleStartingOn(
+  { week, season, exceptions }: DatedHours & { week?: WorkingWeek },
+  date: string
+): WorkingDayDto | undefined {
+  const exception = exceptions[date];
+  if (exception) return exception;
+  if (
+    season &&
+    (!isHoursDate(season.effectiveFrom) ||
+      !validConfirmedRange(season) ||
+      date < season.coveredFrom ||
+      date > season.coveredThrough)
+  ) return;
+  const weekday = weekdays[(new Date(date).getUTCDay() + 6) % weekdays.length];
+  return season && date >= season.effectiveFrom
+    ? (season.weekdays[weekday] ?? week?.[weekday])
+    : week?.[weekday];
+}
+
+function checkedDayRules(
+  rules: Record<string, WorkingDayDto>
+): Record<string, WorkingDayDto> | undefined {
+  const checked: Record<string, WorkingDayDto> = {};
+  for (const [key, day] of Object.entries(rules)) {
+    const result = validateWorkingDay(day);
+    if ("code" in result) return;
+    checked[key] = result.day;
+  }
+  return checked;
+}
+
+export function resolveDatedHoursDraft({
+  season,
+  exceptions
+}: DatedHours): DatedHours | undefined {
+  if (!Object.keys(exceptions).every(isHoursDate)) return;
+  const checkedExceptions = checkedDayRules(exceptions);
+  if (!checkedExceptions) return;
+  if (!season) return { season, exceptions: checkedExceptions };
+  if (!isHoursDate(season.effectiveFrom) || !validConfirmedRange(season)) return;
+  const weekdays = checkedDayRules(season.weekdays);
+  if (!weekdays || !Object.keys(weekdays).length) return;
+  return { season: { ...season, weekdays }, exceptions: checkedExceptions };
 }
 
 export function resolveWorkingWeekDraft(draft: WorkingWeek): {

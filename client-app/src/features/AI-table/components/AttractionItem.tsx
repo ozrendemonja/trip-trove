@@ -2,6 +2,7 @@ import React, { Fragment, useState, useRef, useEffect, useId } from "react";
 import { Button, Link, Text, Tooltip } from "@fluentui/react-components";
 import { Edit16Regular } from "@fluentui/react-icons";
 import "../styles/AttractionItem.css";
+import type { WorkingHoursDto } from "../../../clients/manager";
 import { usePlanningDraft } from "../../my-trip/useTripPlanningWorkspace";
 import type { AttractionItemProps } from "./AttractionItem.types";
 import { formatVisitDuration, type AttractionTimeField } from "../utils/AttractionTimes";
@@ -44,6 +45,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   locationHint,
   onUpdateNote,
   rankedHours,
+  tripDates,
   onUpdateTime,
   onToggleMustVisit,
   onTogglePermanentlyClosed,
@@ -81,6 +83,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   const [timeEdit, setTimeEdit] = useState<{
     field: AttractionTimeField;
     draft: string;
+    workingHours?: WorkingHoursDto | null;
   }>();
   const attractionLink = useRef<HTMLAnchorElement>(null);
   const hoursTrigger = useRef<HTMLButtonElement>(null);
@@ -311,8 +314,10 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
             <AttractionTimeEditor
               field={timeEdit.field}
               initialDraft={timeEdit.draft}
+              initialHours={timeEdit.workingHours}
               savedHours={timeEdit.field === "working-hours" ? attraction.workingHours : undefined}
               rankedHours={rankedHours}
+              tripDates={tripDates}
               tripNote={attraction.note}
               disabled={
                 planningDisabled && correction?.field !== timeEdit.field
@@ -380,15 +385,27 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                           editing ||
                           (planningDisabled && correction?.field !== field)
                         }
-                        onClick={() =>
+                        onClick={() => {
+                          if (field === "working-hours") {
+                            const workingHours =
+                              correction?.field === field
+                                ? correction.workingHours
+                                : attraction.workingHours;
+                            setTimeEdit({
+                              field,
+                              draft: formatWeeklyHours(workingHours),
+                              workingHours
+                            });
+                            return;
+                          }
                           setTimeEdit({
                             field,
                             draft:
                               correction?.field === field
                                 ? correction.value
-                                : (value ?? "")
-                          })
-                        }
+                                : value
+                          });
+                        }}
                       >
                         {!value && add}
                       </Button>

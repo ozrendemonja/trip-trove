@@ -334,7 +334,7 @@ class ItineraryMigrationTest {
 
     private static void migrate(DataSource source) throws Exception {
         try (var liquibase = openChangelog(source)) {
-            liquibase.update(new Contexts(), new LabelExpression());
+            liquibase.update(new Contexts(), new LabelExpression("!trip-facts-cutover"));
         }
     }
 

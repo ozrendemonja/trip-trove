@@ -22,8 +22,13 @@ Notes:
 Convert each host and grouped attraction's snapshot independently of the
 current trip attraction. Preserve its versions and check reference.
 `values.WORKING_HOURS` is the canonical calendar serialized as PostgreSQL
-JSONB text, just as in the watched-source function. `values.VISIT_DURATION`
+JSONB text, just as in the watched-source function. The SQL cutover
+matches Hibernate's stored calendar shape, including seasonal date
+arrays and normalized opening periods, so an unrelated save cannot
+change that representation. `values.VISIT_DURATION`
 uses `minutes:<min>:<max>`. For approved historical-only wording, put the
 original in the corresponding `labels` field and leave the value null.
 That wording remains readable in a change notice but is not a recorded fact
 or equivalent to clearing the fact.
+An approved addition to a current note does not rewrite a baseline
+that already has a pending note change.

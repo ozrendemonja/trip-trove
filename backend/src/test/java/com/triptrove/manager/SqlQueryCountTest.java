@@ -921,7 +921,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(ints = {3, 30})
-    void itineraryWithHistoricalHostAndMemberFactChangesUsesOneSelect(int hostCount) throws Exception {
+    void itineraryAndPlanKeepTheirBudgetsWithHistoricalHostAndMemberFactChanges(int hostCount) throws Exception {
         seedItineraryWithGroupedAttractions(hostCount);
         populateFullWorkingHoursCalendars();
         entityManager.createNativeQuery("""
@@ -945,6 +945,11 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.changeNotices[0].groupedSourceChanges[0].sourceChanges").isNotEmpty());
 
         assertReadOnlySelectCount(1);
+        mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2 * hostCount + 1));
+
+        assertReadOnlySelectCount(3);
     }
 
     private void populateFullWorkingHoursCalendars() {

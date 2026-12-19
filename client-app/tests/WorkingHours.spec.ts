@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
 
 test.use({ timezoneId: "America/Los_Angeles" });
 
@@ -293,9 +295,6 @@ test("A repeated hour keeps both saved occurrences and only reports proven confl
   await expect(gallery.getByText("UTC+02:00", { exact: true })).toBeVisible();
   await expect(gallery.getByText("UTC+01:00", { exact: true })).toBeVisible();
   await expect(
-    gallery.getByText("Cannot verify:", { exact: true })
-  ).toHaveCount(1);
-  await expect(
     gallery.getByText(
       "Working hours uncertain on Sun 31 Oct, 02:30 UTC+02:00 - 02:30 UTC+01:00."
     )
@@ -309,7 +308,43 @@ test("A repeated hour keeps both saved occurrences and only reports proven confl
     annex.getByText("Entry is not possible at 02:35 on Sun 31 Oct.")
   ).toBeVisible();
   await expect(annex.getByText(/Closes at|Planned start/)).toHaveCount(0);
+
+  const group = gallery.getByRole("list", {
+    name: "Grouped attractions on Clock gallery"
+  });
+  const printRoom = page.getByRole("button", {
+    name: "Clockwork print room",
+    exact: true
+  });
+  const uncertain = group.getByRole("listitem").filter({ has: printRoom });
+  await expect(uncertain.getByText("Cannot verify:")).toBeVisible();
+  await expect(
+    uncertain.getByText(/An admitting opening for a 20-minute stay is unconfirmed/)
+  ).toBeVisible();
+  const conflict = group.getByRole("listitem").filter({
+    has: page.getByRole("button", { name: "Clocktower archive", exact: true })
+  });
+  await expect(conflict.getByText("Definite conflict:")).toBeVisible();
+  await expect(conflict.getByText(/Closed throughout the host interval/)).toBeVisible();
+
+  await expect(
+    page.getByRole("button", { name: "Sunday, Oct 31, 2027: 4 warnings" })
+  ).toBeVisible();
+  await page.getByRole("button", { name: "4 warnings", exact: true }).click();
+  const warnings = page.getByRole("tabpanel", { name: "Warnings (4)" });
+  await expect(warnings.getByRole("listitem")).toHaveCount(4);
+  await warnings.getByRole("button", { name: "Go to entry: Clockwork print room" }).click();
+  await expect(printRoom).toBeFocused();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download itinerary", exact: true }).click();
+  const requested = await download;
+  const document = unzipSync(await readFile(await requested.path()));
+  const xml = strFromU8(document["word/document.xml"]);
+  expect(xml).toContain("Clockwork print room");
+  expect(xml).toContain("Clocktower archive");
+  expect(xml).not.toMatch(/Cannot verify|Definite conflict/);
 });
 
 test("A grouped hours warning belongs to its alternative's start day and focuses the member", async ({

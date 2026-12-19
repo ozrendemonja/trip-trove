@@ -652,6 +652,7 @@ function savedTimeline(start: string, end: string): ItineraryFixture {
     infoFrom: "Lonely Planet",
     fixedStart: false,
     mustVisit: true,
+    workingHours: dailyWorkingHours({ span: "00-24" }),
     warnings: [],
     timing: { start, end, zone: "Europe/Rome" }
   });
@@ -672,6 +673,7 @@ function compositionTimeline(): ItineraryFixture {
     infoFrom: "Lonely Planet",
     fixedStart: true,
     mustVisit: false,
+    workingHours: dailyWorkingHours({ span: "00-24" }),
     warnings: [],
     timing: {
       start: "2099-06-10T11:00+02:00",
@@ -2405,6 +2407,194 @@ export const ReadsWorkingHoursOnSavedDates: Story = {
         }), { timing: 0 });
       }
     }
+  }
+};
+
+const hoursWarningMoveWrites = fn();
+const closedMonday = "2027-06-28";
+const openTuesday = "2027-06-29";
+
+export const WorkingHoursWarningsFollowSavedDayMoves: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    trip: { ...nightMuseumTrip, fromDate: closedMonday, toDate: openTuesday },
+    configureTripServer: (server: Server) => {
+      hoursWarningMoveWrites.mockClear();
+      const saved = itineraryFixture(closedMonday, openTuesday);
+      saved.timeZone = "Europe/Rome";
+      const [monday, tuesday] = saved.days;
+      const annexHours: WorkingHoursDto = {
+        ...nightMuseumWorkingHours,
+        week: {
+          ...nightMuseumWorkingHours.week,
+          MONDAY: { periods: [{ opens: "09:00", closes: "09:30" }] }
+        }
+      };
+      const placeVisits = (day: ItineraryFixture["days"][number]): void => {
+        const main = hoursVisit(
+          51,
+          "City Museum",
+          `${day.date}T09:00`,
+          `${day.date}T09:30`,
+          nightMuseumWorkingHours
+        );
+        const alternative: AttractionEntry = {
+          ...hoursVisit(
+            52,
+            "Gallery Annex",
+            `${day.date}T09:15`,
+            `${day.date}T09:45`,
+            annexHours
+          ),
+          alternativeId: 1,
+          warnings: ["UNUSABLE_SOURCE_DURATION"],
+          groupedAttractions: [
+            {
+              attractionId: 53,
+              name: "Print Gallery",
+              category: "ART_MUSEUM",
+              infoFrom: "City guide",
+              attractionGroup: "SECONDARY",
+              mustVisit: false,
+              contributionMinutes: 15,
+              workingHours: dailyWorkingHours({ span: "00-24" }),
+              warnings: []
+            }
+          ]
+        };
+        day.entries = [main, alternative];
+        saved.alternatives = [
+          {
+            alternativeId: 1,
+            periodStart: alternative.timing.start,
+            periodEnd: alternative.timing.end
+          }
+        ];
+      };
+      placeVisits(tuesday);
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      for (const [source, destination] of [
+        [tuesday, monday],
+        [monday, tuesday]
+      ]) {
+        server.post(
+          `${itineraryUrl}/days/${source.date}/move`,
+          (_schema, request) => {
+            hoursWarningMoveWrites(JSON.parse(request.requestBody));
+            source.entries = [];
+            delete source.move;
+            placeVisits(destination);
+            destination.move = {
+              fromDate: source.date,
+              departedDates: [source.date],
+              clockChanges: [],
+              stayChanges: []
+            };
+            return new MirageResponse(204);
+          }
+        );
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    const monday = "Monday, Jun 28, 2027";
+    const tuesday = "Tuesday, Jun 29, 2027";
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const pager = within(
+      await canvas.findByRole("navigation", {
+        name: "Itinerary day navigation"
+      })
+    );
+    await user.click(pager.getByRole("button", { name: /^Days? .* of 2$/ }));
+    await user.click(await body.findByRole("menuitem", { name: tuesday }));
+    await canvas.findByRole("listitem", { name: "City Museum" });
+    await expect(
+      canvas.queryByText("Definite conflict:")
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.getByText("Missing or invalid visit duration.")
+    ).toBeVisible();
+
+    await user.click(
+      await canvas.findByRole("button", { name: `Actions for ${tuesday}` })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: "Move plans to" })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: /Jun 28, 2027.*Empty/ })
+    );
+    const movedDay = within(
+      await canvas.findByRole("article", { name: monday })
+    );
+    const mainPath = within(
+      await movedDay.findByRole("list", { name: "Main path" })
+    );
+    const alternative = within(
+      await movedDay.findByRole("list", { name: "Alternative path" })
+    );
+    const museum = within(
+      mainPath.getByRole("listitem", { name: "City Museum" })
+    );
+    const annexEntry = alternative.getByRole("listitem", {
+      name: "Gallery Annex"
+    });
+    const annex = within(annexEntry);
+    const annexReason = "Closes at 09:30. Planned end 09:45.";
+    await expect(
+      await museum.findByText("Closed on Mon 28 Jun.")
+    ).toBeVisible();
+    await expect(museum.getByText("Definite conflict:")).toBeVisible();
+    await expect(annex.getByText(annexReason)).toBeVisible();
+    await expect(
+      annex.getByText("Missing or invalid visit duration.")
+    ).toBeVisible();
+
+    await user.click(await canvas.findByRole("button", { name: "3 warnings" }));
+    const warnings = within(
+      await body.findByRole("tabpanel", { name: "Warnings (3)" })
+    );
+    const [annexWarning] = warnings
+      .getAllByRole("listitem")
+      .filter(
+        (row) =>
+          within(row).queryByText("Gallery Annex") &&
+          within(row).queryByText(annexReason)
+      );
+    await user.click(
+      within(annexWarning).getByRole("button", { name: "Go to entry" })
+    );
+    await waitFor(() => expect(annexEntry).toHaveFocus());
+
+    await user.click(
+      await canvas.findByRole("button", { name: `Actions for ${monday}` })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: "Move plans to" })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: /Jun 29, 2027.*Empty/ })
+    );
+    const returnedDay = within(
+      await canvas.findByRole("article", { name: tuesday })
+    );
+    await returnedDay.findByRole("listitem", { name: "City Museum" });
+    await expect(
+      returnedDay.queryByText("Definite conflict:")
+    ).not.toBeInTheDocument();
+    await expect(
+      returnedDay.getByText("Missing or invalid visit duration.")
+    ).toBeVisible();
+    await expect(
+      await canvas.findByRole("button", { name: "1 warning" })
+    ).toBeVisible();
+    await expect(hoursWarningMoveWrites.mock.calls).toEqual([
+      [{ targetDate: closedMonday }],
+      [{ targetDate: openTuesday }]
+    ]);
   }
 };
 
@@ -7704,19 +7894,26 @@ export const MovedDaysUntilTheNextCheck: Story = {
     await expect(card.queryByText(/Walking/)).not.toBeInTheDocument();
     await expect(card.queryByText(/St Peter's Square:/)).not.toBeInTheDocument();
     await expect(
-      canvas.queryByRole("button", { name: /^\d+ warnings/ })
-    ).not.toBeInTheDocument();
+      canvas.getByRole("button", { name: "1 warning" })
+    ).toBeVisible();
 
     const check = await openCheckDetails(canvasElement, user);
     await user.click(check.getByRole("button", { name: "Check itinerary" }));
     const confirmation = await body.findByRole("dialog", {
       name: "Check itinerary"
     });
+    const review = within(confirmation);
+    await waitFor(() =>
+      expect(review.getByText("Closed on Sun 20 Jun.")).toBeVisible()
+    );
     await user.click(
-      within(confirmation).getByRole("button", { name: "Mark as checked" })
+      review.getByRole("button", { name: "Accept warnings and mark checked" })
     );
     await waitForModalToClose(canvasElement, confirmation);
     await findCheckSign(canvasElement, "Manually checked");
+    await expect(
+      canvas.getByRole("button", { name: "1 warning remains" })
+    ).toBeVisible();
     await expect(
       day.queryByRole("region", { name: "Moved day" })
     ).not.toBeInTheDocument();
@@ -8492,6 +8689,7 @@ export const ShowsGroupedChangesAndFocusesTheExistingEntry: Story = {
         infoFrom: "Lonely Planet",
         fixedStart: false,
         mustVisit: true,
+        workingHours: dailyWorkingHours({ span: "00-24" }),
         warnings: [],
         timing: {
           start: "2025-06-20T09:00+02:00",
@@ -8951,6 +9149,7 @@ export const OpensOnlyTheSelectedDaysWarnings: Story = {
       museum.groupedAttractions![1].warnings = ["PERMANENTLY_CLOSED"];
       saved.days[1].entries.push({
         ...savedCasinoEntry,
+        workingHours: dailyWorkingHours({ span: "00-24" }),
         warnings: ["UNUSABLE_SOURCE_DURATION"]
       });
       server.get(itineraryUrl, () => saved, { timing: 0 });

@@ -15,12 +15,12 @@ import {
 
 type Interval = Pick<ItineraryTimingResponse, "start" | "end" | "zone">;
 
-interface LocalMinute {
+export interface LocalMinute {
   date: string;
   clock: string;
 }
 
-interface DatedOpening {
+export interface DatedOpening {
   start: LocalMinute;
   end: LocalMinute;
   lastAdmission?: LocalMinute;
@@ -74,7 +74,7 @@ const timelineCopy: DatedHoursCopy = {
   }
 };
 
-function adjacentDate(date: string, offset: number): string {
+export function adjacentDate(date: string, offset: number): string {
   const day = new Date(date);
   day.setUTCDate(day.getUTCDate() + offset);
   return day.toISOString().slice(0, 10);

@@ -41,7 +41,12 @@ import {
 } from "./ItineraryDrag";
 import { useClasses } from "./Itinerary.styles";
 import { transportModes } from "./ItineraryTransfer";
-import { entryWarningLabels, ItineraryWarning } from "./ItineraryWarning";
+import {
+  entryWarningLabels,
+  ItineraryWarning,
+  scheduledHoursRow,
+  WorkingHoursWarning
+} from "./ItineraryWarning";
 import { attractionImportance } from "./UnscheduledAttractions";
 import {
   clockEditInput,
@@ -152,6 +157,7 @@ export function TimelineEntry({
   const [lockError, setLockError] = useState<string>();
   const [timingAnchor, setTimingAnchor] = useState<HTMLButtonElement>();
   const attraction = isAttractionEntry(entry);
+  const hoursWarning = scheduledHoursRow(entry);
   const isTransport = !attraction && entry.kind === "TRANSPORT";
   const mode =
     isTransport && entry.transport
@@ -508,6 +514,9 @@ export function TimelineEntry({
                 .filter(Boolean)
                 .join(" · ")}
             </Caption1>
+          )}
+          {hoursWarning && (
+            <WorkingHoursWarning warning={hoursWarning.result} />
           )}
           {arrivalZone && (
             <Caption1 block className={classes.timelineMeta}>

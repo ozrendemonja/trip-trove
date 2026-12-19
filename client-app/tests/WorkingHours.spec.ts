@@ -136,9 +136,13 @@ test("Dated hours follow the saved entry interval, not the browser date", async 
   await expect(
     row("No calendar").getByText("Art museum", { exact: true })
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: /^\d+ warnings/ })).toHaveCount(
-    0
-  );
+  await expect(row("No calendar").getByText("Cannot verify:")).toBeVisible();
+  await expect(
+    row("No calendar").getByText("Working hours not recorded for Thu 8 Jul.")
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "10 warnings", exact: true })
+  ).toBeVisible();
 
   await row("No calendar")
     .getByRole("button", { name: "No calendar", exact: true })
@@ -181,6 +185,15 @@ test("Dated hours follow the saved entry interval, not the browser date", async 
   const alternative = page.getByRole("list", { name: "Alternative path" });
   const late = alternative.getByRole("listitem", { name: "Late visit" });
   await expect(late.getByText(/last admission Thu/)).toHaveCount(0);
+  await expect(late.getByText("Definite conflict:")).toBeVisible();
+  await expect(
+    late.getByText("Closed on Wed 7 Jul, 23:30-24:00.")
+  ).toBeVisible();
+  await expect(
+    late.getByText(
+      "Cannot verify: Working hours unconfirmed on Thu 8 Jul, 00:00-00:30."
+    )
+  ).toBeVisible();
   await late
     .getByRole("button", { name: "Night gallery", exact: true })
     .click();

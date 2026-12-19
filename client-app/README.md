@@ -50,6 +50,12 @@ document shows the host attraction's hours for its saved dates in Serbian
 Latin, including overnight openings and last admissions. Later edits and
 downloads do not change an earlier file or its tick boxes.
 
+On the main and alternative paths, an attraction's saved interval can show
+**Definite conflict** for a proven closure or missed last admission, or
+**Cannot verify** when the saved hours are incomplete. A single warning keeps
+all the reasons and any unverified time together. These checks use the
+entry's local dates and clocks and do not change its timing or block saves.
+
 On the **Edit** board, use **+ hours**, **+ visit** or the pencil. Pick a
 suggestion to save it in one step. Working-hours suggestions are shortcuts
 from the trip and typical closing times, not verified opening hours. You

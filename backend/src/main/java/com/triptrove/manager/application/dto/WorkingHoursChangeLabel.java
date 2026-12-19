@@ -1,6 +1,7 @@
 package com.triptrove.manager.application.dto;
 
 import com.triptrove.manager.domain.model.OpeningPeriod;
+import com.triptrove.manager.domain.model.WatchedSourceChangeSummary.WatchedValue;
 import com.triptrove.manager.domain.model.WorkingDay;
 import com.triptrove.manager.domain.model.WorkingHours;
 import tools.jackson.databind.json.JsonMapper;
@@ -17,9 +18,9 @@ final class WorkingHoursChangeLabel {
 
     private WorkingHoursChangeLabel() {}
 
-    static String fromWatchedValue(String value) {
-        if (value == null) return null;
-        var calendar = MAPPER.readValue(value, WorkingHours.class);
+    static String fromWatchedValue(WatchedValue value) {
+        if (value.canonical() == null) return value.historicalWording();
+        var calendar = MAPPER.readValue(value.canonical(), WorkingHours.class);
         var parts = new ArrayList<String>();
         var monday = calendar.week().get(DayOfWeek.MONDAY);
         parts.add(calendar.week().values().stream().allMatch(monday::equals) ? day(monday) : weekdays(calendar.week()));

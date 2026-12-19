@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement, type Ref } from "react";
 import {
   Button,
   Field,
@@ -22,6 +22,7 @@ import {
   weekdays,
   type OpeningPeriodIssue,
   type Weekday,
+  type WorkingDayIssue,
   type WorkingWeek,
   type WorkingWeekGroup,
   type WorkingWeekIssue
@@ -178,14 +179,16 @@ function OpeningFields({
 }
 
 interface DayFieldsProps {
+  ref?: Ref<HTMLDivElement>;
   day: WorkingDayDto;
   name: string;
-  issue?: WorkingWeekIssue;
+  issue?: WorkingDayIssue;
   disabled?: boolean;
   onChange: (day: WorkingDayDto) => void;
 }
 
-function DayFields({
+export function WorkingDayFields({
+  ref,
   day,
   name,
   issue,
@@ -197,6 +200,8 @@ function DayFields({
 
   return (
     <div
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
       className="working-week-details working-week-day"
       role="group"
       aria-label={`Edit ${name}`}
@@ -244,6 +249,11 @@ function DayFields({
           </MenuPopover>
         </Menu>
       </div>
+      {issue?.code === "missing-opening" && (
+        <Text size={200} role="status" className="attraction-time-error">
+          {workingHoursIssueCopy[issue.code]}
+        </Text>
+      )}
       {periods.length > 1 && (
         <Text size={200}>
           Choose the opening that last admission applies to.
@@ -372,7 +382,7 @@ export function WorkingWeekDetails({
           </div>
         ))}
       {editors.map((days) => (
-        <DayFields
+        <WorkingDayFields
           key={days.join()}
           day={week[days[0]]}
           name={days.length === 1 ? weekdayName(days[0]) : formatWeekdays(days)}

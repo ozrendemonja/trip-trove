@@ -14,7 +14,7 @@ import {
 } from "./WorkingHours";
 
 export type AttractionTimeEdit =
-  | { field: "working-hours"; week: WorkingHoursDto["week"] | null }
+  | { field: "working-hours"; workingHours: WorkingHoursDto | null }
   | { field: "visit-time"; visitDuration: VisitDurationDto | null };
 export type AttractionTimeField = AttractionTimeEdit["field"];
 
@@ -24,7 +24,13 @@ interface TimeSuggestion {
 }
 
 type TimeInterpretation =
-  | { kind: "ready"; value: string; edit: AttractionTimeEdit }
+  | {
+      kind: "ready";
+      value: string;
+      edit:
+        | { field: "working-hours"; week: WorkingHoursDto["week"] }
+        | Extract<AttractionTimeEdit, { field: "visit-time" }>;
+    }
   | { kind: "suggestions"; suggestions: readonly TimeSuggestion[] }
   | { kind: "mixed"; activeValue: string }
   | { kind: "access-condition" }

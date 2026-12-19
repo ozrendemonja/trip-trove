@@ -1,10 +1,11 @@
 import type {
   Attraction,
+  AttractionCorrection,
   AttractionListProps,
   AttractionReviewState,
-  PlanAttractionStatus,
-  PlanningTextField
+  PlanAttractionStatus
 } from "./AttractionList.types";
+import type { TripDates } from "../../my-trip/domain/Trip.types";
 import type { VisitHistoryEntry } from "../../my-trip/domain/VisitHistory.types";
 import type { AttractionTimeEdit } from "../utils/AttractionTimes";
 import type { BoardEditControlMode } from "./BoardEditButton";
@@ -18,6 +19,7 @@ export interface AttractionItemProps {
   locationHint?: string; // city name or region name for search
   onUpdateNote?: (newNote: string) => boolean;
   rankedHours: readonly string[];
+  tripDates?: TripDates;
   onUpdateTime?: (edit: AttractionTimeEdit) => boolean;
   onToggleMustVisit?: () => void;
   onTogglePermanentlyClosed?: (isClosed: boolean) => void;
@@ -25,7 +27,7 @@ export interface AttractionItemProps {
   detailControls: BoardEditControlMode;
   removeControls: BoardEditControlMode;
   planningDisabled?: boolean;
-  correction?: { field: PlanningTextField; value: string };
+  correction?: AttractionCorrection;
   reviewMode?: boolean;
   reviewState?: AttractionReviewState;
   onReviewChange?: AttractionListProps["onReviewChange"];

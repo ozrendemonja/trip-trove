@@ -19,6 +19,7 @@ import com.triptrove.manager.application.dto.LocationDTO;
 import com.triptrove.manager.application.dto.MoveAttractionOnBoardRequest;
 import com.triptrove.manager.application.dto.MoveItineraryDayRequest;
 import com.triptrove.manager.application.dto.MoveItineraryEntryRequest;
+import com.triptrove.manager.application.dto.OpeningPeriodDTO;
 import com.triptrove.manager.application.dto.RemoveItineraryDayContentsRequest;
 import com.triptrove.manager.application.dto.RemoveItineraryDayContentsRequest.EndingAlternative;
 import com.triptrove.manager.application.dto.RemoveItineraryDayContentsRequest.EntryToRemove;
@@ -4685,6 +4686,59 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         entityManager.clear();
         saved().andExpect(jsonPath("$.unscheduledAttractions[0].workingHours.season").value(nullValue()))
                 .andExpect(jsonPath("$.unscheduledAttractions[0].workingHours.exceptions", equalTo(Map.of("2027-07-02", Map.of("state", "CLOSED")))));
+    }
+
+    @Test
+    void tripDateChangesMoveTheEntryWithoutMovingOrWideningItsHoursCalendar() throws Exception {
+        var first = LocalDate.parse("2027-06-24");
+        var last = LocalDate.parse("2027-07-06");
+        var extendedLast = LocalDate.parse("2027-07-08");
+        seedTrip(first, last, 1);
+        var path = "/trips/1/attractions/1/working-hours";
+        var original = WorkingHoursFixtures.nightMuseum();
+        putFact(path, new UpdateTripAttractionWorkingHoursRequest(original));
+        schedule(1L, first, "10:00");
+
+        putFact("/trips/1/range", new UpdateTripRangeRequest(first, extendedLast));
+        assertMuseumCalendar(original, "2027-06-24");
+
+        var extended = new WorkingHoursDTO(original.week(), original.season(), Map.of(
+                "2027-07-02", original.exceptions().get("2027-07-02"),
+                "2027-07-07", new WorkingDayDTO(null, List.of(new OpeningPeriodDTO("11:00", "15:00", null, null)))));
+        putFact(path, new UpdateTripAttractionWorkingHoursRequest(extended));
+        putFact("/trips/1/range", new UpdateTripRangeRequest(first, last));
+        assertMuseumCalendar(extended, "2027-06-24");
+
+        var week = new EnumMap<>(extended.week());
+        week.put(java.time.DayOfWeek.TUESDAY, new WorkingDayDTO("CLOSED", null));
+        var edited = new WorkingHoursDTO(week, extended.season(), extended.exceptions());
+        putFact(path, new UpdateTripAttractionWorkingHoursRequest(edited));
+        putFact("/trips/1/range", new UpdateTripRangeRequest(first, extendedLast));
+        assertMuseumCalendar(edited, "2027-06-24");
+
+        var shiftedFirst = first.plusDays(1);
+        var shiftedLast = extendedLast.plusDays(1);
+        var impact = mockMvc.perform(get("/trips/1/range/impact").header("x-api-version", "1")
+                        .param("fromDate", shiftedFirst.toString()).param("toDate", shiftedLast.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.intent").value("SHIFT"))
+                .andExpect(jsonPath("$.blockers").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        putFact("/trips/1/range", new UpdateTripRangeRequest(shiftedFirst, shiftedLast, null, null, null,
+                JsonPath.read(impact, "$.confirmation")));
+        assertMuseumCalendar(edited, "2027-06-25");
+
+        var board = mockMvc.perform(get("/trips/1/attractions").header("x-api-version", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readTree(board).at("/0/workingHours")).isEqualTo(mapper.valueToTree(edited));
+    }
+
+    private void assertMuseumCalendar(WorkingHoursDTO expected, String entryDate) throws Exception {
+        entityManager.flush();
+        entityManager.clear();
+        var response = saved().andExpect(jsonPath("$.days[0].entries[0].timing.start").value(entryDate + "T10:00+02:00"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readTree(response).at("/days/0/entries/0/workingHours")).isEqualTo(mapper.valueToTree(expected));
     }
 
     @Test

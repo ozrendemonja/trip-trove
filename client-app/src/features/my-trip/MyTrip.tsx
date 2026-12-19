@@ -749,6 +749,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
               ref={boardRef}
               initialCities={savedCities}
               tripId={currentTripId}
+              tripDates={trip}
               initialReviewData={savedReviewData}
               initialSavedAttractionIds={savedAttractionIds}
               onPlanningChange={setBoardSave}

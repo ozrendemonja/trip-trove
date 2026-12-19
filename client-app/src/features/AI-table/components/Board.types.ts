@@ -7,6 +7,7 @@ import type {
 import type { VisitHistoryMap } from "../utils/Mapper";
 import type { Ref } from "react";
 import type { PlanningFeedback } from "../../my-trip/useTripPlanningSave";
+import type { TripDates } from "../../my-trip/domain/Trip.types";
 
 export interface Column {
   id: string;
@@ -49,6 +50,7 @@ export interface BoardProps {
   mode: BoardMode;
   initialCities?: TouristDestination[]; // optional; defaults to empty
   tripId?: number; // needed to persist board changes and attraction reviews
+  tripDates?: TripDates;
   onPlanningChange?: (feedback: PlanningFeedback | undefined) => void;
   onReloadSavedPlanning?: () => Promise<void>;
   onRefreshScheduledStatus?: () => Promise<unknown>;

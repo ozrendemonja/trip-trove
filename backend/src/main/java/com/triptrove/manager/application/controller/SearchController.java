@@ -13,6 +13,7 @@ import com.triptrove.manager.application.dto.search.StrategyApiType;
 import com.triptrove.manager.application.dto.search.SuggestionDto;
 import com.triptrove.manager.domain.model.AttractionFilter;
 import com.triptrove.manager.domain.service.SearchService;
+import com.triptrove.manager.infra.WebConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -24,7 +25,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.*;
 
@@ -32,8 +33,8 @@ import java.util.List;
 
 
 @RestController
-@RequestMapping(path = "/search", headers = "x-api-version=1")
-@AllArgsConstructor
+@RequestMapping(path = "/search", version = WebConfig.V1)
+@RequiredArgsConstructor
 @Tag(name = "Search")
 public class SearchController {
     private static final String COUNTRY_PAGINATION_DESCRIPTION = """

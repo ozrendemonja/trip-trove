@@ -1,9 +1,6 @@
 package com.triptrove.manager;
 
 import com.jayway.jsonpath.JsonPath;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.triptrove.manager.application.dto.*;
 import com.triptrove.manager.application.dto.error.ErrorCodeResponse;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
@@ -14,7 +11,6 @@ import com.triptrove.manager.domain.repo.AttractionRepo;
 import com.triptrove.manager.domain.repo.TripAttractionRepo;
 import com.triptrove.manager.domain.repo.TripRepo;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,11 +19,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.jdbc.Sql;
-import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -46,14 +41,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Transactional
-@AutoConfigureMockMvc
 @Sql(value = "/db/attractions-test-data.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 public class TripTest extends AbstractIntegrationTest {
-    private final static ObjectMapper mapper = new ObjectMapper();
-
-    @Autowired
-    private MockMvc mockMvc;
-
     @Autowired
     private TripRepo tripRepo;
 
@@ -63,18 +52,8 @@ public class TripTest extends AbstractIntegrationTest {
     @Autowired
     private TripAttractionRepo tripAttractionRepo;
 
-    @BeforeAll
-    static void setupAll() {
-        mapper.registerModule(new JavaTimeModule());
-    }
-
     private record InvalidFieldSize(String attractionName, String attractionAddress, String tip, String infoFrom,
                                     String[] errorMessages) {
-    }
-
-    @BeforeAll
-    static void setup() {
-        mapper.registerModule(new JavaTimeModule());
     }
 
     @Test
@@ -768,24 +747,27 @@ public class TripTest extends AbstractIntegrationTest {
         assertThat(mapper.readTree(response).at("/0/workingHours")).isEqualTo(mapper.valueToTree(saved));
     }
 
-    private static Stream<Arguments> invalidWorkingHoursRequests() {
+    private static Stream<Arguments> invalidWorkingHoursRequests(@Autowired JsonMapper mapper) {
         var invalidJson = "Request body must contain valid JSON with the expected field types.";
         var invalidCalendar = "{workingHours.validCalendar = Provide a complete working hours calendar with valid day rules, clocks, admission times and dates}";
         var saved = WorkingHoursFixtures.nightMuseum();
+        var calendar = mapper.valueToTree(saved).asObject();
+        var numericState = calendar.deepCopy();
+        numericState.withObject("/week").putObject("MONDAY").put("state", 0);
         var closed = new WorkingDayDTO("CLOSED", null);
         return Stream.of(
                 arguments("missing workingHours does not mean clear", Map.of(), invalidJson),
                 arguments("old hours text", Map.of("workingHours", "09:00-17:00"), invalidJson),
-                arguments("missing week", calendarWithout("week"), invalidJson),
-                arguments("missing season", calendarWithout("season"), invalidJson),
-                arguments("missing exceptions", calendarWithout("exceptions"), invalidJson),
+                arguments("missing week", Map.of("workingHours", calendar.deepCopy().without("week")), invalidJson),
+                arguments("missing season", Map.of("workingHours", calendar.deepCopy().without("season")), invalidJson),
+                arguments("missing exceptions", Map.of("workingHours", calendar.deepCopy().without("exceptions")), invalidJson),
                 arguments("incomplete week", new UpdateTripAttractionWorkingHoursRequest(
                         new WorkingHoursDTO(Map.of(DayOfWeek.MONDAY, closed), saved.season(), saved.exceptions())), invalidCalendar),
                 arguments("closed with periods", calendarWithMonday(new WorkingDayDTO("CLOSED",
                         List.of(new OpeningPeriodDTO("09:00", "12:00", null, null)))), invalidCalendar),
                 arguments("empty periods", calendarWithMonday(new WorkingDayDTO(null, List.of())), invalidCalendar),
                 arguments("no day state", calendarWithMonday(new WorkingDayDTO(null, null)), invalidCalendar),
-                arguments("numeric day state", calendarWithNumericDayState(), invalidCalendar),
+                arguments("numeric day state", Map.of("workingHours", numericState), invalidCalendar),
                 arguments("missing closing clock", calendarWithMonday(new WorkingDayDTO(null,
                         List.of(new OpeningPeriodDTO("09:00", null, null, null)))), invalidCalendar),
                 arguments("24:00 opening clock", calendarWithMonday(new WorkingDayDTO(null,
@@ -811,18 +793,6 @@ public class TripTest extends AbstractIntegrationTest {
         var week = new EnumMap<>(saved.week());
         week.put(DayOfWeek.MONDAY, monday);
         return new UpdateTripAttractionWorkingHoursRequest(new WorkingHoursDTO(week, saved.season(), saved.exceptions()));
-    }
-
-    private static Map<String, ObjectNode> calendarWithout(String field) {
-        ObjectNode calendar = mapper.valueToTree(WorkingHoursFixtures.nightMuseum());
-        calendar.remove(field);
-        return Map.of("workingHours", calendar);
-    }
-
-    private static Map<String, ObjectNode> calendarWithNumericDayState() {
-        ObjectNode calendar = mapper.valueToTree(WorkingHoursFixtures.nightMuseum());
-        calendar.withObject("/week").putObject("MONDAY").put("state", 0);
-        return Map.of("workingHours", calendar);
     }
 
     @ParameterizedTest
@@ -909,7 +879,7 @@ public class TripTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$[0].visitDuration.maxMinutes").value(60));
     }
 
-    private static Stream<Arguments> invalidDurationRequests() {
+    private static Stream<Arguments> invalidDurationRequests(@Autowired JsonMapper mapper) {
         var invalidJson = "Request body must contain valid JSON with the expected field types.";
         return Stream.of(
                 arguments("missing visitDuration", Map.of(), invalidJson),

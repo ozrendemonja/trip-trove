@@ -9,12 +9,10 @@ import com.triptrove.manager.domain.service.TripService;
 import jakarta.transaction.Transactional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.jdbc.Sql;
-import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Comparator;
 
@@ -24,13 +22,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Transactional
-@AutoConfigureMockMvc
 @Sql("/db/attractions-test-data.sql")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ReadProjectionTest extends AbstractIntegrationTest {
-    @Autowired
-    private MockMvc mockMvc;
-
     @Autowired
     private AttractionRepo attractionRepo;
 
@@ -64,7 +58,7 @@ class ReadProjectionTest extends AbstractIntegrationTest {
                 .map(GetAttractionResponse::from).toList();
         entityManager.clear();
 
-        var actual = attractionRepo.findMatchingAttractions(Specification.allOf(), Limit.of(5)).stream()
+        var actual = attractionRepo.findMatchingAttractions(Specification.unrestricted(), Limit.of(5)).stream()
                 .map(GetAttractionResponse::from).toList();
 
         assertThat(actual).containsExactlyInAnyOrderElementsOf(expected);

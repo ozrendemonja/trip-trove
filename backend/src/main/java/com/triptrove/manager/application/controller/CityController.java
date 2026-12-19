@@ -3,6 +3,7 @@ package com.triptrove.manager.application.controller;
 import com.triptrove.manager.application.dto.*;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
 import com.triptrove.manager.domain.service.CityService;
+import com.triptrove.manager.infra.WebConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -11,7 +12,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,8 +23,8 @@ import java.net.URI;
 import java.util.List;
 
 @RestController
-@RequestMapping(path = "/cities", headers = "x-api-version=1")
-@AllArgsConstructor
+@RequestMapping(path = "/cities", version = WebConfig.V1)
+@RequiredArgsConstructor
 @Tag(name = "City")
 public class CityController {
     private final CityService cityService;

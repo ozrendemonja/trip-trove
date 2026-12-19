@@ -1,7 +1,7 @@
 # Trip Trove Backend
 
-Spring Boot REST API backed by PostgreSQL. Persistence uses JPA/Hibernate and
-Liquibase.
+Spring Boot 4.2 REST API using Spring MVC, Jackson 3 and PostgreSQL. Persistence
+uses Spring Data JPA and Hibernate. Liquibase owns the schema.
 
 ## Local Setup
 
@@ -22,7 +22,15 @@ Liquibase applies database migrations at startup. The API is available at
 `http://localhost:8080`, Swagger UI at `http://localhost:8080/swagger-ui/index.html`,
 and the OpenAPI document at `http://localhost:8080/api-docs`.
 
+Send `x-api-version: 1` on application requests. Spring MVC matches the exact
+version: missing or unsupported values (including `1.0` and `v1`) do not match
+the v1 routes. Swagger UI, OpenAPI and browser preflight requests do not need
+this header.
+
 ## Build and Test
+
+When upgrading an existing checkout, run `./gradlew clean` once so old
+classpath resources such as `log4j2.xml` do not override their replacements.
 
 Run the same backend validation used by CI:
 
@@ -32,6 +40,24 @@ Run the same backend validation used by CI:
 
 CI sets `TRIPTROVE_CONSOLE_LOG_LEVEL=WARN` for the Gradle build, keeping
 warnings and errors in test console output without changing local or file logging.
+
+Gradle imports Spring Boot's dependency platform for the application and
+annotation processors. The build opts into Jackson 3.3, supported by Spring
+Framework 7.1, rather than Boot's default Jackson 3.1. Use the injected
+`JsonMapper` for HTTP test payloads. Hibernate's `jackson3` format mapper
+preserves the stored JSONB date representation independently of the HTTP date
+format.
+
+The `test` profile overrides the application defaults and uses PostgreSQL 17
+via Testcontainers. `ApiContractTest` uses `RestTestClient` against a real
+server on a random port. Use synchronous `MockMvc` for SQL budgets so the
+request and the thread-local statement counter stay on the same thread.
+
+To regenerate the OpenAPI document, point the `dev` profile at a disposable
+database and run `./gradlew generateOpenApiDocs` with port 8080 free. The task
+starts the application (including Liquibase), writes `build/openapi/api-docs.json` and
+stops it. Keep the [client contract](../client-app/openapi-doc/api-docs.json)
+in sync and run `yarn openapi-ts` in `client-app` after contract changes.
 
 ### Automatic trip-facts cutover
 
@@ -170,9 +196,6 @@ deliberately submitting another write. There is no automatic replay or
 exactly-once retry guarantee.
 
 See [the single-editor decision](../docs/adr/0001-trip-planning-actions.md).
-The frontend's [tracked API contract](../client-app/openapi-doc/api-docs.json)
-matches this contract; run `yarn openapi-ts` in `client-app` to regenerate the
-ignored SDK after contract changes.
 
 Every trip has one itinerary, with a saved day for each date in its inclusive
 range. `GET /trips/{id}/itinerary` returns those days in date order and the

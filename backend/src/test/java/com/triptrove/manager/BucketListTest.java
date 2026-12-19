@@ -1,9 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.triptrove.manager.application.controller.BucketListController;
 import com.triptrove.manager.application.dto.*;
 import com.triptrove.manager.application.dto.error.ErrorCodeResponse;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
@@ -14,10 +10,7 @@ import com.triptrove.manager.domain.repo.CityRepo;
 import com.triptrove.manager.domain.repo.RegionRepo;
 import com.triptrove.manager.domain.repo.TripRepo;
 import com.triptrove.manager.domain.service.BucketListService;
-import com.triptrove.manager.domain.service.BucketListServiceImpl;
-import com.triptrove.manager.infra.ManagerProperties;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,12 +20,11 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.net.URI;
 import java.time.LocalDate;
@@ -41,6 +33,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -51,17 +44,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @Transactional
-@AutoConfigureMockMvc
 @Sql(value = "/db/attractions-test-data.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class BucketListTest extends AbstractIntegrationTest {
-    private static final ObjectMapper mapper = new ObjectMapper();
     private static final long FIRST_BUCKET_LIST_ITEM_ID = 1L;
     private static final long SECOND_BUCKET_LIST_ITEM_ID = 2L;
     private static final long THIRD_BUCKET_LIST_ITEM_ID = 3L;
     private static final long UNKNOWN_ID = 999_999L;
-
-    @Autowired
-    private MockMvc mockMvc;
 
     @Autowired
     private BucketListItemRepo bucketListItemRepo;
@@ -77,11 +65,6 @@ class BucketListTest extends AbstractIntegrationTest {
 
     @Autowired
     private TripRepo tripRepo;
-
-    @BeforeAll
-    static void setupAll() {
-        mapper.registerModule(new JavaTimeModule());
-    }
 
     @Nested
     class ServicePreconditionTests {
@@ -490,8 +473,7 @@ class BucketListTest extends AbstractIntegrationTest {
         @Test
         void shouldRejectCompletionWithoutRepeatPreference() throws Exception {
             var trip = tripRepo.findAll().getFirst();
-            var request = new UpdateBucketListItemCompletionRequest(trip.getFrom(), trip.getId(), null);
-            var requestJson = mapper.copy().setSerializationInclusion(JsonInclude.Include.NON_NULL).writeValueAsString(request);
+            var requestJson = mapper.writeValueAsString(Map.of("completedOn", trip.getFrom(), "tripId", trip.getId()));
 
             var jsonResponse = mockMvc.perform(put("/bucket-list/items/{id}/completion", FIRST_BUCKET_LIST_ITEM_ID).header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON).content(requestJson)).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
 
@@ -786,15 +768,11 @@ class BucketListTest extends AbstractIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("filteredPaginationScenarios")
-    void shouldTraverseEveryFilteredPaginationScenario(BucketListPaginationScenario scenario) throws Exception {
+    void shouldTraverseEveryFilteredPaginationScenario(BucketListPaginationScenario scenario,
+                                                       @Autowired WebApplicationContext context) throws Exception {
         replaceBucketListFixtureForPagination(scenario.totalSize());
 
-        var service = new BucketListServiceImpl(
-                new ManagerProperties(scenario.pageSize(), 1, 195),
-                bucketListItemRepo, cityRepo, regionRepo, tripRepo);
-        var scenarioMockMvc = MockMvcBuilders
-                .standaloneSetup(new BucketListController(service))
-                .build();
+        var scenarioMockMvc = KeysetTestFixtures.mockMvc(context, scenario.pageSize());
         var requestCount = Math.ceilDiv(scenario.expectedIds().size(), scenario.pageSize()) + 1;
 
         var pages = new ArrayList<List<GetBucketListItemResponse>>();
@@ -1126,7 +1104,7 @@ class BucketListTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.completed").value(completed));
     }
 
-    private static List<GetBucketListItemResponse> getFilteredItems(
+    private List<GetBucketListItemResponse> getFilteredItems(
             MockMvc scenarioMockMvc, BucketListStatusFilter filter, String direction) throws Exception {
         var json = scenarioMockMvc.perform(get("/bucket-list/items")
                         .header("x-api-version", "1")
@@ -1137,7 +1115,7 @@ class BucketListTest extends AbstractIntegrationTest {
         return Arrays.asList(mapper.readValue(json, GetBucketListItemResponse[].class));
     }
 
-    private static List<GetBucketListItemResponse> getFilteredItems(
+    private List<GetBucketListItemResponse> getFilteredItems(
             MockMvc scenarioMockMvc, BucketListStatusFilter filter, String direction, ScrollPosition after) throws Exception {
         var json = scenarioMockMvc.perform(get("/bucket-list/items")
                         .header("x-api-version", "1")

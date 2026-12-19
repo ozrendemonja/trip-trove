@@ -1,6 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.transaction.Transactional;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,10 +9,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 import java.util.stream.Stream;
@@ -21,7 +20,6 @@ import java.util.stream.Stream;
 import static com.triptrove.manager.KeysetTestFixtures.locationCursorRequest;
 import static com.triptrove.manager.KeysetTestFixtures.cityCursorRequest;
 import static com.triptrove.manager.KeysetTestFixtures.locationSearchRequest;
-import static com.triptrove.manager.KeysetTestFixtures.readPage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -29,14 +27,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Transactional
-@AutoConfigureMockMvc
 @Sql("/db/attraction-location-search-test-data.sql")
 class AttractionLocationSearchTest extends AbstractIntegrationTest {
     @Autowired
     private WebApplicationContext context;
-
-    @Autowired
-    private MockMvc apiMvc;
 
     private MockMvc mvc;
 
@@ -61,7 +55,7 @@ class AttractionLocationSearchTest extends AbstractIntegrationTest {
                 tuple("Old State Capitol", "Illinois", "Springfield"),
                 tuple("Spurlock Museum", "Illinois", "Urbana"),
                 tuple("Meadowbrook Park", "Illinois", "Urbana"));
-        assertThat(second.get(0).path("changedOn").asText()).isEqualTo("2026-09-01T00:00:00");
+        assertThat(second.get(0).path("changedOn").stringValue()).isEqualTo("2026-09-01T00:00:00");
 
         var third = readPage(mvc, locationCursorRequest(path, second.get(2)));
         assertThat(attractionLocations(third)).containsExactly(
@@ -74,7 +68,7 @@ class AttractionLocationSearchTest extends AbstractIntegrationTest {
                 tuple("Forest Park", "Massachusetts", "Springfield"),
                 tuple("EcoTarium", "Massachusetts", "Worcester"),
                 tuple("Worcester Art Museum", "Massachusetts", "Worcester"));
-        assertThat(fourth.get(1).path("changedOn").asText()).isEqualTo("2026-10-01T00:00:00");
+        assertThat(fourth.get(1).path("changedOn").stringValue()).isEqualTo("2026-10-01T00:00:00");
 
         var exhausted = readPage(mvc, locationCursorRequest(path, fourth.get(2)));
         assertThat(exhausted).isEmpty();
@@ -110,8 +104,8 @@ class AttractionLocationSearchTest extends AbstractIntegrationTest {
         var anchor = first.get(0);
 
         var second = readPage(mvc, get(path)
-                .param("attractionId", anchor.path("attractionId").asText())
-                .param("updatedOn", anchor.path("changedOn").asText()));
+                .param("attractionId", anchor.path("attractionId").asString())
+                .param("updatedOn", anchor.path("changedOn").stringValue()));
 
         assertThat(attractionLocations(second)).containsExactly(
                 tuple("Lincoln Home National Historic Site", "Illinois", "Springfield"),
@@ -135,13 +129,13 @@ class AttractionLocationSearchTest extends AbstractIntegrationTest {
         assertThat(attractionLocations(first)).containsExactly(
                 tuple("Cape Cod National Seashore", "Massachusetts", null));
         assertThat(first.get(0).path("attractionId").longValue()).isEqualTo(10L);
-        assertThat(first.get(0).path("changedOn").asText()).isEqualTo("2026-09-28T12:00:00.123456");
+        assertThat(first.get(0).path("changedOn").stringValue()).isEqualTo("2026-09-28T12:00:00.123456");
 
         var second = readPage(singleItemPages, cityCursorRequest(path, first.get(0)));
         assertThat(attractionLocations(second)).containsExactly(
                 tuple("Mohawk Trail", "Massachusetts", null));
         assertThat(second.get(0).path("attractionId").longValue()).isEqualTo(3L);
-        assertThat(second.get(0).path("changedOn").asText()).isEqualTo("2026-09-28T12:00:00.123456");
+        assertThat(second.get(0).path("changedOn").stringValue()).isEqualTo("2026-09-28T12:00:00.123456");
 
         var third = readPage(singleItemPages, cityCursorRequest(path, second.get(0)));
         assertThat(attractionLocations(third)).containsExactly(
@@ -155,13 +149,13 @@ class AttractionLocationSearchTest extends AbstractIntegrationTest {
         assertThat(attractionLocations(fifth)).containsExactly(
                 tuple("EcoTarium", "Massachusetts", "Worcester"));
         assertThat(fifth.get(0).path("attractionId").longValue()).isEqualTo(1L);
-        assertThat(fifth.get(0).path("changedOn").asText()).isEqualTo("2026-10-01T00:00:00");
+        assertThat(fifth.get(0).path("changedOn").stringValue()).isEqualTo("2026-10-01T00:00:00");
 
         var sixth = readPage(singleItemPages, cityCursorRequest(path, fifth.get(0)));
         assertThat(attractionLocations(sixth)).containsExactly(
                 tuple("Worcester Art Museum", "Massachusetts", "Worcester"));
         assertThat(sixth.get(0).path("attractionId").longValue()).isEqualTo(8L);
-        assertThat(sixth.get(0).path("changedOn").asText()).isEqualTo("2026-09-28T12:00:00.123456");
+        assertThat(sixth.get(0).path("changedOn").stringValue()).isEqualTo("2026-09-28T12:00:00.123456");
 
         var exhausted = readPage(singleItemPages, cityCursorRequest(path, sixth.get(0)));
         assertThat(exhausted).isEmpty();
@@ -336,9 +330,9 @@ class AttractionLocationSearchTest extends AbstractIntegrationTest {
     private static List<Tuple> attractionLocations(JsonNode page) {
         return page.valueStream()
                 .map(item -> tuple(
-                        item.path("attractionName").asText(),
-                        item.path("regionName").asText(),
-                        item.path("cityName").asText(null)))
+                        item.path("attractionName").stringValue(),
+                        item.path("regionName").stringValue(),
+                        item.path("cityName").stringValue(null)))
                 .toList();
     }
 }

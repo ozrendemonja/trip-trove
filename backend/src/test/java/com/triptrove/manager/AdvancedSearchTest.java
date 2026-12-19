@@ -1,8 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.triptrove.manager.application.dto.AttractionVisitStatusResponse;
 import com.triptrove.manager.application.dto.GetAttractionResponse;
 import com.triptrove.manager.application.dto.GetSearchAttractionResponse;
@@ -12,15 +9,12 @@ import com.triptrove.manager.domain.model.Attraction;
 import com.triptrove.manager.domain.model.InformationProvider;
 import com.triptrove.manager.domain.repo.AttractionRepo;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.jdbc.Sql;
-import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 import java.util.stream.Stream;
@@ -30,22 +24,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Transactional
-@AutoConfigureMockMvc
 @Sql(value = "/db/search-attractions-test-data.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class AdvancedSearchTest extends AbstractIntegrationTest {
-    private final static ObjectMapper mapper = new ObjectMapper();
-
-    @Autowired
-    private MockMvc mockMvc;
-
-    @BeforeAll
-    static void setup() {
-        mapper.registerModule(new JavaTimeModule());
-        // Search responses carry an extra visitStatus field on top of the base
-        // attraction fields these assertions read; ignore it here.
-        mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-    }
-
     @Test
     void shouldReturnContinentAttractionsInTwoPagesWhenSearchForAttractionUnderGivenContinent() throws Exception {
         var jsonResponse = mockMvc.perform(get("/search/continent/Test continent 0/attractions").contentType(MediaType.APPLICATION_JSON).header("x-api-version", "1")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

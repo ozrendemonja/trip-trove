@@ -6,11 +6,12 @@ import com.triptrove.manager.application.dto.SortDirectionParameter;
 import com.triptrove.manager.application.dto.UpdateContinentRequest;
 import com.triptrove.manager.domain.ContinentName;
 import com.triptrove.manager.domain.service.ContinentService;
+import com.triptrove.manager.infra.WebConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -19,9 +20,9 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import java.net.URI;
 import java.util.List;
 
-@AllArgsConstructor
 @RestController
-@RequestMapping(path = "/continents", headers = "x-api-version=1")
+@RequestMapping(path = "/continents", version = WebConfig.V1)
+@RequiredArgsConstructor
 @Tag(name = "Continent")
 public class ContinentController {
     private final ContinentService continentService;

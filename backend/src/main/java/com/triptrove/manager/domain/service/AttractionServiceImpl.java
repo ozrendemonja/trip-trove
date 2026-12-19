@@ -6,7 +6,7 @@ import com.triptrove.manager.domain.repo.CityRepo;
 import com.triptrove.manager.domain.repo.InformationProviderRepo;
 import com.triptrove.manager.domain.repo.RegionRepo;
 import com.triptrove.manager.infra.ManagerProperties;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -16,7 +16,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 @Log4j2
 public class AttractionServiceImpl implements AttractionService {
     private final ManagerProperties managerProperties;

@@ -1,9 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.triptrove.manager.application.dto.ArrangeTripBoardRequest;
 import com.triptrove.manager.application.dto.MoveAttractionOnBoardRequest;
 import com.triptrove.manager.application.dto.ScheduleAttractionRequest;
@@ -20,12 +16,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -39,17 +34,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Transactional
-@AutoConfigureMockMvc
 class ItinerarySchedulingTest extends AbstractIntegrationTest {
     private static final String ITINERARY = "/trips/1/itinerary";
     private static final String SCHEDULE = ITINERARY + "/attractions";
-    private static final ObjectMapper mapper = new ObjectMapper()
-            .registerModule(new JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-            .setSerializationInclusion(JsonInclude.Include.NON_NULL);
-
-    @Autowired
-    private MockMvc mockMvc;
 
     @Test
     void savesTheFirstEntryInOneRequestWithoutLockingItsStart() throws Exception {
@@ -107,7 +94,7 @@ class ItinerarySchedulingTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[0].entries[0].attractionGroup").value("PRIMARY"));
     }
 
-    static List<MockHttpServletRequestBuilder> boardChangesThatWouldDropAScheduledAttraction() throws Exception {
+    static List<MockHttpServletRequestBuilder> boardChangesThatWouldDropAScheduledAttraction(@Autowired JsonMapper mapper) {
         return List.of(
                 delete("/trips/1/attractions/1"),
                 put("/trips/1/attractions/1/group").content(mapper.writeValueAsString(

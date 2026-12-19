@@ -1,7 +1,8 @@
 # Liquibase changesets
 
-Place individual changeset files (`.yaml`, `.xml`, or `.sql`) in this directory.
-They are picked up automatically by `db.changelog-master.yaml` via `includeAll`.
+Place individual changeset files (`.yaml`, `.xml`, or `.sql`) in [changes/](./changes/).
+Liquibase scans that directory via `includeAll` in [db.changelog-master.yaml](./db.changelog-master.yaml).
+Keep documentation outside it so only changelogs are parsed.
 
 Naming convention (recommended):
 `NNNN-short-description.yaml` (e.g. `0001-init-schema.yaml`).
@@ -11,7 +12,7 @@ Notes:
 - `spring.jpa.hibernate.ddl-auto` is set to `validate`. Liquibase owns all
   schema changes; Hibernate only checks that the entities still match the
   database produced by the changelog. To evolve the schema, add a new
-  `NNNN-*.yaml` changeset here (do **not** edit existing applied changesets).
+  `NNNN-*.yaml` changeset in `changes/` (do **not** edit existing applied changesets).
 - The baseline (`0001-init-schema.yaml`) carries an
   `onFail: MARK_RAN` precondition checking for the absence of the `continent`
   table, so environments where Hibernate previously created the schema simply

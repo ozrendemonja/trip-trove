@@ -7,6 +7,7 @@ import jakarta.transaction.Transactional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDate;
@@ -79,7 +80,7 @@ public interface TripRepo extends JpaRepository<Trip, Long> {
 
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(value = """
+    @NativeQuery("""
                 UPDATE trip
                 SET archived = COALESCE((
                     SELECT COUNT(*) > 0
@@ -89,7 +90,7 @@ public interface TripRepo extends JpaRepository<Trip, Long> {
                       AND ta.attraction_group <> 'EXCLUDED'
                 ), FALSE)
                 WHERE id = :tripId
-            """, nativeQuery = true)
+            """)
     int recomputeArchived(Long tripId);
 
     @Query("""

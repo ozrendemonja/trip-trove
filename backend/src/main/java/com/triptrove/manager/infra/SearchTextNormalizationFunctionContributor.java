@@ -3,7 +3,6 @@ package com.triptrove.manager.infra;
 import com.triptrove.manager.domain.search.SearchTextNormalizer;
 import org.hibernate.boot.model.FunctionContributions;
 import org.hibernate.boot.model.FunctionContributor;
-import org.hibernate.type.StandardBasicTypes;
 
 /**
  * Registers the {@code normalize_search_text} HQL/SQL function so repositories can write
@@ -19,10 +18,7 @@ public class SearchTextNormalizationFunctionContributor implements FunctionContr
                         SearchTextNormalizer.SQL_FUNCTION_NAME,
                         SearchTextNormalizer.SQL_FUNCTION_PATTERN)
                 .setExactArgumentCount(1)
-                .setInvariantType(
-                        functionContributions.getTypeConfiguration()
-                                .getBasicTypeRegistry()
-                                .resolve(StandardBasicTypes.STRING))
+                .setInvariantType(functionContributions.getTypeConfiguration().standardBasicTypeForJavaType(String.class))
                 .register();
     }
 }

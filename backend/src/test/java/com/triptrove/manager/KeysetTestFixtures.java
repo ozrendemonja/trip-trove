@@ -1,7 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triptrove.manager.application.controller.*;
 import com.triptrove.manager.domain.repo.*;
 import com.triptrove.manager.domain.service.*;
@@ -13,8 +11,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.Validator;
+import org.springframework.web.accept.ApiVersionStrategy;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
+import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 import java.util.Map;
@@ -25,7 +25,6 @@ import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 final class KeysetTestFixtures {
     static final String CHANGED_ON = "2026-09-28T12:00:00.123456";
@@ -47,7 +46,6 @@ final class KeysetTestFixtures {
                     SELECT id - 2147483646, id, id - 2147483646, TIMESTAMP '2026-09-28 12:00:00',
                            'VISITED', 'PRIMARY', 1, true, false FROM trip
                     """));
-    private static final ObjectMapper mapper = new ObjectMapper();
 
     private KeysetTestFixtures() {
     }
@@ -176,6 +174,7 @@ final class KeysetTestFixtures {
                                 properties, context.getBean(BucketListItemRepo.class), cityRepo, regionRepo, tripRepo)),
                         new SearchController(new SearchServiceImpl(properties, continentRepo, countryRepo,
                                 regionRepo, cityRepo, attractionRepo, informationProviderRepo, tripAttractionRepo)))
+                .setApiVersionStrategy(context.getBean(ApiVersionStrategy.class))
                 .setControllerAdvice(context.getBean(GlobalExceptionHandler.class))
                 .setValidator(context.getBean("mvcValidator", Validator.class))
                 .setMessageConverters(context.getBean(RequestMappingHandlerAdapter.class)
@@ -183,20 +182,13 @@ final class KeysetTestFixtures {
                 .build();
     }
 
-    static JsonNode readPage(MockMvc mockMvc, MockHttpServletRequestBuilder request) throws Exception {
-        var response = mockMvc.perform(request.header("x-api-version", "1"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        return mapper.readTree(response);
-    }
-
     static MockHttpServletRequestBuilder nextPageRequest(Workflow workflow, JsonNode page) {
         var anchor = page.get(page.size() - 1);
         return workflow.request()
-                .param(workflow.cursorField(), anchor.path(workflow.responseField()).asText())
-                .param("updatedOn", anchor.path("changedOn").asText())
-                .param("regionName", anchor.path("regionName").asText(""))
-                .param("cityName", anchor.path("cityName").asText(""));
+                .param(workflow.cursorField(), anchor.path(workflow.responseField()).asString())
+                .param("updatedOn", anchor.path("changedOn").stringValue())
+                .param("regionName", anchor.path("regionName").stringValue(""))
+                .param("cityName", anchor.path("cityName").stringValue(""));
     }
 
     static MockHttpServletRequestBuilder locationSearchRequest(String path) {
@@ -205,14 +197,14 @@ final class KeysetTestFixtures {
 
     static MockHttpServletRequestBuilder locationCursorRequest(String path, JsonNode anchor) {
         return cityCursorRequest(path, anchor)
-                .param("regionName", anchor.path("regionName").asText());
+                .param("regionName", anchor.path("regionName").stringValue());
     }
 
     static MockHttpServletRequestBuilder cityCursorRequest(String path, JsonNode anchor) {
         return locationSearchRequest(path)
-                .param("attractionId", anchor.path("attractionId").asText())
-                .param("updatedOn", anchor.path("changedOn").asText())
-                .param("cityName", anchor.path("cityName").asText(""));
+                .param("attractionId", anchor.path("attractionId").asString())
+                .param("updatedOn", anchor.path("changedOn").stringValue())
+                .param("cityName", anchor.path("cityName").stringValue(""));
     }
 
     static void deleteAnchor(EntityManager entityManager, Workflow workflow, long anchor) {

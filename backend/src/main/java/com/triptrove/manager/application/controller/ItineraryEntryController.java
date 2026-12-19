@@ -29,6 +29,7 @@ import com.triptrove.manager.domain.service.ItineraryDayEditor;
 import com.triptrove.manager.domain.service.ItineraryScheduling;
 import com.triptrove.manager.domain.service.ItineraryEntryEditor;
 import com.triptrove.manager.domain.service.ItineraryStayEditor;
+import com.triptrove.manager.infra.WebConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -54,7 +55,7 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping(path = "/trips/{tripId:\\d+}/itinerary", headers = "x-api-version=1")
+@RequestMapping(path = "/trips/{tripId:\\d+}/itinerary", version = WebConfig.V1)
 @RequiredArgsConstructor
 @Tag(name = "Trips")
 public class ItineraryEntryController {

@@ -1,6 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.triptrove.manager.KeysetTestFixtures.CursorRoute;
 import com.triptrove.manager.KeysetTestFixtures.Workflow;
 import com.triptrove.manager.application.dto.*;
@@ -23,15 +22,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.jdbc.Sql;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
@@ -52,7 +50,6 @@ import static com.triptrove.manager.KeysetTestFixtures.nextPageRequest;
 import static com.triptrove.manager.KeysetTestFixtures.cityCursorRequest;
 import static com.triptrove.manager.KeysetTestFixtures.locationCursorRequest;
 import static com.triptrove.manager.KeysetTestFixtures.locationSearchRequest;
-import static com.triptrove.manager.KeysetTestFixtures.readPage;
 import static io.hypersistence.utils.jdbc.validator.SQLStatementCountValidator.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -65,16 +62,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Transactional
-@AutoConfigureMockMvc
 @Sql("/db/attractions-test-data.sql")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SqlQueryCountTest extends AbstractIntegrationTest {
     private static final String GROUP_ENTRIES = "/trips/1/itinerary/entries/{host}";
     private static final String GROUP_MEMBERS = GROUP_ENTRIES + "/grouped-attractions";
     private static final String BOARD_ATTRACTION = "/trips/1/attractions/{attractionId}";
-
-    @Autowired
-    private MockMvc mockMvc;
 
     @Autowired
     private WebApplicationContext context;
@@ -99,9 +92,6 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
     @Autowired
     private ItineraryRepo itineraryRepo;
-
-    @Autowired
-    private JsonMapper mapper;
 
     @Autowired
     private SearchService searchService;
@@ -490,6 +480,24 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         assertReadOnlySelectCount(2);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 20})
+    void filteredAttractionsWithDistinctParentsAndVisitsUseTwoSelects(int resultSize) throws Exception {
+        KeysetTestFixtures.clear(entityManager);
+        KeysetTestFixtures.locationAttractions(entityManager, resultSize * 2);
+        KeysetTestFixtures.trips(entityManager, resultSize * 2);
+        KeysetTestFixtures.visitedAttractions(entityManager, resultSize * 2);
+        var mvc = KeysetTestFixtures.mockMvc(context, resultSize + 1);
+        resetSqlStatementCounts();
+
+        mvc.perform(get("/search/continent/Keyset continent/attractions").header("x-api-version", "1")
+                        .param("q", "Populated tip").param("isTraditional", "true").param("isCountrywide", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(resultSize));
+
+        assertReadOnlySelectCount(2);
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("searchWorkflows")
     void combinedSearchFilterContinuationUsesTwoSelects(Workflow workflow) throws Exception {
@@ -500,10 +508,10 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         resetSqlStatementCounts();
 
         mockMvc.perform(KeysetTestFixtures.filteredSearchRequest(workflow).header("x-api-version", "1")
-                        .param("attractionId", anchor.path("attractionId").asText())
-                        .param("updatedOn", anchor.path("changedOn").asText())
-                        .param("regionName", anchor.path("regionName").asText())
-                        .param("cityName", anchor.path("cityName").asText("")))
+                        .param("attractionId", anchor.path("attractionId").asString())
+                        .param("updatedOn", anchor.path("changedOn").stringValue())
+                        .param("regionName", anchor.path("regionName").stringValue())
+                        .param("cityName", anchor.path("cityName").stringValue("")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1));
 
@@ -521,10 +529,10 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         resetSqlStatementCounts();
 
         mvc.perform(KeysetTestFixtures.filteredSearchRequest(workflow).header("x-api-version", "1")
-                        .param("attractionId", anchor.path("attractionId").asText())
-                        .param("updatedOn", anchor.path("changedOn").asText())
-                        .param("regionName", anchor.path("regionName").asText())
-                        .param("cityName", anchor.path("cityName").asText("")))
+                        .param("attractionId", anchor.path("attractionId").asString())
+                        .param("updatedOn", anchor.path("changedOn").stringValue())
+                        .param("regionName", anchor.path("regionName").stringValue())
+                        .param("cityName", anchor.path("cityName").stringValue("")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
 
@@ -768,7 +776,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     void specificationMappingUsesOneSelectRegardlessOfResultSize(int resultSize) {
         resetSqlStatementCounts();
 
-        var attractions = attractionRepo.findMatchingAttractions(Specification.allOf(), Limit.of(resultSize)).stream()
+        var attractions = attractionRepo.findMatchingAttractions(Specification.unrestricted(), Limit.of(resultSize)).stream()
                 .map(GetAttractionResponse::from).toList();
 
         assertThat(attractions).hasSize(resultSize);
@@ -2861,7 +2869,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         entityManager.createNativeQuery("SELECT setval('trip_attraction_id_seq', :lastId)")
                 .setParameter("lastId", addedId).getSingleResult();
         var request = new AddAttractionUnderTripRequest(addedId, TripAttractionGroupDTO.PRIMARY);
-        var json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(request);
+        var json = mapper.writeValueAsString(request);
         resetSqlStatementCounts();
 
         mockMvc.perform(post("/trips/1/attractions").header("x-api-version", "1")

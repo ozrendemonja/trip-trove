@@ -5,8 +5,8 @@ import com.triptrove.manager.domain.model.BaseApiException;
 import com.triptrove.manager.domain.model.Continent;
 import com.triptrove.manager.domain.model.SortDirection;
 import com.triptrove.manager.domain.repo.ContinentRepo;
-import lombok.AllArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.log4j.Log4j2;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -15,8 +15,8 @@ import java.util.List;
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode;
 
 @Service
-@Slf4j
-@AllArgsConstructor
+@Log4j2
+@RequiredArgsConstructor
 public class ContinentServiceImpl implements ContinentService {
     private final ContinentRepo continentRepo;
 

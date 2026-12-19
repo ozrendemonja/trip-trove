@@ -4,14 +4,14 @@ import com.triptrove.manager.domain.model.Attraction;
 import com.triptrove.manager.domain.model.AttractionDetails;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.JoinType;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-@AllArgsConstructor
+@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AttractionDetailsRepoImpl implements AttractionDetailsRepo {
     private final EntityManager entityManager;

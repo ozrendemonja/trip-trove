@@ -1,7 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.triptrove.manager.application.dto.*;
 import com.triptrove.manager.application.dto.error.ErrorCodeResponse;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
@@ -9,16 +7,13 @@ import com.triptrove.manager.domain.model.*;
 import com.triptrove.manager.domain.repo.AttractionRepo;
 import com.triptrove.manager.domain.repo.CityRepo;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.jdbc.Sql;
-import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -31,10 +26,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Transactional
-@AutoConfigureMockMvc
 @Sql(value = "/db/attractions-test-data.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 public class AttractionTest extends AbstractIntegrationTest {
-    private final static ObjectMapper mapper = new ObjectMapper();
     public static final String COUNTRY_NAME_0 = "Test country 0";
     public static final String COUNTRY_NAME_1 = "Test country 1";
     public static final String REGION_NAME_0 = "Test region 0";
@@ -43,18 +36,10 @@ public class AttractionTest extends AbstractIntegrationTest {
     public static final String CITY_NAME_0 = "Test city 0";
 
     @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
     private CityRepo cityRepo;
 
     @Autowired
     private AttractionRepo attractionRepo;
-
-    @BeforeAll
-    static void setupAll() {
-        mapper.registerModule(new JavaTimeModule());
-    }
 
     private record InvalidFieldSize(String attractionName, String attractionAddress, String tip, String infoFrom,
                                     String[] errorMessages) {

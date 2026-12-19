@@ -13,14 +13,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -37,19 +33,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Transactional
-@AutoConfigureMockMvc
 class ItineraryTimingEditTest extends AbstractIntegrationTest {
     private static final String ITINERARY = "/trips/1/itinerary";
     private static final String DAY = "2027-03-29";
     private static final String TOMORROW = "2027-03-30";
     private static final String SPRING_CLOCK_CHANGE = "2027-03-28";
     private static final String AUTUMN_CLOCK_CHANGE = "2027-10-31";
-
-    @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
-    private JsonMapper mapper;
 
     @Test
     void lockingStart_savesLockWithoutMovingVisit() throws Exception {

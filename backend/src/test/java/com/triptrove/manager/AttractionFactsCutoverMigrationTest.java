@@ -14,14 +14,6 @@ import com.triptrove.manager.application.dto.WorkingHoursDTO;
 import com.triptrove.manager.domain.model.OpeningPeriod;
 import com.triptrove.manager.domain.model.WorkingDay;
 import com.triptrove.manager.domain.model.WorkingHours;
-import liquibase.Contexts;
-import liquibase.LabelExpression;
-import liquibase.Liquibase;
-import liquibase.database.DatabaseFactory;
-import liquibase.database.jvm.JdbcConnection;
-import liquibase.integration.spring.SpringResourceAccessor;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,16 +21,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.ConfigurableWebApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.DayOfWeek;
@@ -59,8 +49,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@Testcontainers
 class AttractionFactsCutoverMigrationTest {
-    private static final String CHANGELOG = "db/changelog/db.changelog-master.yaml";
     private static final String CUTOVER = "db/changelog/changes/0036-switch-reviewed-trip-facts.sql";
     private static final int LEGACY_CHANGESETS = 37;
     private static final String SCHEDULE_LEGACY_GROUP = """
@@ -75,86 +65,74 @@ class AttractionFactsCutoverMigrationTest {
                 member_position, contribution_minutes, included_in_last_check)
             VALUES (101, 1, 2, 100, 1, 15, true);
             """;
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final JsonMapper JSON = JsonMapper.shared();
 
+    @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
-    private DriverManagerDataSource source;
-    private JdbcTemplate jdbc;
 
-    @BeforeAll
-    static void startDatabase() {
-        POSTGRES.start();
-    }
+    private MigrationDatabase database;
+    private JdbcClient jdbc;
 
     @BeforeEach
     void startLegacyDatabase() throws Exception {
-        source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-        jdbc = new JdbcTemplate(source);
-        jdbc.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
-        try (var liquibase = openChangelog(CHANGELOG)) {
-            liquibase.update(LEGACY_CHANGESETS, new Contexts(), new LabelExpression());
-        }
-        try (var connection = source.getConnection()) {
-            ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/attractions-test-data.sql"));
-        }
-    }
-
-    @AfterAll
-    static void stopDatabase() {
-        POSTGRES.stop();
+        database = new MigrationDatabase(POSTGRES);
+        jdbc = database.client();
+        jdbc.sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public").update();
+        database.migrateTo(LEGACY_CHANGESETS);
+        database.loadAttractions();
     }
 
     @Test
-    void theSwitchAloneStillRefusesAPopulatedDatabaseWithoutAReview() throws Exception {
-        jdbc.update("UPDATE trip_attraction SET working_hours = 'By appointment', visit_time = '45-60 min' WHERE id = 1");
+    void theSwitchAloneStillRefusesAPopulatedDatabaseWithoutAReview() {
+        jdbc.sql("""
+                UPDATE trip_attraction SET working_hours = 'By appointment', visit_time = '45-60 min'
+                WHERE trip_id = 1 AND attraction_id = 1
+                """).update();
         var before = savedTripState();
 
-        try (var switchOnly = openChangelog(CUTOVER)) {
-            assertThatThrownBy(() -> switchOnly.update(new Contexts(), new LabelExpression()))
-                    .hasStackTraceContaining("Missing reviewed trip facts");
-        }
+        assertThatThrownBy(() -> database.migrateChangelog(CUTOVER)).hasStackTraceContaining("Missing reviewed trip facts");
 
         assertThat(savedTripState()).isEqualTo(before);
-        assertThat(jdbc.queryForList("""
+        assertThat(jdbc.sql("""
                 SELECT column_name FROM information_schema.columns WHERE table_name = 'trip_attraction'
-                """, String.class)).contains("working_hours", "visit_time").doesNotContain("working_hours_calendar");
+                """).query(String.class).list()).contains("working_hours", "visit_time").doesNotContain("working_hours_calendar");
     }
 
     @Test
     void migratesApprovedVisitDurationsWithoutAStagedReview() throws Exception {
-        jdbc.update("""
+        jdbc.sql("""
                 UPDATE trip_attraction item SET working_hours = NULL, visit_time = sample.duration
                 FROM (VALUES (1, '0m'), (2, '1.5h'), (3, '1h 30m-2h'), (4, NULL), (5, '5min'), (6, '1h-2h'))
                     AS sample(id, duration)
                 WHERE item.id = sample.id
-                """);
+                """).update();
 
-        migrate();
+        database.migrate();
 
-        assertThat(jdbc.queryForList("""
+        assertThat(jdbc.sql("""
                 SELECT visit_duration_min_minutes, visit_duration_max_minutes
                 FROM trip_attraction ORDER BY id
-                """)).extracting("visit_duration_min_minutes", "visit_duration_max_minutes")
+                """).query().listOfRows()).extracting("visit_duration_min_minutes", "visit_duration_max_minutes")
                 .containsExactly(tuple(0, 0), tuple(90, 90), tuple(90, 120), tuple(null, null), tuple(5, 5), tuple(60, 120));
-        assertThat(jdbc.queryForObject("SELECT count(working_hours_calendar) FROM trip_attraction", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT to_regclass('trip_fact_cutover_review') IS NULL", Boolean.class)).isTrue();
+        assertThat(jdbc.sql("SELECT count(working_hours_calendar) FROM trip_attraction").query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT to_regclass('trip_fact_cutover_review') IS NULL").query(Boolean.class).single()).isTrue();
     }
 
     @Test
     void migratesApprovedHoursIncludingSplitDaysMidnightAndWeeklyClosures() throws Exception {
-        jdbc.update("""
+        jdbc.sql("""
                 UPDATE trip_attraction SET working_hours = '00-24h' WHERE id = 1;
                 UPDATE trip_attraction SET working_hours = '12-00' WHERE id = 2;
                 UPDATE trip_attraction SET working_hours = '11\u202fam\u20133:30\u202fpm' WHERE id = 3;
                 UPDATE trip_attraction SET working_hours = 'Monday \u2013 closed, 9:30 a.m. \u2013 4 p.m' WHERE id = 4;
                 UPDATE trip_attraction SET working_hours = 'Monday to Saturday from 9:00 AM to 11:00 PM' WHERE id = 5;
                 UPDATE trip_attraction SET working_hours = '8:00 AM \u2013 12:30 PM and 1:30 PM \u2013 6:30 PM' WHERE id = 6;
-                """);
+                """).update();
 
-        migrate();
+        database.migrate();
 
-        var hours = jdbc.query("SELECT working_hours_calendar FROM trip_attraction ORDER BY id",
-                (rows, index) -> JSON.readValue(rows.getString(1), WorkingHours.class));
+        var hours = jdbc.sql("SELECT working_hours_calendar FROM trip_attraction ORDER BY id")
+                .query((rows, index) -> JSON.readValue(rows.getString(1), WorkingHours.class)).list();
         assertThat(hours.get(0)).isEqualTo(WorkingHoursFixtures.daily("00:00", "24:00"));
         assertThat(hours.get(1)).isEqualTo(WorkingHoursFixtures.daily("12:00", "24:00"));
         assertThat(hours.get(2)).isEqualTo(WorkingHoursFixtures.daily("11:00", "15:30"));
@@ -178,35 +156,35 @@ class AttractionFactsCutoverMigrationTest {
             Missing baseline key ~ UPDATE itinerary_grouped_attraction SET watched_source_baseline = watched_source_baseline #- '{values,VISIT_DURATION}' ~ VISIT_DURATION ~ MEMBER:101
             """)
     void rejectsUnapprovedInputsWithoutLeavingAPartialReview(String scenario, String change, String field, String item) {
-        jdbc.update("UPDATE trip_attraction SET working_hours = '07-19', visit_time = '1h' WHERE id = 1");
-        jdbc.update(SCHEDULE_LEGACY_GROUP);
-        jdbc.update(change);
+        jdbc.sql("UPDATE trip_attraction SET working_hours = '07-19', visit_time = '1h' WHERE id = 1").update();
+        jdbc.sql(SCHEDULE_LEGACY_GROUP).update();
+        jdbc.sql(change).update();
         var before = savedTripState();
 
-        assertThatThrownBy(this::migrate)
+        assertThatThrownBy(database::migrate)
                 .hasStackTraceContaining("no approved %s translation for %s".formatted(field, item));
 
         assertThat(savedTripState()).isEqualTo(before);
-        assertThat(jdbc.queryForObject("SELECT to_regclass('trip_fact_cutover_review') IS NULL", Boolean.class)).isTrue();
-        assertThat(jdbc.queryForList("""
+        assertThat(jdbc.sql("SELECT to_regclass('trip_fact_cutover_review') IS NULL").query(Boolean.class).single()).isTrue();
+        assertThat(jdbc.sql("""
                 SELECT column_name FROM information_schema.columns WHERE table_name = 'trip_attraction'
-                """, String.class)).contains("working_hours", "visit_time").doesNotContain("working_hours_calendar");
+                """).query(String.class).list()).contains("working_hours", "visit_time").doesNotContain("working_hours_calendar");
     }
 
     @Test
     void retriesAutomaticPreparationAfterAStaleExplicitReviewIsWithdrawn() throws Exception {
-        jdbc.update("UPDATE trip_attraction SET visit_time = '5m' WHERE id = 1");
+        jdbc.sql("UPDATE trip_attraction SET visit_time = '5m' WHERE id = 1").update();
         stageReview();
-        jdbc.update("UPDATE trip_attraction SET visit_time = '10m' WHERE id = 1");
-        assertThatThrownBy(this::migrate).hasStackTraceContaining("Reviewed trip fact input changed for CURRENT:1");
+        jdbc.sql("UPDATE trip_attraction SET visit_time = '10m' WHERE id = 1").update();
+        assertThatThrownBy(database::migrate).hasStackTraceContaining("Reviewed trip fact input changed for CURRENT:1");
 
-        jdbc.execute("DROP TABLE trip_fact_cutover_review");
-        migrate();
+        jdbc.sql("DROP TABLE trip_fact_cutover_review").update();
+        database.migrate();
 
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.sql("""
                 SELECT snapshot #>> '{values,VISIT_DURATION}' FROM trip_attraction_watched_source
                 WHERE trip_attraction_id = 1
-                """, String.class)).isEqualTo("minutes:10:10");
+                """).query(String.class).single()).isEqualTo("minutes:10:10");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -229,19 +207,19 @@ class AttractionFactsCutoverMigrationTest {
         saveLegacyHostAndMember("By appointment", "Allow extra time");
         stageReview();
         approve("CURRENT", 1, WorkingHoursFixtures.nightMuseum(), new VisitDurationDTO(45, 60));
-        jdbc.update(invalidate);
+        jdbc.sql(invalidate).update();
         var before = savedTripState();
 
-        assertThatThrownBy(this::migrate).hasStackTraceContaining(reason);
+        assertThatThrownBy(database::migrate).hasStackTraceContaining(reason);
 
         assertThat(savedTripState()).isEqualTo(before);
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.sql("""
                 SELECT count(*) FROM databasechangelog WHERE id = '0036-switch-reviewed-trip-facts'
-                """, Integer.class)).isZero();
+                """).query(Integer.class).single()).isZero();
     }
 
     @ParameterizedTest(name = "First switch via {0}, then normal startup")
-    @ValueSource(strings = {CHANGELOG, CUTOVER})
+    @ValueSource(strings = {MigrationDatabase.CHANGELOG, CUTOVER})
     void switchesBothFactsAndIndependentBaselinesWithoutChangingSavedItineraryOrVersions(String firstChangelog)
             throws Exception {
         saveLegacyHostAndMember("By appointment", "Allow extra time");
@@ -250,54 +228,52 @@ class AttractionFactsCutoverMigrationTest {
         approve("CURRENT", 2, WorkingHoursFixtures.dailyRequest("11:00", "12:00").workingHours(), new VisitDurationDTO(15, 20));
         approve("HOST", 100, null, null);
         approve("MEMBER", 101, WorkingHoursFixtures.dailyRequest("01:00", "03:00").workingHours(), new VisitDurationDTO(15, 30));
-        jdbc.update("""
+        jdbc.sql("""
                 UPDATE trip_fact_cutover_review SET decision = decision ||
                     jsonb_build_object('noteAppend', jsonb_build_object('approved', true, 'text', 'Use east door'))
                 WHERE scope = 'CURRENT' AND item_id = 1
-                """);
-        var itinerary = jdbc.queryForObject("SELECT to_jsonb(i)::text FROM itinerary i WHERE trip_id = 1", String.class);
-        var timing = jdbc.queryForObject("""
+                """).update();
+        var itinerary = jdbc.sql("SELECT to_jsonb(i)::text FROM itinerary i WHERE trip_id = 1").query(String.class).single();
+        var timing = jdbc.sql("""
                 SELECT (to_jsonb(e) - 'watched_source_baseline')::text FROM itinerary_entry e WHERE id = 100
-                """, String.class);
-        var membership = jdbc.queryForObject("""
+                """).query(String.class).single();
+        var membership = jdbc.sql("""
                 SELECT (to_jsonb(m) - 'watched_source_baseline')::text FROM itinerary_grouped_attraction m WHERE id = 101
-                """, String.class);
-        var versions = jdbc.queryForList("SELECT watched_source_versions::text FROM trip_attraction ORDER BY id", String.class);
+                """).query(String.class).single();
+        var versions = jdbc.sql("SELECT watched_source_versions::text FROM trip_attraction ORDER BY id").query(String.class).list();
         var baselineVersions = baselineVersions();
 
-        try (var liquibase = openChangelog(firstChangelog)) {
-            liquibase.update(new Contexts(), new LabelExpression());
-        }
+        database.migrateChangelog(firstChangelog);
 
-        assertThat(jdbc.queryForList("""
+        assertThat(jdbc.sql("""
                 SELECT column_name FROM information_schema.columns WHERE table_name = 'trip_attraction'
-                """, String.class)).doesNotContain("working_hours", "visit_time");
-        assertThat(jdbc.queryForObject("SELECT to_jsonb(i)::text FROM itinerary i WHERE trip_id = 1", String.class))
+                """).query(String.class).list()).doesNotContain("working_hours", "visit_time");
+        assertThat(jdbc.sql("SELECT to_jsonb(i)::text FROM itinerary i WHERE trip_id = 1").query(String.class).single())
                 .isEqualTo(itinerary);
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.sql("""
                 SELECT (to_jsonb(e) - 'watched_source_baseline')::text FROM itinerary_entry e WHERE id = 100
-                """, String.class)).isEqualTo(timing);
-        assertThat(jdbc.queryForObject("""
+                """).query(String.class).single()).isEqualTo(timing);
+        assertThat(jdbc.sql("""
                 SELECT (to_jsonb(m) - 'watched_source_baseline')::text FROM itinerary_grouped_attraction m WHERE id = 101
-                """, String.class)).isEqualTo(membership);
-        assertThat(jdbc.queryForList("SELECT watched_source_versions::text FROM trip_attraction ORDER BY id", String.class))
+                """).query(String.class).single()).isEqualTo(membership);
+        assertThat(jdbc.sql("SELECT watched_source_versions::text FROM trip_attraction ORDER BY id").query(String.class).list())
                 .isEqualTo(versions);
         assertThat(baselineVersions()).isEqualTo(baselineVersions);
-        assertThat(jdbc.queryForMap("""
+        assertThat(jdbc.sql("""
                 SELECT working_hours_calendar #>> '{exceptions,2027-07-02,state}' AS exception,
                     visit_duration_min_minutes AS min, visit_duration_max_minutes AS max, note
                 FROM trip_attraction WHERE id = 1
-                """)).containsExactlyInAnyOrderEntriesOf(Map.of(
+                """).query().singleRow()).containsExactlyInAnyOrderEntriesOf(Map.of(
                 "exception", "CLOSED", "min", 45, "max", 60, "note", "Current trip note\n\nUse east door"));
-        assertThat(jdbc.queryForMap("""
+        assertThat(jdbc.sql("""
                 SELECT watched_source_baseline #>> '{labels,WORKING_HOURS}' AS old_hours,
                     watched_source_baseline #>> '{labels,VISIT_DURATION}' AS old_duration,
                     watched_source_baseline #>> '{values,TRIP_NOTE}' AS note
                 FROM itinerary_entry WHERE id = 100
-                """)).containsExactlyInAnyOrderEntriesOf(Map.of(
+                """).query().singleRow()).containsExactlyInAnyOrderEntriesOf(Map.of(
                 "old_hours", "By appointment", "old_duration", "Allow extra time",
                 "note", "Original trip note"));
-        assertThat(jdbc.queryForMap("""
+        assertThat(jdbc.sql("""
                 SELECT (m.watched_source_baseline #>> '{values,WORKING_HOURS}')::jsonb
                         #>> '{week,MONDAY,periods,0,opens}' AS baseline_open,
                     m.watched_source_baseline #>> '{values,VISIT_DURATION}' AS baseline_duration,
@@ -305,42 +281,40 @@ class AttractionFactsCutoverMigrationTest {
                 FROM itinerary_grouped_attraction m
                 JOIN trip_attraction_watched_source s USING (trip_id, attraction_id)
                 WHERE m.id = 101
-                """)).containsExactlyInAnyOrderEntriesOf(Map.of(
+                """).query().singleRow()).containsExactlyInAnyOrderEntriesOf(Map.of(
                 "baseline_open", "01:00", "baseline_duration", "minutes:15:30", "current_duration", "minutes:15:20"));
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.sql("""
                 SELECT count(*) FROM trip_attraction WHERE trip_id = 2 AND working_hours_calendar IS NULL
                     AND visit_duration_min_minutes IS NULL AND note IS NULL
-                """, Integer.class)).isEqualTo(1);
+                """).query(Integer.class).single()).isEqualTo(1);
 
-        jdbc.update("UPDATE trip_attraction SET visit_duration_max_minutes = 75 WHERE id = 1");
+        jdbc.sql("UPDATE trip_attraction SET visit_duration_max_minutes = 75 WHERE id = 1").update();
         var afterEdit = savedTripState();
-        try (var liquibase = openChangelog(CHANGELOG)) {
-            liquibase.update(new Contexts(), new LabelExpression());
-            assertThat(liquibase.listUnrunChangeSets(new Contexts(), new LabelExpression())).isEmpty();
-        }
+        database.migrate();
+        assertThat(database.pendingChanges()).isEmpty();
         assertThat(savedTripState()).isEqualTo(afterEdit);
-        assertThat(jdbc.queryForObject("""
+        assertThat(jdbc.sql("""
                 SELECT snapshot #>> '{values,VISIT_DURATION}' FROM trip_attraction_watched_source
                 WHERE trip_attraction_id = 1
-                """, String.class)).isEqualTo("minutes:45:75");
+                """).query(String.class).single()).isEqualTo("minutes:45:75");
     }
 
     @Test
     void startsOnApprovedLegacyFactsWithoutLosingHostOrGroupedChanges() throws Exception {
-        jdbc.update("""
+        jdbc.sql("""
                 UPDATE trip SET trip_start_date = '2027-10-31', trip_end_date = '2027-10-31' WHERE id = 1;
                 UPDATE trip_attraction SET working_hours = '00-24', visit_time = '1h-2h', note = 'East door' WHERE id = 1;
                 UPDATE trip_attraction SET working_hours = '07-19', visit_time = '0m' WHERE id = 2;
-                """);
-        jdbc.update(SCHEDULE_LEGACY_GROUP);
-        jdbc.update("""
+                """).update();
+        jdbc.sql(SCHEDULE_LEGACY_GROUP).update();
+        jdbc.sql("""
                 UPDATE trip_attraction SET working_hours = '12h-15h / 19h-22h', visit_time = '1.5h' WHERE id = 1;
                 UPDATE trip_attraction SET working_hours = '10:00-18:00', visit_time = '15min' WHERE id = 2;
-                """);
-        var checkContext = jdbc.queryForObject("""
+                """).update();
+        var checkContext = jdbc.sql("""
                 SELECT itinerary_day_move_check_context(trip_id, time_zone, last_checked_at,
                     dates_changed_since_check, day_moves_since_check) FROM itinerary WHERE trip_id = 1
-                """, String.class);
+                """).query(String.class).single();
         var baselineVersions = baselineVersions();
 
         try (var context = startBackend()) {
@@ -368,7 +342,7 @@ class AttractionFactsCutoverMigrationTest {
 
     @Test
     void editsAndChecksAReopenedTripAfterTheReviewedSwitch() throws Exception {
-        jdbc.update("""
+        jdbc.sql("""
                 UPDATE trip SET trip_start_date = '2027-06-26', trip_end_date = '2027-07-06' WHERE id = 1;
                 INSERT INTO itinerary(trip_id, time_zone) VALUES (1, 'Europe/Rome');
                 INSERT INTO itinerary_day(trip_id, date)
@@ -381,7 +355,7 @@ class AttractionFactsCutoverMigrationTest {
                 UPDATE trip_attraction SET working_hours = 'Summer openings' WHERE id = 1;
                 UPDATE trip_attraction SET working_hours = '00:45-01:30', visit_time = '5 min' WHERE id = 2;
                 UPDATE trip_attraction SET visit_time = '25 min' WHERE id = 3;
-                """);
+                """).update();
         stageReview();
         var calendar = WorkingHoursFixtures.nightMuseum();
         var reviewedWeek = new EnumMap<>(calendar.week());
@@ -393,11 +367,11 @@ class AttractionFactsCutoverMigrationTest {
         approve("CURRENT", 2, WorkingHoursFixtures.dailyRequest("00:45", "01:30").workingHours(), new VisitDurationDTO(5, 5));
         approve("CURRENT", 3, null, new VisitDurationDTO(25, 25));
         approve("HOST", 100, null, new VisitDurationDTO(45, 60));
-        migrate();
+        database.migrate();
 
         try (var context = startBackend()) {
             var mvc = MockMvcBuilders.webAppContextSetup(context).build();
-            var mapper = context.getBean(ObjectMapper.class);
+            var mapper = context.getBean(JsonMapper.class);
             var itinerary = "/trips/1/itinerary";
             var saturday = LocalDate.of(2027, 6, 26);
             var nextSaturday = saturday.plusDays(7);
@@ -446,7 +420,7 @@ class AttractionFactsCutoverMigrationTest {
     }
 
     private ConfigurableWebApplicationContext startBackend() {
-        return (ConfigurableWebApplicationContext) new SpringApplicationBuilder(TripTroveApplication.class).run(
+        return (ConfigurableWebApplicationContext) new SpringApplicationBuilder(TripTroveApplication.class).profiles("test").run(
                 "--server.address=127.0.0.1", "--server.port=0", "--spring.liquibase.enabled=true",
                 "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
@@ -454,22 +428,22 @@ class AttractionFactsCutoverMigrationTest {
     }
 
     private static MockHttpServletRequestBuilder planningWrite(MockHttpServletRequestBuilder request, Object payload,
-                                                               ObjectMapper mapper) {
+                                                               JsonMapper mapper) {
         return request.header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(payload));
     }
 
     private void saveLegacyHostAndMember(String hostHours, String hostDuration) {
-        jdbc.update("""
+        jdbc.sql("""
                 UPDATE trip_attraction SET working_hours = ?, visit_time = ?, note = 'Original trip note' WHERE id = 1
-                """, hostHours, hostDuration);
-        jdbc.update("UPDATE trip_attraction SET working_hours = '01:00-03:00', visit_time = '15-30 min' WHERE id = 2");
-        jdbc.update(SCHEDULE_LEGACY_GROUP);
-        jdbc.update("""
+                """).params(hostHours, hostDuration).update();
+        jdbc.sql("UPDATE trip_attraction SET working_hours = '01:00-03:00', visit_time = '15-30 min' WHERE id = 2").update();
+        jdbc.sql(SCHEDULE_LEGACY_GROUP).update();
+        jdbc.sql("""
                 UPDATE trip_attraction SET working_hours = '09:00-17:00', visit_time = '45-60 min',
                     note = 'Current trip note' WHERE id = 1;
                 UPDATE trip_attraction SET working_hours = '11:00-12:00', visit_time = '15-20 min' WHERE id = 2;
-                """);
+                """).update();
     }
 
     private void stageReview() throws Exception {
@@ -479,50 +453,38 @@ class AttractionFactsCutoverMigrationTest {
                 .takeWhile(line -> !line.equals("-- END REVIEW INVENTORY"))
                 .collect(Collectors.joining("\n"));
         assertThat(inventory).startsWith("SELECT");
-        jdbc.execute("CREATE TABLE trip_fact_cutover_review AS " + inventory);
-        jdbc.update("""
+        jdbc.sql("CREATE TABLE trip_fact_cutover_review AS " + inventory).update();
+        jdbc.sql("""
                 UPDATE trip_fact_cutover_review SET decision = jsonb_build_object(
                     'workingHoursApproved', true, 'workingHours', null, 'visitDurationApproved', true, 'visitDuration', null)
-                """);
+                """).update();
     }
 
     private void approve(String scope, int id, WorkingHoursDTO hours, VisitDurationDTO duration) {
         var decision = JSON.createObjectNode().put("workingHoursApproved", true).put("visitDurationApproved", true);
         decision.set("workingHours", JSON.valueToTree(hours));
         decision.set("visitDuration", JSON.valueToTree(duration));
-        jdbc.update("UPDATE trip_fact_cutover_review SET decision = ?::jsonb WHERE scope = ? AND item_id = ?",
-                decision.toString(), scope, id);
+        jdbc.sql("UPDATE trip_fact_cutover_review SET decision = :decision::jsonb WHERE scope = :scope AND item_id = :id")
+                .param("decision", decision.toString()).param("scope", scope).param("id", id).update();
     }
 
     private String savedTripState() {
-        return jdbc.queryForObject("""
+        return jdbc.sql("""
                 SELECT jsonb_build_array(
                     (SELECT jsonb_agg(item ORDER BY id) FROM trip_attraction item),
                     (SELECT jsonb_agg(plan ORDER BY trip_id) FROM itinerary plan),
                     (SELECT jsonb_agg(entry ORDER BY id) FROM itinerary_entry entry),
                     (SELECT jsonb_agg(member ORDER BY id) FROM itinerary_grouped_attraction member)
                 )::text
-                """, String.class);
+                """).query(String.class).single();
     }
 
     private String baselineVersions() {
-        return jdbc.queryForObject("""
+        return jdbc.sql("""
                 SELECT jsonb_build_array(
                     (SELECT watched_source_baseline -> 'versions' FROM itinerary_entry WHERE id = 100),
                     (SELECT watched_source_baseline -> 'versions' FROM itinerary_grouped_attraction WHERE id = 101)
                 )::text
-                """, String.class);
-    }
-
-    private void migrate() throws Exception {
-        try (var liquibase = openChangelog(CHANGELOG)) {
-            liquibase.update(new Contexts(), new LabelExpression());
-        }
-    }
-
-    private Liquibase openChangelog(String changelog) throws Exception {
-        var database = DatabaseFactory.getInstance()
-                .findCorrectDatabaseImplementation(new JdbcConnection(source.getConnection()));
-        return new Liquibase(changelog, new SpringResourceAccessor(new DefaultResourceLoader()), database);
+                """).query(String.class).single();
     }
 }

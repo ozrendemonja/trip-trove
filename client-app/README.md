@@ -56,6 +56,11 @@ On the main and alternative paths, an attraction's saved interval can show
 all the reasons and any unverified time together. These checks use the
 entry's local dates and clocks and do not change its timing or block saves.
 
+A grouped attraction is checked independently: its saved contribution must
+fit somewhere inside the host entry in one uninterrupted visit with a valid
+admission. Meal members are not checked. **Go to entry** from **Warnings**
+reveals the host's start day and focuses the affected member.
+
 On the **Edit** board, use **+ hours**, **+ visit** or the pencil. Pick a
 suggestion to save it in one step. Working-hours suggestions are shortcuts
 from the trip and typical closing times, not verified opening hours. You

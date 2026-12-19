@@ -27,12 +27,25 @@ type Opening = {
   cutoff?: { minute: LocalMinute; instants: number[] };
 };
 type Gap = Span & { uncertain: boolean };
+type Evidence = "certain" | "possible";
+type VisitWindow = Span & { admitsAtStart: boolean };
+type ResolvedInterval = Span & { timing: Interval; clock: EntryZoneClock };
+type ZonedReading = Omit<
+  ReturnType<typeof resolveDatedWorkingHours>[number],
+  "openings"
+> & {
+  visit: Span;
+  openings: Opening[];
+  unknownDay: boolean;
+};
 
 export interface ScheduledHoursWarning {
   kind: "conflict" | "uncertain";
   reasons: string[];
   limits: string[];
 }
+
+const minuteMs = 60_000;
 
 function openingInZone(
   { start, end, kind, lastAdmission }: DatedOpening,
@@ -65,6 +78,45 @@ function openingInZone(
 
 const contains = (span: Span | undefined, instant: number): boolean =>
   span !== undefined && span.start <= instant && instant < span.end;
+
+function admissionEnd({ cutoff }: Opening, evidence: Evidence): number {
+  if (!cutoff) return Infinity;
+  return evidence === "certain"
+    ? (cutoff.instants[0] ?? -Infinity) + minuteMs
+    : (cutoff.instants.at(-1) ?? Infinity) + minuteMs;
+}
+
+function savedInterval(timing: Interval): ResolvedInterval {
+  const first = clockInstant(timing.start);
+  const last = clockInstant(timing.end);
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last < first)
+    throw new Error("Invalid saved timing for the working-hours check.");
+  return { start: first, end: last, timing, clock: entryZone(timing.zone) };
+}
+
+function* hoursInZone(
+  hours: WorkingHoursDto,
+  { start, end, timing, clock }: ResolvedInterval
+): Iterable<ZonedReading> {
+  for (const reading of resolveDatedWorkingHours(hours, timing)) {
+    const { date, startingState } = reading;
+    const visit = {
+      start: Math.max(start, clock.startOfDate(date)),
+      end: Math.min(end, clock.startOfDate(adjacentDate(date, 1)))
+    };
+    if (start !== end && visit.start >= visit.end) continue;
+
+    yield {
+      date,
+      startingState,
+      visit,
+      openings: reading.openings.map((opening) =>
+        openingInZone(opening, clock)
+      ),
+      unknownDay: startingState === "unknown" || startingState === "unconfirmed"
+    };
+  }
+}
 
 function coverageGaps(
   visit: Span,
@@ -140,19 +192,19 @@ function admissionAt(
   let couldAdmit = unknownDay;
   let certainlyOpen = false;
   let latestCutoff: { instant: number; minute: LocalMinute } | undefined;
-  for (const { possible, certain, cutoff } of openings) {
+  for (const opening of openings) {
+    const { possible, certain, cutoff } = opening;
     if (!contains(possible, start)) continue;
     const open = contains(certain, start);
     certainlyOpen ||= open;
-    const earliest = cutoff?.instants[0];
+    if (open && start < admissionEnd(opening, "certain")) return {};
     const latest = cutoff?.instants.at(-1);
-    if (
-      open &&
-      (!cutoff || (earliest !== undefined && start < earliest + 60_000))
+    if (start < admissionEnd(opening, "possible")) couldAdmit = true;
+    else if (
+      cutoff &&
+      latest !== undefined &&
+      (!latestCutoff || latest > latestCutoff.instant)
     )
-      return {};
-    if (latest === undefined || start < latest + 60_000) couldAdmit = true;
-    else if (cutoff && (!latestCutoff || latest > latestCutoff.instant))
       latestCutoff = { instant: latest, minute: cutoff.minute };
   }
 
@@ -190,26 +242,17 @@ export function checkScheduledHours(
     };
   }
 
-  const start = clockInstant(timing.start);
-  const end = clockInstant(timing.end);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start)
-    throw new Error("Invalid saved timing for the working-hours check.");
-  const clock = entryZone(timing.zone);
+  const interval = savedInterval(timing);
+  const { start, end, clock } = interval;
   const reasons: string[] = [];
   const limits: string[] = [];
-  for (const reading of resolveDatedWorkingHours(hours, timing)) {
-    const { date, startingState } = reading;
-    const visit = {
-      start: Math.max(start, clock.startOfDate(date)),
-      end: Math.min(end, clock.startOfDate(adjacentDate(date, 1)))
-    };
-    if (start !== end && visit.start >= visit.end) continue;
-
-    const openings = reading.openings.map((opening) =>
-      openingInZone(opening, clock)
-    );
-    const unknownDay =
-      startingState === "unknown" || startingState === "unconfirmed";
+  for (const {
+    date,
+    startingState,
+    visit,
+    openings,
+    unknownDay
+  } of hoursInZone(hours, interval)) {
     if (date === firstDate) {
       const { reason, limit } = admissionAt(
         openings,
@@ -247,4 +290,110 @@ export function checkScheduledHours(
   }
   if (reasons.length) return { kind: "conflict", reasons, limits };
   if (limits.length) return { kind: "uncertain", reasons, limits };
+}
+
+function addVisitWindow(
+  windows: VisitWindow[],
+  visit: Span,
+  opening: Opening,
+  evidence: Evidence
+): void {
+  const span = opening[evidence];
+  if (!span) return;
+  const start = Math.max(span.start, visit.start);
+  const end = Math.min(span.end, visit.end);
+  if (start < end)
+    windows.push({
+      start,
+      end,
+      admitsAtStart: start < admissionEnd(opening, evidence)
+    });
+}
+
+function canFitVisit(
+  windows: VisitWindow[],
+  duration: number,
+  requiresAdmission = true
+): boolean {
+  let earliestArrival = Infinity;
+  let end = -Infinity;
+  // Keep the earliest admitting instant for each uninterrupted run of openings.
+  for (const window of windows.toSorted((a, b) => a.start - b.start)) {
+    if (window.start > end) earliestArrival = Infinity;
+    if (window.admitsAtStart || !requiresAdmission)
+      earliestArrival = Math.min(earliestArrival, window.start);
+    end = Math.max(end, window.end);
+    if (earliestArrival + duration <= end) return true;
+  }
+  return false;
+}
+
+function hostIntervalLabel(interval: ResolvedInterval): string {
+  const { timing, clock } = interval;
+  const firstDate = clockDate(timing.start);
+  const lastDate = clockDate(timing.end);
+  if (firstDate === lastDate) return spanLabel(interval, firstDate, clock);
+  const from = `${formatShortItineraryDate(firstDate)} ${clockLabel(timing.start)}`;
+  const to = `${formatShortItineraryDate(lastDate)} ${clockLabel(timing.end)}`;
+  return `from ${from} to ${to}`;
+}
+
+export function checkGroupedHours(
+  hours: WorkingHoursDto | undefined,
+  timing: Interval,
+  contributionMinutes: number
+): ScheduledHoursWarning | undefined {
+  if (!Number.isSafeInteger(contributionMinutes) || contributionMinutes < 0)
+    throw new Error("Invalid saved grouped duration contribution.");
+  const interval = savedInterval(timing);
+  const duration = contributionMinutes * minuteMs;
+  const stay = contributionMinutes
+    ? `a ${contributionMinutes}-minute stay`
+    : "a brief stop";
+  if (duration > interval.end - interval.start)
+    return {
+      kind: "conflict",
+      reasons: [
+        `The host interval is too short for ${stay} ${hostIntervalLabel(interval)}.`
+      ],
+      limits: []
+    };
+  if (!hours || interval.start === interval.end)
+    return checkScheduledHours(hours, timing);
+
+  const certain: VisitWindow[] = [];
+  const possible: VisitWindow[] = [];
+  for (const { visit, openings, unknownDay } of hoursInZone(hours, interval)) {
+    if (unknownDay) possible.push({ ...visit, admitsAtStart: true });
+    for (const opening of openings) {
+      addVisitWindow(certain, visit, opening, "certain");
+      addVisitWindow(possible, visit, opening, "possible");
+    }
+  }
+
+  if (canFitVisit(certain, duration)) return;
+  const when = hostIntervalLabel(interval);
+  if (canFitVisit(possible, duration))
+    return {
+      kind: "uncertain",
+      reasons: [],
+      limits: [`An admitting opening for ${stay} is unconfirmed ${when}.`]
+    };
+
+  const reasons: string[] = [];
+  if (!possible.length)
+    reasons.push(`Closed throughout the host interval ${when}.`);
+  else {
+    if (!canFitVisit(possible, duration, false))
+      reasons.push(`No uninterrupted opening for ${stay} ${when}.`);
+    if (!canFitVisit(possible, 0))
+      reasons.push(
+        `No opening admits visitors during the host interval ${when}.`
+      );
+    if (!reasons.length)
+      reasons.push(
+        `No possible start allows both admission and ${stay} ${when}.`
+      );
+  }
+  return { kind: "conflict", reasons, limits: [] };
 }

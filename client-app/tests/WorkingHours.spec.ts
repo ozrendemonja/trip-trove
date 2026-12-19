@@ -311,3 +311,73 @@ test("A repeated hour keeps both saved occurrences and only reports proven confl
   await expect(annex.getByText(/Closes at|Planned start/)).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("A grouped hours warning belongs to its alternative's start day and focuses the member", async ({
+  page,
+  baseURL
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(
+    `${baseURL ?? defaultStorybookUrl}/iframe.html?id=features-my-trip-mytrip--grouped-hours-on-an-overnight-alternative`
+  );
+  await page.getByRole("button", { name: "Itinerary", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Print Gallery", exact: true })
+  ).toHaveCount(0);
+  const warningCount = page.getByRole("button", {
+    name: "1 warning",
+    exact: true
+  });
+  await expect(warningCount).toBeVisible();
+  await warningCount.click();
+  const warnings = page.getByRole("tabpanel", { name: "Warnings (1)" });
+  const warning = warnings.getByRole("listitem");
+  await expect(warning).toHaveCount(1);
+  await expect(warning.getByText("Print Gallery")).toBeVisible();
+  await expect(warning.getByText("In Night Museum")).toBeVisible();
+  const friday = "Friday, Jun 25, 2027";
+  await expect(warning.getByText(friday)).toBeVisible();
+  const reason =
+    "No uninterrupted opening for a 20-minute stay from Fri 25 Jun 23:30 to Sat 26 Jun 00:30.";
+  await expect(warning.getByText(reason)).toBeVisible();
+  await warning.getByRole("button", { name: "Go to entry" }).click();
+
+  const day = page.getByRole("article", { name: friday });
+  const alternative = day.getByRole("list", { name: "Alternative path" });
+  const group = alternative.getByRole("list", {
+    name: "Grouped attractions on Night Museum"
+  });
+  const member = group.getByRole("listitem").filter({
+    has: page.getByRole("button", { name: "Print Gallery", exact: true })
+  });
+  await expect(
+    member.getByRole("button", { name: "Print Gallery", exact: true })
+  ).toBeFocused();
+  await expect(member.getByText(reason)).toBeVisible();
+  const meal = day.getByRole("listitem", { name: "Dinner" });
+  await expect(
+    meal.getByRole("button", { name: "Cafe", exact: true })
+  ).toBeVisible();
+  await expect(meal.getByText(/Definite conflict:|Cannot verify:/)).toHaveCount(
+    0
+  );
+
+  const dayWarning = `${friday}: 1 warning`;
+  await day.getByRole("button", { name: dayWarning }).click();
+  const dayRows = page
+    .getByRole("dialog", { name: dayWarning })
+    .getByRole("listitem");
+  await expect(dayRows).toHaveCount(1);
+  await expect(dayRows.getByText("Print Gallery")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const saturday = "Saturday, Jun 26, 2027";
+  const pager = page.getByRole("navigation", {
+    name: "Itinerary day navigation"
+  });
+  await pager.getByRole("button", { name: /^Day .* of 3$/ }).click();
+  await page.getByRole("menuitem", { name: saturday }).click();
+  const nextDay = page.getByRole("article", { name: saturday });
+  await expect(nextDay).toBeVisible();
+  await expect(nextDay.getByRole("button", { name: /warning/ })).toHaveCount(0);
+});

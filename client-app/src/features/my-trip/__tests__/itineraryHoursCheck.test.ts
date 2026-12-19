@@ -4,6 +4,7 @@ import {
   nightMuseumWorkingHours
 } from "../../AI-table/data/workingHoursFixtures";
 import {
+  checkGroupedHours,
   checkScheduledHours,
   type ScheduledHoursWarning
 } from "../itineraryHoursCheck";
@@ -493,4 +494,156 @@ it("cannot verify a brief stop with no saved calendar", () => {
       zone: "Europe/Rome"
     })
   ).toEqual(cannotVerify("Working hours not recorded for Thu 8 Jul."));
+});
+
+describe("possible stays for grouped attractions", () => {
+  const host = {
+    start: "2027-06-29T10:00+02:00",
+    end: "2027-06-29T12:00+02:00",
+    zone: "Europe/Rome"
+  };
+  const tuesday = "on Tue 29 Jun, 10:00-12:00";
+
+  it.each([
+    [
+      "starts later and ends exactly at both boundaries",
+      dailyWorkingHours({ opens: "11:40", closes: "12:00" }),
+      undefined
+    ],
+    [
+      "cannot add two separated ten-minute openings",
+      dailyWorkingHours(
+        { opens: "10:00", closes: "10:10" },
+        { opens: "11:00", closes: "11:10" }
+      ),
+      conflict(`No uninterrupted opening for a 20-minute stay ${tuesday}.`)
+    ],
+    [
+      "can continue through touching openings without a second admission",
+      dailyWorkingHours(
+        { opens: "11:40", closes: "11:50", lastAdmission: "11:40" },
+        { opens: "11:50", closes: "12:00" }
+      ),
+      undefined
+    ],
+    [
+      "is admitted at the cutoff",
+      dailyWorkingHours({
+        opens: "09:00",
+        closes: "13:00",
+        lastAdmission: "10:00"
+      }),
+      undefined
+    ],
+    [
+      "cannot be admitted after the cutoff minute",
+      dailyWorkingHours({
+        opens: "09:00",
+        closes: "13:00",
+        lastAdmission: "09:59"
+      }),
+      conflict(
+        `No opening admits visitors during the host interval ${tuesday}.`
+      )
+    ],
+    [
+      "cannot combine admission in one opening with time in another",
+      dailyWorkingHours(
+        { opens: "09:00", closes: "10:40", lastAdmission: "09:59" },
+        { opens: "11:50", closes: "12:30" }
+      ),
+      conflict(
+        `No possible start allows both admission and a 20-minute stay ${tuesday}.`
+      )
+    ]
+  ])("%s", (_name, hours, expected) => {
+    expect(checkGroupedHours(hours, host, 20)).toEqual(expected);
+  });
+
+  it("can start with seconds still inside the cutoff minute", () => {
+    const hours = dailyWorkingHours({
+      opens: "09:00",
+      closes: "13:00",
+      lastAdmission: "10:00"
+    });
+
+    expect(
+      checkGroupedHours(
+        hours,
+        { ...host, start: "2027-06-29T10:00:30+02:00" },
+        20
+      )
+    ).toBeUndefined();
+  });
+
+  it("needs an admitting instant before the end for an explicit zero", () => {
+    const hours = dailyWorkingHours({ opens: "12:00", closes: "13:00" });
+
+    expect(checkGroupedHours(hours, host, 0)).toEqual(
+      conflict(`Closed throughout the host interval ${tuesday}.`)
+    );
+    expect(
+      checkGroupedHours(hours, { ...host, start: host.end }, 0)
+    ).toBeUndefined();
+  });
+
+  const overnightHost = {
+    start: "2027-06-25T23:30+02:00",
+    end: "2027-06-26T00:30+02:00",
+    zone: "Europe/Rome"
+  };
+  const galleryHours: WorkingHoursDto = {
+    ...dailyWorkingHours({ opens: "00:15", closes: "00:30" }),
+    exceptions: { "2027-06-25": { state: "CLOSED" } }
+  };
+  const unknownSaturday: WorkingHoursDto = {
+    ...galleryHours,
+    exceptions: {
+      ...galleryHours.exceptions,
+      "2027-06-26": { state: "UNKNOWN" }
+    }
+  };
+
+  it.each([
+    [
+      "only fifteen open minutes on Saturday",
+      galleryHours,
+      overnightHost.end,
+      conflict(
+        "No uninterrupted opening for a 20-minute stay from Fri 25 Jun 23:30 to Sat 26 Jun 00:30."
+      )
+    ],
+    [
+      "thirty unknown minutes on Saturday",
+      unknownSaturday,
+      overnightHost.end,
+      cannotVerify(
+        "An admitting opening for a 20-minute stay is unconfirmed from Fri 25 Jun 23:30 to Sat 26 Jun 00:30."
+      )
+    ],
+    [
+      "only fifteen unknown minutes left after Friday's closure",
+      unknownSaturday,
+      "2027-06-26T00:15+02:00",
+      conflict(
+        "No uninterrupted opening for a 20-minute stay from Fri 25 Jun 23:30 to Sat 26 Jun 00:15."
+      )
+    ],
+    [
+      "a confirmed fit before midnight despite unknown time on Saturday",
+      {
+        ...unknownSaturday,
+        exceptions: {
+          ...unknownSaturday.exceptions,
+          "2027-06-25": { periods: [{ opens: "23:40", closes: "24:00" }] }
+        }
+      },
+      overnightHost.end,
+      undefined
+    ]
+  ])("checks %s", (_name, hours, end, expected) => {
+    expect(checkGroupedHours(hours, { ...overnightHost, end }, 20)).toEqual(
+      expected
+    );
+  });
 });

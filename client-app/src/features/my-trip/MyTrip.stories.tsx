@@ -2687,6 +2687,284 @@ export const WorkingHoursWarningsFollowSavedDayMoves: Story = {
   }
 };
 
+export const GroupedHoursOnAnOvernightAlternative: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    trip: { ...nightMuseumTrip, fromDate: "2027-06-24", toDate: "2027-06-26" },
+    configureTripServer: (server: Server) => {
+      const saved = itineraryFixture<ItineraryEntry>(
+        "2027-06-24",
+        "2027-06-26"
+      );
+      saved.timeZone = "Europe/Rome";
+      const gallery: GroupedAttraction = {
+        attractionId: 71,
+        name: "Print Gallery",
+        category: "ART_MUSEUM",
+        infoFrom: "City guide",
+        attractionGroup: "SECONDARY",
+        mustVisit: false,
+        contributionMinutes: 20,
+        visitDuration: { minMinutes: 10, maxMinutes: 30 },
+        workingHours: dailyWorkingHours({ opens: "00:15", closes: "00:30" }),
+        warnings: []
+      };
+      const sharedOpening = dailyWorkingHours({
+        opens: "23:40",
+        closes: "24:00"
+      });
+      const museum: AttractionEntry = {
+        ...hoursVisit(
+          51,
+          "Night Museum",
+          "2027-06-25T23:30",
+          "2027-06-26T00:30",
+          nightMuseumWorkingHours
+        ),
+        alternativeId: 1,
+        visitDuration: { minMinutes: 0, maxMinutes: 0 },
+        groupedAttractions: [
+          gallery,
+          {
+            ...gallery,
+            attractionId: 72,
+            name: "Archive",
+            workingHours: sharedOpening
+          },
+          {
+            ...gallery,
+            attractionId: 73,
+            name: "Reading Room",
+            workingHours: sharedOpening
+          }
+        ]
+      };
+      saved.days[1].entries = [
+        {
+          entryId: 52,
+          kind: "MEAL",
+          name: "Dinner",
+          fixedStart: false,
+          timing: {
+            zone: "Europe/Rome",
+            start: "2027-06-25T19:00+02:00",
+            end: "2027-06-25T20:00+02:00"
+          },
+          warnings: [],
+          groupedAttractions: [
+            {
+              ...gallery,
+              attractionId: 74,
+              name: "Cafe",
+              category: "EATERY",
+              contributionMinutes: 0
+            }
+          ]
+        },
+        museum
+      ];
+      saved.alternatives = [
+        {
+          alternativeId: 1,
+          periodStart: museum.timing.start,
+          periodEnd: museum.timing.end
+        }
+      ];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  }
+};
+
+const extractionWednesday = "2027-06-30";
+
+export const GroupedHoursFollowJoinAndExtraction: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    trip: {
+      ...nightMuseumTrip,
+      fromDate: openTuesday,
+      toDate: extractionWednesday
+    },
+    configureTripServer: (server: Server) => {
+      compositionWrites.mockClear();
+      const saved = itineraryFixture(openTuesday, extractionWednesday);
+      const [day, extractionDay] = saved.days;
+      saved.timeZone = "Europe/Rome";
+      const galleryHours = dailyWorkingHours({
+        opens: "11:00",
+        closes: "11:50"
+      });
+      const gallery = hoursVisit(
+        52,
+        "Print Gallery",
+        `${openTuesday}T09:00`,
+        `${openTuesday}T09:20`,
+        galleryHours
+      );
+      const museum = hoursVisit(
+        51,
+        "City Museum",
+        `${openTuesday}T10:00`,
+        `${openTuesday}T11:40`,
+        dailyWorkingHours({ opens: "10:00", closes: "11:45" })
+      );
+      gallery.visitDuration = { minMinutes: 20, maxMinutes: 20 };
+      museum.visitDuration = { minMinutes: 100, maxMinutes: 100 };
+      day.entries = [gallery, museum];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(
+        `${entryUrl}/grouped-attractions`,
+        (_schema, request) => {
+          compositionWrites(
+            request.params.entryId,
+            JSON.parse(request.requestBody)
+          );
+          museum.timing.end = `${openTuesday}T12:00+02:00`;
+          museum.groupedAttractions = [
+            {
+              attractionId: gallery.attractionId,
+              name: gallery.name,
+              category: gallery.category,
+              infoFrom: gallery.infoFrom,
+              attractionGroup: gallery.attractionGroup,
+              mustVisit: gallery.mustVisit,
+              workingHours: galleryHours,
+              visitDuration: gallery.visitDuration,
+              contributionMinutes: 20,
+              warnings: []
+            }
+          ];
+          day.entries = [museum];
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+      server.post(
+        `${entryUrl}/grouped-attractions/:attractionId/extract`,
+        (_schema, request) => {
+          compositionWrites(
+            request.params.entryId,
+            request.params.attractionId,
+            JSON.parse(request.requestBody)
+          );
+          museum.timing.end = `${openTuesday}T11:40+02:00`;
+          museum.groupedAttractions = [];
+          extractionDay.entries = [
+            {
+              ...gallery,
+              entryId: 53,
+              timing: {
+                zone: gallery.timing.zone,
+                start: `${extractionWednesday}T12:00+02:00`,
+                end: `${extractionWednesday}T12:20+02:00`
+              }
+            }
+          ];
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const museum = within(
+      await canvas.findByRole("listitem", { name: "City Museum" })
+    );
+    const gallery = within(
+      canvas.getByRole("listitem", { name: "Print Gallery" })
+    );
+    await expect(
+      gallery.getByText("Closed on Tue 29 Jun, 09:00-09:20.")
+    ).toBeVisible();
+    await expect(
+      museum.queryByText("Definite conflict:")
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      museum.getByRole("button", { name: "On the entry for City Museum" })
+    );
+    await user.click(
+      museum.getByRole("button", { name: "Move Print Gallery" })
+    );
+    await user.click(
+      await body.findByRole("button", { name: "Move into group" })
+    );
+
+    const group = within(
+      await museum.findByRole("list", {
+        name: "Grouped attractions on City Museum"
+      })
+    );
+    await expect(
+      group.getByRole("button", { name: "Print Gallery" })
+    ).toBeVisible();
+    await expect(
+      group.queryByText("Definite conflict:")
+    ).not.toBeInTheDocument();
+    await expect(
+      museum.getByText("Closes at 11:45. Planned end 12:00.")
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "1 warning" })
+    ).toBeVisible();
+
+    await user.click(
+      group.getByRole("button", { name: "Actions for Print Gallery" })
+    );
+    await user.click(
+      await body.findByRole("menuitem", { name: "Extract to day..." })
+    );
+    const extract = within(
+      await body.findByRole("dialog", { name: "Extract Print Gallery" })
+    );
+    await user.selectOptions(
+      extract.getByRole("combobox", { name: "Day" }),
+      extractionWednesday
+    );
+    await user.type(
+      extract.getByRole("textbox", { name: "Start clock" }),
+      "12:00"
+    );
+    await user.click(
+      extract.getByRole("button", { name: "Extract attraction" })
+    );
+
+    const extracted = within(
+      await canvas.findByRole("listitem", { name: "Print Gallery" })
+    );
+    await expect(
+      extracted.getByText("Closed on Wed 30 Jun, 12:00-12:20.")
+    ).toBeVisible();
+    const pager = within(
+      canvas.getByRole("navigation", { name: "Itinerary day navigation" })
+    );
+    await user.click(pager.getByRole("button", { name: /^Days? .* of 2$/ }));
+    await user.click(
+      await body.findByRole("menuitem", { name: "Tuesday, Jun 29, 2027" })
+    );
+    const shortenedHost = within(
+      await canvas.findByRole("listitem", { name: "City Museum" })
+    );
+    await expect(
+      shortenedHost.getByRole("textbox", { name: "End clock for City Museum" })
+    ).toHaveValue("11:40");
+    await expect(
+      shortenedHost.queryByText("Definite conflict:")
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: "1 warning" })
+    ).toBeVisible();
+    await expect(compositionWrites.mock.calls).toEqual([
+      ["51", { attractionId: 52, sourceEntryId: 52 }],
+      ["51", "52", { date: extractionWednesday, startTime: "12:00" }]
+    ]);
+  }
+};
+
 const museumMoveWrites = fn();
 const firstSaturday = "2027-06-26";
 const secondSaturday = "2027-07-03";
@@ -7983,7 +8261,7 @@ export const MovedDaysUntilTheNextCheck: Story = {
     await expect(card.queryByText(/Walking/)).not.toBeInTheDocument();
     await expect(card.queryByText(/St Peter's Square:/)).not.toBeInTheDocument();
     await expect(
-      canvas.getByRole("button", { name: "1 warning" })
+      canvas.getByRole("button", { name: "2 warnings" })
     ).toBeVisible();
 
     const check = await openCheckDetails(canvasElement, user);
@@ -7995,13 +8273,17 @@ export const MovedDaysUntilTheNextCheck: Story = {
     await waitFor(() =>
       expect(review.getByText("Closed on Sun 20 Jun.")).toBeVisible()
     );
+    await expect(
+      review.getByText("Sistine Chapel", { exact: true })
+    ).toBeVisible();
+    await expect(review.getByText("In Vatican Museums")).toBeVisible();
     await user.click(
       review.getByRole("button", { name: "Accept warnings and mark checked" })
     );
     await waitForModalToClose(canvasElement, confirmation);
     await findCheckSign(canvasElement, "Manually checked");
     await expect(
-      canvas.getByRole("button", { name: "1 warning remains" })
+      canvas.getByRole("button", { name: "2 warnings remain" })
     ).toBeVisible();
     await expect(
       day.queryByRole("region", { name: "Moved day" })
@@ -9234,8 +9516,12 @@ export const OpensOnlyTheSelectedDaysWarnings: Story = {
     configureTripServer: (server: Server) => {
       const saved = groupedCompositionTimeline();
       const [museum] = saved.days[0].entries;
+      const [cafe, courtyard] = museum.groupedAttractions ?? [];
+      const openHours = dailyWorkingHours({ span: "00-24" });
+      cafe.workingHours = openHours;
+      courtyard.workingHours = openHours;
       museum.warnings = ["MISSING_TRANSFER"];
-      museum.groupedAttractions![1].warnings = ["PERMANENTLY_CLOSED"];
+      courtyard.warnings = ["PERMANENTLY_CLOSED"];
       saved.days[1].entries.push({
         ...savedCasinoEntry,
         workingHours: dailyWorkingHours({ span: "00-24" }),
@@ -13088,6 +13374,12 @@ export const ReordersGroupedAttractionsWithoutChangingTheHostClock: Story = {
       compositionWrites.mockClear();
       const saved = groupedCompositionTimeline();
       const [host] = saved.days[0].entries;
+      const [cafe, courtyard] = host.groupedAttractions ?? [];
+      cafe.workingHours = dailyWorkingHours({
+        opens: "11:00",
+        closes: "11:30"
+      });
+      courtyard.workingHours = dailyWorkingHours({ span: "00-24" });
       server.get(itineraryUrl, () => saved, { timing: 0 });
       server.put(
         `${entryUrl}/grouped-attractions/order`,
@@ -13110,6 +13402,11 @@ export const ReordersGroupedAttractionsWithoutChangingTheHostClock: Story = {
       })
     );
     await expect(members.getByText("Use the side door.")).toBeVisible();
+    await expect(
+      within(members.getAllByRole("listitem")[0]).getByText(
+        "Definite conflict:"
+      )
+    ).toBeVisible();
     await user.click(
       members.getByRole("button", { name: "Actions for Courtyard" })
     );
@@ -13128,6 +13425,12 @@ export const ReordersGroupedAttractionsWithoutChangingTheHostClock: Story = {
       canvas.getByRole("textbox", { name: "End clock for Museum" })
     ).toHaveValue("09:45");
     await expect(members.getByText("Use the side door.")).toBeVisible();
+    await expect(members.getAllByText("Definite conflict:")).toHaveLength(1);
+    await expect(
+      within(members.getAllByRole("listitem")[1]).getByText(
+        "Definite conflict:"
+      )
+    ).toBeVisible();
   }
 };
 
@@ -13138,6 +13441,11 @@ export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
       const saved = groupedCompositionTimeline();
       const [host] = saved.days[0].entries;
       const [cafe, courtyard] = host.groupedAttractions ?? [];
+      cafe.workingHours = dailyWorkingHours({
+        opens: "11:00",
+        closes: "11:30"
+      });
+      courtyard.workingHours = dailyWorkingHours({ span: "00-24" });
       const returned = { ...cafe, place: "Rome" };
       saved.unscheduledAttractions = [
         { ...returned, attractionId: 9, name: "Market" },
@@ -13164,6 +13472,7 @@ export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
     const pool = within(
       await canvas.findByRole("region", { name: "Unscheduled attractions" })
     );
+    await expect(canvas.getByText("Definite conflict:")).toBeVisible();
     await user.click(pool.getByRole("button", { name: "Rome 1" }));
     await user.click(pool.getByRole("button", { name: "Florence 1" }));
     await user.click(
@@ -13187,6 +13496,9 @@ export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
     await expect(
       pool.getByRole("button", { name: "Florence 1" })
     ).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      canvas.queryByText("Definite conflict:")
+    ).not.toBeInTheDocument();
   }
 };
 
@@ -13303,6 +13615,19 @@ export const DragsAGroupedAttractionOntoAnotherEntry: Story = {
       const saved = groupedCompositionTimeline();
       const [host, destination] = saved.days[0].entries;
       const [cafe, courtyard] = host.groupedAttractions ?? [];
+      host.workingHours = dailyWorkingHours({
+        opens: "09:00",
+        closes: "09:40"
+      });
+      destination.workingHours = dailyWorkingHours({
+        opens: "11:00",
+        closes: "11:30"
+      });
+      cafe.workingHours = dailyWorkingHours({
+        opens: "09:35",
+        closes: "09:45"
+      });
+      courtyard.workingHours = dailyWorkingHours({ span: "00-24" });
       server.get(itineraryUrl, () => saved, { timing: 0 });
       server.post(
         `${entryUrl}/grouped-attractions/:attractionId/move-to-entry/:destinationEntryId`,
@@ -13330,7 +13655,18 @@ export const DragsAGroupedAttractionOntoAnotherEntry: Story = {
     const group = await canvas.findByRole("list", {
       name: "Grouped attractions on Museum"
     });
+    const museum = within(canvas.getByRole("listitem", { name: "Museum" }));
+    const garden = within(canvas.getByRole("listitem", { name: "Garden" }));
     const cafe = within(group).getAllByRole("listitem")[0];
+    await expect(
+      museum.getByText("Closes at 09:40. Planned end 09:45.")
+    ).toBeVisible();
+    await expect(
+      within(cafe).queryByText("Definite conflict:")
+    ).not.toBeInTheDocument();
+    await expect(
+      garden.queryByText("Definite conflict:")
+    ).not.toBeInTheDocument();
     dropItineraryItem(cafe, canvas.getByRole("button", { name: "Garden" }));
 
     const dialog = within(
@@ -13354,6 +13690,15 @@ export const DragsAGroupedAttractionOntoAnotherEntry: Story = {
     await expect(
       canvas.getByRole("textbox", { name: "End clock for Garden" })
     ).toHaveValue("11:35");
+    await expect(
+      museum.queryByText("Definite conflict:")
+    ).not.toBeInTheDocument();
+    await expect(
+      garden.getByText("Closes at 11:30. Planned end 11:35.")
+    ).toBeVisible();
+    await expect(
+      destination.getByText(/Closed throughout the host interval/)
+    ).toBeVisible();
     await expect(compositionWrites).toHaveBeenCalledTimes(1);
     await expect(compositionWrites).toHaveBeenCalledWith("42", "8", "43", "");
   }

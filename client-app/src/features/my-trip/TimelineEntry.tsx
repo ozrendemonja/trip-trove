@@ -44,7 +44,7 @@ import { transportModes } from "./ItineraryTransfer";
 import {
   entryWarningLabels,
   ItineraryWarning,
-  scheduledHoursRow,
+  scheduledHoursRows,
   WorkingHoursWarning
 } from "./ItineraryWarning";
 import { attractionImportance } from "./UnscheduledAttractions";
@@ -157,7 +157,9 @@ export function TimelineEntry({
   const [lockError, setLockError] = useState<string>();
   const [timingAnchor, setTimingAnchor] = useState<HTMLButtonElement>();
   const attraction = isAttractionEntry(entry);
-  const hoursWarning = scheduledHoursRow(entry);
+  const hoursWarning = attraction
+    ? scheduledHoursRows(entry).get(entry.attractionId)
+    : undefined;
   const isTransport = !attraction && entry.kind === "TRANSPORT";
   const mode =
     isTransport && entry.transport

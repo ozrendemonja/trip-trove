@@ -152,6 +152,7 @@ type LoadState = {
   tripId: number;
   data?: GetItineraryResponse;
   loading: boolean;
+  reconciling?: boolean;
   failed: boolean;
   newer?: boolean;
 };
@@ -189,6 +190,7 @@ interface ItineraryView {
   days: GetItineraryResponse["days"];
   unscheduledAttractions: GetItineraryResponse["unscheduledAttractions"];
   loading: boolean;
+  reconciling: boolean;
   failed: boolean;
   newer: boolean;
   scheduledEntries: ReadonlyMap<number, ScheduledEntryTarget>;
@@ -196,6 +198,7 @@ interface ItineraryView {
     protectDrafts?: boolean;
   }) => Promise<GetItineraryResponse | undefined>;
   checkForUpdates: () => Promise<GetItineraryResponse | undefined>;
+  refreshFromControls: () => void;
   measureDayRow: RefCallback<HTMLElement>;
   start: number;
   lastStart: number;
@@ -249,6 +252,7 @@ export const useItinerary = (
         tripId,
         data: previousData,
         loading: true,
+        reconciling: !protectDrafts,
         failed: previous?.tripId === tripId && previous.failed,
         newer: previous?.tripId === tripId && previous.newer
       }));
@@ -453,17 +457,26 @@ export const useItinerary = (
     focusItineraryTarget,
     workspace
   );
+  const refreshFromControls = (): void => {
+    if (timingEditing.pending?.recovery === "refresh") {
+      void timingEditing.inspect();
+    } else {
+      void checkForUpdates();
+    }
+  };
   const [dragged, setDragged] = useState<DraggedItineraryItem>();
   return {
     saved: current?.data,
     days,
     unscheduledAttractions: current?.data?.unscheduledAttractions ?? [],
     loading: current?.loading ?? true,
+    reconciling: current?.loading === true && current.reconciling === true,
     failed: current?.failed ?? false,
     newer: current?.newer ?? false,
     scheduledEntries,
     refresh,
     checkForUpdates,
+    refreshFromControls,
     measureDayRow,
     start,
     lastStart,
@@ -510,15 +523,7 @@ export const ItineraryDayPager = ({
   refreshBlocked: boolean;
 }): ReactElement | null => {
   const classes = useClasses();
-  const {
-    days,
-    checkForUpdates,
-    start,
-    lastStart,
-    visibleDays,
-    showDate,
-    dragged
-  } = itinerary;
+  const { days, start, lastStart, visibleDays, showDate, dragged } = itinerary;
   const hoverTimer = useRef<number | undefined>(undefined);
   const stopHover = useCallback(() => {
     window.clearTimeout(hoverTimer.current);
@@ -602,7 +607,7 @@ export const ItineraryDayPager = ({
         title="Refresh itinerary"
         disabledFocusable={refreshBlocked}
         onPointerDown={(event) => event.preventDefault()}
-        onClick={() => void checkForUpdates()}
+        onClick={itinerary.refreshFromControls}
       />
     </nav>
   );
@@ -614,6 +619,7 @@ export const ItineraryContent = ({
   attractionLocations,
   onReorderPool,
   prepareBlocked,
+  warningJumpBlocked,
   onPrepare,
   onEditTripData,
   onEditTripDates
@@ -623,6 +629,7 @@ export const ItineraryContent = ({
   attractionLocations: ReadonlyMap<number, LocationResponse>;
   onReorderPool: PrepareBoardHandle["reorderWithinColumn"];
   prepareBlocked: boolean;
+  warningJumpBlocked: boolean;
   onPrepare: () => void;
   onEditTripData: (attractionId: number) => void;
   onEditTripDates: (trigger: HTMLButtonElement) => void;
@@ -1394,7 +1401,9 @@ export const ItineraryContent = ({
                 disabledFocusable={!!pending.activity}
                 onClick={() => void timingEditing.inspect()}
               >
-                Inspect saved itinerary
+                {pending.recovery === "refresh"
+                  ? "Refresh"
+                  : "Inspect saved itinerary"}
               </Button>
             </MessageBarActions>
           </MessageBar>
@@ -1605,6 +1614,8 @@ export const ItineraryContent = ({
                       <Caption1>{weekday.format(date)}</Caption1>
                       <DayDateWithWarnings
                         day={day}
+                        onJump={focusItineraryTarget}
+                        jumpBlocked={warningJumpBlocked}
                         className={mergeClasses(
                           classes.dateNumber,
                           active && classes.activeDropDate

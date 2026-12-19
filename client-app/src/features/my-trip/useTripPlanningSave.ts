@@ -15,7 +15,7 @@ interface PlanningProposal {
   description: string;
   changes: TripPlanningChange[];
   allowRetryAfterRejection?: boolean;
-  onCommitted?: (change: TripPlanningChange) => void;
+  onCommitted?: (change: TripPlanningChange) => void | Promise<void>;
 }
 
 export interface PlanningFeedback {
@@ -51,7 +51,9 @@ export const useTripPlanningSave = (
     async (proposal: PlanningProposal): Promise<boolean> => {
       if (pending.current) return false;
       if (tripId === undefined || proposal.changes.length === 0) {
-        for (const change of proposal.changes) proposal.onCommitted?.(change);
+        for (const change of proposal.changes) {
+          await proposal.onCommitted?.(change);
+        }
         return true;
       }
       const release = workspace?.beginWrite();
@@ -77,7 +79,7 @@ export const useTripPlanningSave = (
             setFeedback(undefined);
             return false;
           }
-          proposal.onCommitted?.(change);
+          await proposal.onCommitted?.(change);
           completed++;
         }
         pending.current = false;

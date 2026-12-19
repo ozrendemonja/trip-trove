@@ -102,8 +102,10 @@ const unavailableCheckReason = (
     return "Inspect the saved itinerary to resolve the unconfirmed addition.";
   if (draft?.activity) return "Wait for the attraction save to finish.";
   if (draft) return "Finish or cancel adding the attraction first.";
-  if (itinerary.timingEditing.pending?.recovery)
+  if (itinerary.timingEditing.pending?.recovery === "unconfirmed")
     return "Inspect the saved timing before checking the itinerary.";
+  if (itinerary.timingEditing.pending?.recovery === "refresh")
+    return "Refresh the itinerary before checking it.";
   if (itinerary.timingEditing.pending)
     return "Wait for the timing edit to finish.";
   if (itinerary.dayNotes.draft?.recovery)
@@ -395,6 +397,13 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
   const refreshAfterBoardRemoval = useCallback(() => {
     void refreshItinerary();
   }, [refreshItinerary]);
+  const mayBeScheduled = (attractionId: number): boolean =>
+    !itinerary.saved || itinerary.scheduledEntries.has(attractionId);
+  const refreshAfterAttractionTimeSave = async (
+    attractionId: number
+  ): Promise<void> => {
+    if (mayBeScheduled(attractionId)) await refreshItinerary();
+  };
   const closeDateEditor = (): void => {
     setDateEditorTrigger(undefined);
     requestAnimationFrame(() => {
@@ -435,15 +444,25 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
       document.removeEventListener("visibilitychange", refreshWhenVisible);
   }, []);
 
-  const saving =
-    boardSave?.state === "saving" ||
-    !!boardSave?.refreshing ||
+  const savingItinerary =
     !!entryDraft?.activity ||
     !!check.activity ||
     !!pendingTimingEdit?.activity ||
     !!noteDraft?.activity ||
     itinerary.dayMove.activity ||
     itinerary.dayContentsRemoval.activity;
+  const saving =
+    savingItinerary || boardSave?.state === "saving" || !!boardSave?.refreshing;
+  const savingScheduledBoardChange =
+    boardSave?.state === "saving" &&
+    boardSave.proposal.changes.some((change) => {
+      if (change.type === "working-hours" || change.type === "visit-time") {
+        return mayBeScheduled(change.attractionId);
+      }
+      return (
+        "itineraryRemoval" in change && change.itineraryRemoval !== undefined
+      );
+    });
   const unconfirmed =
     !!boardSave?.unconfirmed ||
     !!entryDraft?.unconfirmed ||
@@ -453,6 +472,16 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     !!itinerary.dayMove.recovery ||
     !!itinerary.dayContentsRemoval.recovery ||
     !!unconfirmedDates;
+  const snapshotStatus = !itinerary.saved
+    ? undefined
+    : itinerary.failed ||
+        itinerary.newer ||
+        unconfirmed ||
+        check.requiresRefresh
+      ? "stale"
+      : savingItinerary || savingScheduledBoardChange || itinerary.reconciling
+        ? "previous"
+        : undefined;
   const hasPrepareChanges =
     boardMode === "prepare" && (prepareDraft.count > 0 || !!prepareDraft.error);
   const rejected =
@@ -469,6 +498,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
     itinerary.timingEditing.hasClockInputs ||
     !!entryDraft ||
     !!noteDraft;
+  const warningJumpBlocked = hasPlanningChanges || planningBlocked;
   const downloadUnavailableReason = (): string | undefined => {
     if (saving) return "Wait for the planning save to finish.";
     if (unconfirmed)
@@ -651,12 +681,13 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
                   saved={itinerary.saved}
                   failed={itinerary.failed}
                   loading={itinerary.loading}
+                  snapshotStatus={snapshotStatus}
                   showAction={itineraryOpen}
                   unavailableReason={checkUnavailableReason}
-                  jumpBlocked={hasPlanningChanges || planningBlocked}
+                  jumpBlocked={warningJumpBlocked}
                   check={check}
                   onJump={(target) => void changeMode("itinerary", target)}
-                  onRetry={() => void checkForUpdates()}
+                  onRetry={itinerary.refreshFromControls}
                 />
               }
               actions={
@@ -756,6 +787,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
               onReloadSavedPlanning={reloadSavedItinerary}
               onRefreshScheduledStatus={planOpen ? checkForUpdates : undefined}
               onItineraryEntriesRemoved={refreshAfterBoardRemoval}
+              onAttractionTimeSaved={refreshAfterAttractionTimeSave}
               onCitiesChange={setBoardCities}
               onPrepareDraftChange={setPrepareDraft}
               plan={
@@ -783,6 +815,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
                   Promise.resolve(false)
                 }
                 prepareBlocked={planningBlocked || check.locked}
+                warningJumpBlocked={warningJumpBlocked}
                 onEditTripData={(attractionId) =>
                   void changeMode("edit", { attractionId })
                 }

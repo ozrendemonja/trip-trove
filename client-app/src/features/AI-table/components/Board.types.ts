@@ -55,6 +55,7 @@ export interface BoardProps {
   onReloadSavedPlanning?: () => Promise<void>;
   onRefreshScheduledStatus?: () => Promise<unknown>;
   onItineraryEntriesRemoved?: () => void;
+  onAttractionTimeSaved?: (attractionId: number) => Promise<void>;
   onCitiesChange?: (cities: TouristDestination[]) => void;
   onPrepareDraftChange?: (draft: PrepareDraftState) => void;
   plan?: {

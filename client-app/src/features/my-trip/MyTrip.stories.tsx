@@ -2475,19 +2475,43 @@ export const WorkingHoursAcrossSkippedHour = clockChangeHoursStory("2027-03-28",
   )
 ]);
 
+const clockworkPrintRoom: GroupedAttraction = {
+  attractionId: 71,
+  name: "Clockwork print room",
+  category: "ART_MUSEUM",
+  infoFrom: "City guide",
+  attractionGroup: "SECONDARY",
+  mustVisit: false,
+  contributionMinutes: 20,
+  visitDuration: { minMinutes: 20, maxMinutes: 20 },
+  workingHours: dailyWorkingHours({ opens: "02:40", closes: "03:00" }),
+  warnings: []
+};
+
 export const WorkingHoursAcrossRepeatedHour = clockChangeHoursStory("2027-10-31", [
-  timedHoursVisit(
-    51,
-    "Clock gallery",
-    {
-      zone: belgrade,
-      start: "2027-10-31T02:30+02:00",
-      end: "2027-10-31T02:30+01:00",
-      repeatedStart: true,
-      repeatedEnd: true
-    },
-    dailyWorkingHours({ opens: "01:00", closes: "02:30" })
-  ),
+  {
+    ...timedHoursVisit(
+      51,
+      "Clock gallery",
+      {
+        zone: belgrade,
+        start: "2027-10-31T02:30+02:00",
+        end: "2027-10-31T02:30+01:00",
+        repeatedStart: true,
+        repeatedEnd: true
+      },
+      dailyWorkingHours({ opens: "01:00", closes: "02:30" })
+    ),
+    groupedAttractions: [
+      clockworkPrintRoom,
+      {
+        ...clockworkPrintRoom,
+        attractionId: 72,
+        name: "Clocktower archive",
+        workingHours: dailyWorkingHours({ opens: "01:00", closes: "01:15" })
+      }
+    ]
+  },
   timedHoursVisit(
     52,
     "Annex with a repeated closing",

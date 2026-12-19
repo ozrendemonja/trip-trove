@@ -33,10 +33,75 @@ Run the same backend validation used by CI:
 CI sets `TRIPTROVE_CONSOLE_LOG_LEVEL=WARN` for the Gradle build, keeping
 warnings and errors in test console output without changing local or file logging.
 
-The typed visit-duration work is pre-cutover. Its PostgreSQL columns and
-constraint are available only in the isolated integration-test changelog.
-Do not run this revision against a live database or deploy it by itself;
-the coordinated trip-facts cutover owns the production schema and conversion.
+### Reviewed trip-facts cutover
+
+Rehearse the [SQL changeset](src/main/resources/db/changelog/changes/0036-switch-reviewed-trip-facts.sql)
+on an isolated PostgreSQL 17 copy. It requires no application classes.
+The existing itinerary migration chain already needs PostgreSQL 15 or
+newer (`NULLS NOT DISTINCT` in `0030`). For a live deployment, first take a
+restorable backup and pause **all** trip writers (including the old app
+and any jobs or direct database writers). Keep writes paused through
+inventory, approval, migration and deployment of both the new backend and
+matching client.
+
+1. Export only the review inventory query from the paused database at
+   changeset `0035-retain-moved-itinerary-days`. From this directory, with
+   the intended database connection configured:
+
+   ```sh
+   sed -n '/^-- BEGIN REVIEW INVENTORY[[:space:]]*$/,/^-- END REVIEW INVENTORY[[:space:]]*$/p' \
+       src/main/resources/db/changelog/changes/0036-switch-reviewed-trip-facts.sql |
+       PGTZ=UTC PGOPTIONS='-c default_transaction_read_only=on' \
+       psql -X -v ON_ERROR_STOP=1 --csv > review.csv
+   ```
+
+   Save the output privately. It contains original facts, notes, affected
+   entries and separate `HOST` and `MEMBER` baselines.
+   `included_in_last_check` distinguishes the last check from the
+   scheduling baseline. Do not edit `scope`, `item_id` or `reviewed_source`.
+2. Fill in `decision` only after the traveller reviews the originals,
+   their proposed meanings and the affected uses. A previously approved
+   translation may be reused for identical meanings in the same context.
+   Both approval flags and both typed facts are required, even for an
+   explicit `null` (agreed absence). Never infer a historical value from
+   the current one. For example:
+
+   ```json
+   {"workingHoursApproved":true,"workingHours":null,"visitDurationApproved":true,"visitDuration":{"minMinutes":45,"maxMinutes":60}}
+   ```
+
+   An optional `"noteAppend":{"approved":true,"text":"Use the east door"}`
+   is only for a separately approved addition to a `CURRENT` row. It
+   appends to the existing note; historical-only wording is retained in
+   an independently reviewed baseline when its typed value is absent.
+3. In the application's database schema, stage the approved CSV in a
+   table restricted to the deployment operator and owned by the account
+   running Liquibase:
+
+   ```sql
+   CREATE TABLE trip_fact_cutover_review (
+       scope text NOT NULL CHECK (scope IN ('CURRENT', 'HOST', 'MEMBER')),
+       item_id bigint NOT NULL,
+       reviewed_source jsonb NOT NULL,
+       decision jsonb NOT NULL,
+       PRIMARY KEY (scope, item_id)
+   );
+   ```
+
+   For example, use psql's `\copy trip_fact_cutover_review FROM 'approved.csv' CSV HEADER`.
+   Do not commit the CSV, approvals or data dumps. A fresh database with
+   no trip attractions does not require the table.
+4. Start the new backend against the reviewed database with Liquibase
+   enabled. The changeset takes exclusive locks without waiting, matches
+   the entire inventory and validates the approved targets before modifying
+   any trip data. A failure rolls back the changeset and leaves the review
+   table available for investigation. Keep writes paused; investigate or
+   re-export and obtain new approval rather than bypassing a failed check.
+   On success, the old columns and staging table are removed, and subsequent
+   startups do not rerun the conversion. Verify the served API and client
+   before restoring access. If the deployment must be reversed, restore the
+   database backup together with the old backend and client before resuming
+   writes; the cutover cannot reconstruct the dropped text columns.
 
 ## Trip Planning Writes
 

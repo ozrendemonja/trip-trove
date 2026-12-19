@@ -7,7 +7,9 @@ import { dailyWorkingHours } from "../../data/workingHoursFixtures";
 import {
   formatWorkingWeek,
   parseWorkingWeek,
-  rankWorkingHours
+  rankWorkingHours,
+  resolveWorkingWeekDraft,
+  validateOpeningPeriod
 } from "../WorkingHours";
 
 test.each([
@@ -215,6 +217,71 @@ test.each(["20:00-00:00", "20:00-24:00", "20-00"])(
     );
   }
 );
+
+test.each([
+  {
+    name: "the opening minute",
+    period: { opens: "09:00", closes: "18:00", lastAdmission: "09:00" }
+  },
+  {
+    name: "the following morning in a Friday opening",
+    period: { opens: "20:00", closes: "02:00", lastAdmission: "01:00" }
+  },
+  {
+    name: "the last minute of an all-day opening",
+    period: { span: "00-24" as const, lastAdmission: "23:59" }
+  }
+])("keeps last admission at $name", ({ period }) => {
+  expect(validateOpeningPeriod(period)).toEqual({ period });
+});
+
+test.each([
+  {
+    name: "the closing minute",
+    period: { opens: "09:00", closes: "18:00", lastAdmission: "18:00" },
+    problem: { field: "lastAdmission", code: "admission-range" }
+  },
+  {
+    name: "seconds",
+    period: { opens: "09:00", closes: "18:00", lastAdmission: "17:00:30" },
+    problem: { field: "lastAdmission", code: "admission-clock" }
+  },
+  {
+    name: "an offset from closing",
+    period: {
+      opens: "09:00",
+      closes: "18:00",
+      lastAdmission: "30 min before closing"
+    },
+    problem: { field: "lastAdmission", code: "admission-clock" }
+  },
+  {
+    name: "a cutoff without an opening",
+    period: { lastAdmission: "17:00" },
+    problem: { field: "opens", code: "opening-clock" }
+  }
+])("rejects $name as last admission", ({ period, problem }) => {
+  expect(validateOpeningPeriod(period)).toEqual(problem);
+});
+
+test("keeps admission rules on the openings chosen in a touching or overlapping day", () => {
+  const week = {
+    ...dailyWorkingHours({ opens: "09:00", closes: "18:00" }).week,
+    FRIDAY: {
+      periods: [
+        { opens: "09:00", closes: "14:00", lastAdmission: "12:00" },
+        { opens: "13:00", closes: "16:00", lastAdmission: "13:30" },
+        { opens: "16:00", closes: "18:00", lastAdmission: "17:00" }
+      ]
+    }
+  };
+  const result = resolveWorkingWeekDraft(week);
+  expect(result.week?.FRIDAY.periods).toEqual([
+    { opens: "09:00", closes: "14:00", lastAdmission: "12:00" },
+    { opens: "13:00", closes: "16:00", lastAdmission: "13:30" },
+    { opens: "16:00", closes: "18:00", lastAdmission: "17:00" }
+  ]);
+});
 
 test.each([
   ["45", "45m", 45, 45],

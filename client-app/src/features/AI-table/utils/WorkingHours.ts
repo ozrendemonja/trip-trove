@@ -4,7 +4,7 @@ import type {
   WorkingHoursDto
 } from "../../../clients/manager";
 
-const weekdays = [
+export const weekdays = [
   "MONDAY",
   "TUESDAY",
   "WEDNESDAY",
@@ -13,8 +13,8 @@ const weekdays = [
   "SATURDAY",
   "SUNDAY"
 ] as const;
-type Weekday = (typeof weekdays)[number];
-type Week = WorkingHoursDto["week"];
+export type Weekday = (typeof weekdays)[number];
+export type WorkingWeek = WorkingHoursDto["week"];
 
 interface Parsed<T> {
   value: T;
@@ -78,25 +78,27 @@ function minutesAt(time: string): number {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 }
 
-function readPeriod(text: string): Parsed<OpeningPeriodDto> | undefined {
-  const whole = allDay.exec(text);
-  const range = whole ? undefined : timeRange.exec(text);
-  const matched = whole ?? range;
-  if (!matched) return;
+export type OpeningPeriodIssue =
+  | { field: "opens"; code: "opening-clock" }
+  | { field: "closes"; code: "closing-clock" | "equal-clocks" }
+  | { field: "lastAdmission"; code: "admission-clock" | "admission-range" };
+
+export function validateOpeningPeriod(
+  draft: OpeningPeriodDto
+): { period: OpeningPeriodDto } | OpeningPeriodIssue {
   let period: OpeningPeriodDto = { span: "00-24" };
   let start = 0;
   let end = dayMinutes;
-  if (range) {
-    const opens = readHoursClock(range[1]);
-    const closes = readHoursClock(range[2]);
-    if (
-      !opens ||
-      !closes ||
-      opens === "24:00" ||
-      opens === closes ||
-      /^[012]$/.test(range[2].trim())
-    )
-      return;
+  if (!draft.span) {
+    const opens = readHoursClock(draft.opens?.trim() ?? "");
+    if (!opens || opens === "24:00") {
+      return { field: "opens", code: "opening-clock" };
+    }
+    const closes = readHoursClock(draft.closes?.trim() ?? "");
+    if (!closes) return { field: "closes", code: "closing-clock" };
+    if (opens === closes) {
+      return { field: "closes", code: "equal-clocks" };
+    }
     start = minutesAt(opens);
     end = minutesAt(closes);
     if (end < start) end += dayMinutes;
@@ -104,18 +106,39 @@ function readPeriod(text: string): Parsed<OpeningPeriodDto> | undefined {
       period = { opens, closes: closes === "00:00" ? "24:00" : closes };
     }
   }
-  let rest = text.slice(matched[0].length).trimStart();
-  const admission = cutoff.exec(rest);
+  const admission = draft.lastAdmission?.trim();
   if (admission) {
-    const lastAdmission = readHoursClock(admission[1]);
-    if (!lastAdmission || lastAdmission === "24:00") return;
+    const lastAdmission = readHoursClock(admission);
+    if (!lastAdmission || lastAdmission === "24:00") {
+      return { field: "lastAdmission", code: "admission-clock" };
+    }
     let minute = minutesAt(lastAdmission);
     if (end > dayMinutes && minute < start) minute += dayMinutes;
-    if (minute < start || minute >= end) return;
+    if (minute < start || minute >= end) {
+      return { field: "lastAdmission", code: "admission-range" };
+    }
     period = { ...period, lastAdmission };
-    rest = rest.slice(admission[0].length).trimStart();
   }
-  return { value: period, rest };
+  return { period };
+}
+
+function readPeriod(text: string): Parsed<OpeningPeriodDto> | undefined {
+  const whole = allDay.exec(text);
+  const range = whole ? undefined : timeRange.exec(text);
+  const matched = whole ?? range;
+  if (!matched || (range && /^[012]$/.test(range[2].trim()))) return;
+  const rest = text.slice(matched[0].length).trimStart();
+  const admission = cutoff.exec(rest);
+  const result = validateOpeningPeriod({
+    ...(range ? { opens: range[1], closes: range[2] } : { span: "00-24" }),
+    lastAdmission: admission?.[1]
+  });
+  if ("period" in result) {
+    return {
+      value: result.period,
+      rest: admission ? rest.slice(admission[0].length).trimStart() : rest
+    };
+  }
 }
 
 function periodKey(period: OpeningPeriodDto): string {
@@ -222,7 +245,7 @@ function readRule(text: string): Parsed<WeekRule[]> | undefined {
   }
 }
 
-export function parseWorkingWeek(raw: string): Week | undefined {
+export function parseWorkingWeek(raw: string): WorkingWeek | undefined {
   let text = raw
     .trim()
     .replace(/\s+/g, " ")
@@ -272,12 +295,13 @@ function formatDayRule(day: WorkingDayDto): string {
   return sortedPeriods(day.periods).map(formatPeriod).join(" \u00b7 ");
 }
 
-function shortDay(day: Weekday): string {
-  return day[0] + day.slice(1, 3).toLowerCase();
+export function weekdayName(day: Weekday): string {
+  return day[0] + day.slice(1).toLowerCase();
 }
 
-function formatDays(days: readonly Weekday[]): string {
+export function formatWeekdays(days: readonly Weekday[]): string {
   if (days.length === weekdays.length) return "Every day";
+  const shortDay = (day: Weekday): string => weekdayName(day).slice(0, 3);
   const ranges: string[] = [];
   let first = 0;
   for (let last = 0; last < days.length; last++) {
@@ -293,29 +317,72 @@ function formatDays(days: readonly Weekday[]): string {
   return ranges.join(", ");
 }
 
-export function groupWorkingWeek(
-  week: Week
-): { days: string; hours: string }[] {
-  const groups = new Map<string, Weekday[]>();
-  for (const day of weekdays) {
-    const hours = formatDayRule(week[day]);
-    const days = groups.get(hours) ?? [];
-    days.push(day);
-    groups.set(hours, days);
-  }
-  return [...groups].map(([hours, days]) => ({
-    days: formatDays(days),
-    hours
-  }));
+export interface WorkingWeekGroup {
+  days: Weekday[];
+  hours: string;
 }
 
-export function formatWorkingWeek(week: Week): string {
-  const groups = groupWorkingWeek(week);
+function groupWeekdays(
+  describe: (day: Weekday) => { hours: string; key?: string }
+): WorkingWeekGroup[] {
+  const groups = new Map<string, WorkingWeekGroup>();
+  for (const day of weekdays) {
+    const { hours, key = hours } = describe(day);
+    const group = groups.get(key) ?? { days: [], hours };
+    group.days.push(day);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+type WorkingDayIssue =
+  { code: "missing-opening" } | (OpeningPeriodIssue & { opening: number });
+
+export type WorkingWeekIssue = WorkingDayIssue & { weekday: Weekday };
+
+function validateWorkingDay(
+  day: WorkingDayDto
+): { day: WorkingDayDto } | WorkingDayIssue {
+  if (day.state) return { day };
+  if (!day.periods?.length) return { code: "missing-opening" };
+  const periods: OpeningPeriodDto[] = [];
+  for (const [index, period] of day.periods.entries()) {
+    const result = validateOpeningPeriod(period);
+    if ("code" in result) return { ...result, opening: index };
+    periods.push(result.period);
+  }
+  return { day: { periods: sortedPeriods(periods) } };
+}
+
+export function resolveWorkingWeekDraft(draft: WorkingWeek): {
+  groups: WorkingWeekGroup[];
+  week?: WorkingWeek;
+  issues: WorkingWeekIssue[];
+} {
+  const week: WorkingWeek = {};
+  const issues: WorkingWeekIssue[] = [];
+  const groups = groupWeekdays((weekday) => {
+    const day = draft[weekday];
+    const result = validateWorkingDay(day);
+    if ("code" in result) {
+      issues.push({ ...result, weekday });
+      return { hours: "Check hours", key: JSON.stringify(day) };
+    }
+    week[weekday] = result.day;
+    return { hours: formatDayRule(result.day) };
+  });
+  return { groups, week: issues.length ? undefined : week, issues };
+}
+
+export function formatWorkingWeek(week: WorkingWeek): string {
+  const groups = groupWeekdays((key) => ({ hours: formatDayRule(week[key]) }));
   if (groups.length === 1) {
     const { hours } = groups[0];
     return hours === "Closed" || hours === "Unknown" ? `Daily ${hours}` : hours;
   }
-  return groups.map(({ days, hours }) => `${days} ${hours}`).join("; ");
+  return groups
+    .map(({ days, hours }) => `${formatWeekdays(days)} ${hours}`)
+    .join("; ");
 }
 
 export function formatWeeklyHours(hours?: WorkingHoursDto | null): string {

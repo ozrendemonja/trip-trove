@@ -569,6 +569,77 @@ test("Without unscheduled attractions, a readable keyboard route leads to Prepar
   ).toBeFocused();
 });
 
+test.describe("Day stamps on a 320px touch screen", () => {
+  test.use({ viewport: { width: 320, height: 800 }, hasTouch: true });
+
+  test("Keyboard and touch can correct the chosen opening without clipping the card", async ({
+    page
+  }) => {
+    await page.goto(
+      "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--saves-a-pasted-week-without-dropping-retained-rules&viewMode=story&embed=true"
+    );
+    await page.getByRole("button", { name: "Edit", exact: true }).tap();
+    const card = page.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: "Night Museum" })
+    });
+    const edit = card.getByTitle("Edit working hours");
+    await edit.focus();
+    await page.keyboard.press("Enter");
+    const line = card.getByRole("textbox", { name: "Working hours" });
+    await expect(line).toBeFocused();
+    await line.fill("Fri 09:00-14:00 @12:00, 13:00-18:00");
+    const detailsButton = card.getByRole("button", { name: "Details" });
+    await detailsButton.tap();
+    const details = card.getByRole("group", { name: "Working hours details" });
+    const friday = details.getByRole("button", { name: "Friday" });
+    await friday.focus();
+    await page.keyboard.press("Space");
+    const day = details.getByRole("group", { name: "Edit Friday" });
+
+    const options = day.getByRole("button", { name: "Options for Friday" });
+    await options.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("menuitem", { name: "Add opening" })
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(options).toBeFocused();
+    await expect(details).toBeVisible();
+
+    const first = day.getByRole("group", { name: "Opening 1" });
+    const second = day.getByRole("group", { name: "Opening 2" });
+    await second.getByRole("button", { name: "Add last admission" }).tap();
+    const cutoff = second.getByRole("textbox", { name: "Last admission" });
+    await expect(cutoff).toBeFocused();
+    await cutoff.fill("13:30");
+    await expect(
+      first.getByRole("textbox", { name: "Last admission" })
+    ).toHaveValue("12:00");
+    await expect(cutoff).toBeInViewport({ ratio: 1 });
+    expect(
+      await details.evaluate((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        return (
+          left >= 0 &&
+          right <= document.documentElement.clientWidth &&
+          el.scrollWidth <= el.clientWidth
+        );
+      })
+    ).toBe(true);
+
+    await detailsButton.tap();
+    await expect(details).toBeHidden();
+    await expect(
+      card.getByRole("button", {
+        name: "Save Mon-Thu, Sat-Sun Closed; Fri 09:00\u201314:00 @12:00 \u00b7 13:00\u201318:00 @13:30"
+      })
+    ).toBeEnabled();
+    await line.focus();
+    await page.keyboard.press("Escape");
+    await expect(edit).toBeFocused();
+  });
+});
+
 test("Each Prepare save confirmation lasts exactly six seconds", async ({
   page
 }) => {

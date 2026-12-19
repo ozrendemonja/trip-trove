@@ -20,8 +20,17 @@ import {
   type AttractionTimeEdit,
   type AttractionTimeField
 } from "../utils/AttractionTimes";
-import { groupWorkingWeek } from "../utils/WorkingHours";
+import {
+  formatWorkingWeek,
+  resolveWorkingWeekDraft,
+  weekdayName,
+  type WorkingWeek
+} from "../utils/WorkingHours";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
+import {
+  WorkingWeekDetails,
+  workingHoursIssueCopy
+} from "./WorkingWeekDetails";
 
 export const attractionTimeCopy = {
   "working-hours": {
@@ -67,6 +76,7 @@ export function AttractionTimeEditor({
   const [original, setOriginal] = useState<string>();
   const [copyFeedback, setCopyFeedback] = useState<string>();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [weekDraft, setWeekDraft] = useState<WorkingWeek>();
   const [noteAddition, setNoteAddition] = useState<string>();
   const reviewingNote = noteAddition !== undefined;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -77,8 +87,22 @@ export function AttractionTimeEditor({
   const suggestions =
     interpretation.kind === "suggestions" ? interpretation.suggestions : [];
   const ready = interpretation.kind === "ready" ? interpretation : undefined;
-  const value = ready?.value;
-  const week = ready?.edit.field === "working-hours" ? ready.edit.week : undefined;
+  const storedWeek = savedHours?.week;
+  const baseWeek =
+    ready?.edit.field === "working-hours"
+      ? storedWeek && draft === formatWorkingWeek(storedWeek)
+        ? storedWeek
+        : ready.edit.week
+      : undefined;
+  const week = weekDraft ?? baseWeek;
+  const checkedWeek = week ? resolveWorkingWeekDraft(week) : undefined;
+  const weekIssue = checkedWeek?.issues[0];
+  const edit: AttractionTimeEdit | undefined = weekDraft
+    ? checkedWeek?.week && { field: "working-hours", week: checkedWeek.week }
+    : ready?.edit;
+  const value = weekDraft
+    ? checkedWeek?.week && formatWorkingWeek(checkedWeek.week)
+    : ready?.value;
   const exceptionCount = Object.keys(savedHours?.exceptions ?? {}).length;
   const retainedRules = [
     savedHours?.season && "the seasonal change",
@@ -108,15 +132,25 @@ export function AttractionTimeEditor({
   }, [reviewingNote]);
 
   const cancelOnEscape = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+    if (
+      event.key === "Escape" &&
+      !event.nativeEvent.isComposing &&
+      !(
+        event.target instanceof Element && event.target.closest('[role="menu"]')
+      )
+    ) {
       event.preventDefault();
       event.stopPropagation();
       onCancel();
     }
   };
 
-  const replaceDraft = (text: string): void => {
+  const changeLine = (text: string): void => {
     setDraft(text);
+    setWeekDraft(undefined);
+  };
+  const replaceDraft = (text: string): void => {
+    changeLine(text);
     setCopyFeedback(undefined);
     inputRef.current?.focus();
   };
@@ -254,12 +288,12 @@ export function AttractionTimeEditor({
             placeholder={copy.label}
             disabled={disabled}
             value={draft}
-            onChange={(_, data) => setDraft(data.value)}
+            onChange={(_, data) => changeLine(data.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
               if (isShortcut("form.submit", keyComboFromEvent(event))) {
                 event.preventDefault();
-                if (!disabled && ready) onSave(ready.edit);
+                if (!disabled && edit) onSave(edit);
               }
             }}
           />
@@ -330,6 +364,13 @@ export function AttractionTimeEditor({
           )}
         </div>
       )}
+      {weekIssue && (
+        <Text block size={200} role="status" className="attraction-time-error">
+          {weekdayName(weekIssue.weekday)}:{" "}
+          {"opening" in weekIssue && `Opening ${weekIssue.opening + 1}: `}
+          {workingHoursIssueCopy[weekIssue.code]}
+        </Text>
+      )}
       <div className="attraction-time-actions">
         {suggestions.length === 1 && choices}
         {hasAccessCondition && onSaveNote && (
@@ -347,7 +388,7 @@ export function AttractionTimeEditor({
           size="small"
           className="attraction-time-confirm"
           disabled={disabled || !value}
-          onClick={() => ready && onSave(ready.edit)}
+          onClick={() => edit && onSave(edit)}
         >
           Save{" "}
           {value && (
@@ -383,16 +424,22 @@ export function AttractionTimeEditor({
           </Button>
         )}
       </div>
-      {week && (
+      {week && checkedWeek && (
         <div
           id={detailsId}
           role="group"
           aria-label="Working hours details"
           hidden={!detailsOpen}
         >
-          {detailsOpen && groupWorkingWeek(week).map(({ days, hours }) => (
-            <Text key={days} block size={200}>{days}: {hours}</Text>
-          ))}
+          <WorkingWeekDetails
+            key={draft}
+            week={week}
+            groups={checkedWeek.groups}
+            issues={checkedWeek.issues}
+            disabled={disabled}
+            onChange={setWeekDraft}
+            onUndo={weekDraft ? () => setWeekDraft(undefined) : undefined}
+          />
         </div>
       )}
     </div>

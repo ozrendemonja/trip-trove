@@ -275,6 +275,7 @@ interface Props {
   saved?: GetItineraryResponse;
   failed: boolean;
   loading: boolean;
+  snapshotStatus?: "previous" | "stale";
   showAction: boolean;
   unavailableReason?: string;
   jumpBlocked: boolean;
@@ -287,6 +288,7 @@ export function ItineraryCheckControls({
   saved,
   failed,
   loading,
+  snapshotStatus,
   showAction,
   unavailableReason,
   jumpBlocked,
@@ -319,6 +321,12 @@ export function ItineraryCheckControls({
       : undefined);
   const checkInput = { saved, failed, warnings: warnings.length };
   const summary = checkSummary(checkInput);
+  const snapshotNotice =
+    snapshotStatus === "stale"
+      ? "Previous itinerary may be out of date."
+      : snapshotStatus === "previous"
+        ? "Showing previous itinerary."
+        : undefined;
   // Any relevant change makes a checked itinerary "changed" again, so a
   // second check of a checked itinerary would confirm nothing new.
   const canCheck = showAction && saved?.checkState !== "MANUALLY_CHECKED";
@@ -392,6 +400,11 @@ export function ItineraryCheckControls({
             : warningCountLabel(warnings.length)}
         </Button>
       )
+    });
+  if (snapshotNotice)
+    actions.push({
+      key: "snapshot",
+      node: <Caption1 role="status">{snapshotNotice}</Caption1>
     });
   if (showAction && (check.activity || check.message))
     actions.push({
@@ -488,6 +501,11 @@ export function ItineraryCheckControls({
                   {summary.heading}
                 </Text>
                 <Text block>{summary.sentence}</Text>
+                {snapshotNotice && (
+                  <Caption1 block className={classes.hint}>
+                    {snapshotNotice}
+                  </Caption1>
+                )}
                 {summary.lastChecked && (
                   <Caption1 block className={classes.hint}>
                     {summary.lastChecked}
@@ -638,7 +656,10 @@ export function ItineraryCheckControls({
                     {warnings.length > 0 ? (
                       <WarningRows
                         rows={warnings}
-                        onJump={onJump}
+                        onJump={(target) => {
+                          setDetailsOpen(false);
+                          onJump(target);
+                        }}
                         jumpBlocked={jumpBlocked}
                       />
                     ) : (

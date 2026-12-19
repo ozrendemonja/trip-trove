@@ -211,6 +211,7 @@ const Board: React.FC<BoardProps> = ({
   onReloadSavedPlanning,
   onRefreshScheduledStatus,
   onItineraryEntriesRemoved,
+  onAttractionTimeSaved,
   onCitiesChange,
   onPrepareDraftChange,
   plan,
@@ -856,6 +857,9 @@ const Board: React.FC<BoardProps> = ({
               }))
             }))
           );
+          if (change.type === "working-hours" || change.type === "visit-time") {
+            return onAttractionTimeSaved?.(task.id);
+          }
         }
       });
     },
@@ -865,7 +869,8 @@ const Board: React.FC<BoardProps> = ({
       submitPlanning,
       correction,
       clearSaveError,
-      replaceSavedCities
+      replaceSavedCities,
+      onAttractionTimeSaved
     ]
   );
 

@@ -3,7 +3,6 @@ import {
   Caption1,
   Caption1Strong,
   CounterBadge,
-  DialogTrigger,
   Popover,
   PopoverSurface,
   PopoverTrigger,
@@ -16,7 +15,7 @@ import {
   QuestionCircle16Regular,
   Warning16Regular
 } from "@fluentui/react-icons";
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import type {
   AttractionEntry,
   GetItineraryResponse
@@ -39,12 +38,12 @@ type WarningSubject = {
   attractionId?: number;
   date: string;
   subject: string;
+  hostName?: string;
 };
 
 type HoursWarningRow = WarningSubject & {
   attractionId: number;
   alternativeId?: number;
-  hostName?: string;
   warning: "WORKING_HOURS";
   result: ScheduledHoursWarning;
 };
@@ -120,6 +119,7 @@ export const dayWarningRows = (day: Day): WarningRow[] =>
         attractionId: member.attractionId,
         date: day.date,
         subject: member.name,
+        hostName: entry.name,
         warning
       }))
     ) ?? []),
@@ -194,9 +194,7 @@ export function WarningRows({
           key={`${row.entryId}:${row.attractionId}:${row.warning}`}
         >
           <Text weight="semibold">{row.subject}</Text>
-          {row.warning === "WORKING_HOURS" && row.hostName && (
-            <Caption1>In {row.hostName}</Caption1>
-          )}
+          {row.hostName && <Caption1>In {row.hostName}</Caption1>}
           {showDate && <Caption1>{formatItineraryDate(row.date)}</Caption1>}
           {row.warning === "WORKING_HOURS" ? (
             <WorkingHoursWarning warning={row.result} />
@@ -206,25 +204,21 @@ export function WarningRows({
             </ItineraryWarning>
           )}
           {onJump && (
-            <DialogTrigger action="close" disableButtonEnhancement>
-              <Button
-                size="small"
-                disabledFocusable={jumpBlocked}
-                onClick={() =>
-                  onJump({
-                    date: row.date,
-                    entryId: row.entryId,
-                    focusAttractionId:
-                      row.warning === "WORKING_HOURS" &&
-                      row.hostName !== undefined
-                        ? row.attractionId
-                        : undefined
-                  })
-                }
-              >
-                Go to entry
-              </Button>
-            </DialogTrigger>
+            <Button
+              size="small"
+              aria-label={`Go to entry: ${row.subject}`}
+              disabledFocusable={jumpBlocked}
+              onClick={() =>
+                onJump({
+                  date: row.date,
+                  entryId: row.entryId,
+                  focusAttractionId:
+                    row.hostName !== undefined ? row.attractionId : undefined
+                })
+              }
+            >
+              Go to entry
+            </Button>
           )}
         </li>
       ))}
@@ -232,14 +226,15 @@ export function WarningRows({
   );
 }
 
-export function DayDateWithWarnings({
-  day,
-  className
-}: {
+type DayWarningProps = {
   day: Day;
   className: string;
-}): ReactElement {
-  const classes = useStyles();
+  onJump: (target: ItineraryTarget) => void;
+  jumpBlocked: boolean;
+};
+
+export function DayDateWithWarnings(props: DayWarningProps): ReactElement {
+  const { day, className } = props;
   const number = new Date(day.date).getUTCDate();
   const rows = dayWarningRows(day);
   if (!rows.length)
@@ -249,10 +244,28 @@ export function DayDateWithWarnings({
       </Text>
     );
 
+  return <DayWarningPopover {...props} number={number} rows={rows} />;
+}
+
+function DayWarningPopover({
+  day,
+  className,
+  onJump,
+  jumpBlocked,
+  number,
+  rows
+}: DayWarningProps & { number: number; rows: WarningRow[] }): ReactElement {
+  const classes = useStyles();
+  const [open, setOpen] = useState(false);
   const count = warningCountLabel(rows.length);
   const label = `${formatItineraryDate(day.date)}: ${count}`;
   return (
-    <Popover withArrow positioning="below">
+    <Popover
+      withArrow
+      positioning="below"
+      open={open}
+      onOpenChange={(_event, data) => setOpen(data.open)}
+    >
       <PopoverTrigger disableButtonEnhancement>
         <Button
           size="small"
@@ -280,7 +293,15 @@ export function DayDateWithWarnings({
         className={classes.details}
       >
         <Text weight="semibold">{count}</Text>
-        <WarningRows rows={rows} showDate={false} />
+        <WarningRows
+          rows={rows}
+          showDate={false}
+          jumpBlocked={jumpBlocked}
+          onJump={(target) => {
+            setOpen(false);
+            onJump(target);
+          }}
+        />
       </PopoverSurface>
     </Popover>
   );

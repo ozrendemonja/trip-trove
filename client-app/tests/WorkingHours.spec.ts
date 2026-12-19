@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 test.use({ timezoneId: "America/Los_Angeles" });
 
 const defaultStorybookUrl = "http://localhost:6006";
+const savedHoursStory =
+  "/iframe.html?id=features-my-trip-mytrip--reads-working-hours-on-saved-dates";
 
 test("Undated cards show complete hours when they fit and keep the full rules available", async ({
   page,
@@ -65,9 +67,7 @@ test("Dated hours follow the saved entry interval, not the browser date", async 
   baseURL
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(
-    `${baseURL ?? defaultStorybookUrl}/iframe.html?id=features-my-trip-mytrip--reads-working-hours-on-saved-dates`
-  );
+  await page.goto(`${baseURL ?? defaultStorybookUrl}${savedHoursStory}`);
   await page.getByRole("button", { name: "Itinerary", exact: true }).click();
   const row = (name: string) =>
     page.getByRole("listitem", { name, exact: true });
@@ -340,7 +340,9 @@ test("A grouped hours warning belongs to its alternative's start day and focuses
   const reason =
     "No uninterrupted opening for a 20-minute stay from Fri 25 Jun 23:30 to Sat 26 Jun 00:30.";
   await expect(warning.getByText(reason)).toBeVisible();
-  await warning.getByRole("button", { name: "Go to entry" }).click();
+  await warning
+    .getByRole("button", { name: "Go to entry: Print Gallery" })
+    .click();
 
   const day = page.getByRole("article", { name: friday });
   const alternative = day.getByRole("list", { name: "Alternative path" });
@@ -380,4 +382,68 @@ test("A grouped hours warning belongs to its alternative's start day and focuses
   const nextDay = page.getByRole("article", { name: saturday });
   await expect(nextDay).toBeVisible();
   await expect(nextDay.getByRole("button", { name: /warning/ })).toHaveCount(0);
+});
+
+test("Keyboard navigation reveals a warning on an off-screen alternative", async ({
+  page,
+  baseURL
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${baseURL ?? defaultStorybookUrl}${savedHoursStory}`);
+  await page.getByRole("button", { name: "Itinerary", exact: true }).click();
+  const date = "Wednesday, Jul 7, 2027";
+  await expect(page.getByRole("article", { name: date })).toHaveCount(0);
+
+  await page
+    .getByRole("button", { name: "10 warnings", exact: true })
+    .press("Enter");
+  const warnings = page.getByRole("tabpanel", { name: "Warnings (10)" });
+  await expect(warnings.getByRole("listitem")).toHaveCount(10);
+  const jump = warnings.getByRole("button", {
+    name: "Go to entry: Late visit"
+  });
+  await expect(jump).toBeVisible();
+  await jump.press("Enter");
+
+  const alternative = page
+    .getByRole("article", { name: date })
+    .getByRole("list", { name: "Alternative path" });
+  await expect(
+    alternative.getByRole("listitem", { name: "Late visit" })
+  ).toBeFocused();
+  await expect(
+    page.getByRole("dialog", { name: "Itinerary check details" })
+  ).toBeHidden();
+});
+
+test.describe("Touch navigation from a day warning", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("opens only that day's warnings and focuses the selected entry", async ({
+    page,
+    baseURL
+  }) => {
+    await page.goto(`${baseURL ?? defaultStorybookUrl}${savedHoursStory}`);
+    await page.getByRole("button", { name: "Itinerary", exact: true }).tap();
+    await page.getByRole("button", { name: "Day 1 of 13" }).tap();
+    const date = "Wednesday, Jul 7, 2027";
+    await page.getByRole("menuitem", { name: date }).tap();
+
+    const day = page.getByRole("article", { name: date });
+    const badge = `${date}: 2 warnings`;
+    await day.getByRole("button", { name: badge }).tap();
+    const warnings = page.getByRole("dialog", { name: badge });
+    await expect(warnings.getByRole("listitem")).toHaveCount(2);
+    const jump = warnings.getByRole("button", {
+      name: "Go to entry: Late visit"
+    });
+    await expect(jump).toBeVisible();
+    await jump.tap();
+
+    const alternative = day.getByRole("list", { name: "Alternative path" });
+    await expect(
+      alternative.getByRole("listitem", { name: "Late visit" })
+    ).toBeFocused();
+    await expect(warnings).toBeHidden();
+  });
 });

@@ -81,7 +81,17 @@ restores the line; only **Append to trip note** updates the note. After an
 unconfirmed save, reload saved planning before deciding whether to retry.
 
 Select the warning count on a date to see the affected attractions or
-transfers for that day. Hover over a timeline gap or tab to its **+** to add
+transfers for that day. The trip's warning count also includes days out of
+view. **Go to entry** shows the entry's day and focuses the affected
+attraction or transfer's starting entry. Warnings are separate from
+**Changes to check** and can remain after a manual check. While a change is
+being saved and the itinerary is reloading, the previous times and warnings
+remain visible. If the refresh fails, use **Refresh** to retry reading the
+saved itinerary.
+If the save itself couldn't be confirmed, inspect the saved result before
+retrying the change.
+
+Hover over a timeline gap or tab to its **+** to add
 a meal, transport or another item. On touchscreens the **+** stays visible.
 For an untimed reminder, use the day's **Add item > Day note...**. Once a
 note exists, select the pencil on the note (**Edit day note**) to change or

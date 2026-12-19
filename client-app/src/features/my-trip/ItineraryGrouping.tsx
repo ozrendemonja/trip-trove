@@ -46,7 +46,12 @@ import {
   TransfersToRemoveList,
   transfersForEntryRemoval
 } from "./ItineraryTransfer";
-import { entryWarningLabels, ItineraryWarning } from "./ItineraryWarning";
+import {
+  entryWarningLabels,
+  ItineraryWarning,
+  scheduledHoursRows,
+  WorkingHoursWarning
+} from "./ItineraryWarning";
 import { attractionImportance } from "./UnscheduledAttractions";
 import { elapsedMinutes, localClock } from "./itineraryClocks";
 import {
@@ -372,6 +377,7 @@ function GroupMemberRow({
   const classes = useClasses();
   const menuButton = useRef<HTMLButtonElement>(null);
   const { host, member } = item;
+  const hoursWarning = scheduledHoursRows(host).get(member.attractionId);
   const { Marker, Star, tone, label } = attractionImportance(member);
   const { interaction, nameButton } = useItineraryCard({
     item,
@@ -417,6 +423,7 @@ function GroupMemberRow({
             {entryWarningLabels[warning]}
           </ItineraryWarning>
         ))}
+        {hoursWarning && <WorkingHoursWarning warning={hoursWarning.result} />}
       </div>
       <Menu>
         <MenuTrigger disableButtonEnhancement>

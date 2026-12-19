@@ -21,10 +21,12 @@ import type {
   AttractionEntry,
   GetItineraryResponse
 } from "../../clients/manager";
+import type { ItineraryTarget } from "./Itinerary";
 import { clockDate } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
 import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
 import {
+  checkGroupedHours,
   checkScheduledHours,
   type ScheduledHoursWarning
 } from "./itineraryHoursCheck";
@@ -42,6 +44,7 @@ type WarningSubject = {
 type HoursWarningRow = WarningSubject & {
   attractionId: number;
   alternativeId?: number;
+  hostName?: string;
   warning: "WORKING_HOURS";
   result: ScheduledHoursWarning;
 };
@@ -50,53 +53,78 @@ export type WarningRow =
   (WarningSubject & { warning: EntryWarning }) | HoursWarningRow;
 
 // All warning surfaces share the same saved entry objects until a new read.
-const hoursRows = new WeakMap<AttractionEntry, HoursWarningRow | undefined>();
+const noHoursRows: ReadonlyMap<number, HoursWarningRow> = new Map();
+const hoursRows = new WeakMap<
+  AttractionEntry,
+  ReadonlyMap<number, HoursWarningRow>
+>();
 
-export function scheduledHoursRow(
+export function scheduledHoursRows(
   entry: ItineraryEntry
-): HoursWarningRow | undefined {
-  if (!isAttractionEntry(entry)) return;
-  if (hoursRows.has(entry)) return hoursRows.get(entry);
-  const result = checkScheduledHours(entry.workingHours, entry.timing);
-  const row: HoursWarningRow | undefined = result && {
+): ReadonlyMap<number, HoursWarningRow> {
+  if (!isAttractionEntry(entry)) return noHoursRows;
+  const cached = hoursRows.get(entry);
+  if (cached) return cached;
+
+  const rows = new Map<number, HoursWarningRow>();
+  const owner = {
     entryId: entry.entryId,
-    attractionId: entry.attractionId,
     alternativeId: entry.alternativeId,
-    date: clockDate(entry.timing.start),
-    subject: entry.name,
-    warning: "WORKING_HOURS",
-    result
+    date: clockDate(entry.timing.start)
   };
-  hoursRows.set(entry, row);
-  return row;
+  const hostWarning = checkScheduledHours(entry.workingHours, entry.timing);
+  if (hostWarning)
+    rows.set(entry.attractionId, {
+      ...owner,
+      attractionId: entry.attractionId,
+      subject: entry.name,
+      warning: "WORKING_HOURS",
+      result: hostWarning
+    });
+
+  for (const member of entry.groupedAttractions ?? []) {
+    const result = checkGroupedHours(
+      member.workingHours,
+      entry.timing,
+      member.contributionMinutes
+    );
+    if (result)
+      rows.set(member.attractionId, {
+        ...owner,
+        attractionId: member.attractionId,
+        subject: member.name,
+        hostName: entry.name,
+        warning: "WORKING_HOURS",
+        result
+      });
+  }
+  hoursRows.set(entry, rows);
+  return rows;
 }
 
 export const dayWarningRows = (day: Day): WarningRow[] =>
-  day.entries.flatMap((entry, index) => {
-    const hoursRow = scheduledHoursRow(entry);
-    return [
-      ...entry.warnings.map((warning) => ({
+  day.entries.flatMap((entry, index) => [
+    ...entry.warnings.map((warning) => ({
+      entryId: entry.entryId,
+      attractionId: isAttractionEntry(entry) ? entry.attractionId : undefined,
+      date: day.date,
+      subject:
+        warning === "MISSING_TRANSFER" && day.entries[index + 1]
+          ? `${entry.name} to ${day.entries[index + 1].name}`
+          : entry.name,
+      warning
+    })),
+    ...(entry.groupedAttractions?.flatMap((member) =>
+      member.warnings.map((warning) => ({
         entryId: entry.entryId,
-        attractionId: isAttractionEntry(entry) ? entry.attractionId : undefined,
+        attractionId: member.attractionId,
         date: day.date,
-        subject:
-          warning === "MISSING_TRANSFER" && day.entries[index + 1]
-            ? `${entry.name} to ${day.entries[index + 1].name}`
-            : entry.name,
+        subject: member.name,
         warning
-      })),
-      ...(entry.groupedAttractions?.flatMap((member) =>
-        member.warnings.map((warning) => ({
-          entryId: entry.entryId,
-          attractionId: member.attractionId,
-          date: day.date,
-          subject: member.name,
-          warning
-        }))
-      ) ?? []),
-      ...(hoursRow ? [hoursRow] : [])
-    ];
-  });
+      }))
+    ) ?? []),
+    ...scheduledHoursRows(entry).values()
+  ]);
 
 export const entryWarningLabels: Record<EntryWarning, string> = {
   PERMANENTLY_CLOSED: "Permanently closed",
@@ -154,7 +182,7 @@ export function WarningRows({
 }: {
   rows: WarningRow[];
   showDate?: boolean;
-  onJump?: (row: WarningRow) => void;
+  onJump?: (target: ItineraryTarget) => void;
   jumpBlocked?: boolean;
 }): ReactElement {
   const classes = useStyles();
@@ -166,6 +194,9 @@ export function WarningRows({
           key={`${row.entryId}:${row.attractionId}:${row.warning}`}
         >
           <Text weight="semibold">{row.subject}</Text>
+          {row.warning === "WORKING_HOURS" && row.hostName && (
+            <Caption1>In {row.hostName}</Caption1>
+          )}
           {showDate && <Caption1>{formatItineraryDate(row.date)}</Caption1>}
           {row.warning === "WORKING_HOURS" ? (
             <WorkingHoursWarning warning={row.result} />
@@ -179,7 +210,17 @@ export function WarningRows({
               <Button
                 size="small"
                 disabledFocusable={jumpBlocked}
-                onClick={() => onJump(row)}
+                onClick={() =>
+                  onJump({
+                    date: row.date,
+                    entryId: row.entryId,
+                    focusAttractionId:
+                      row.warning === "WORKING_HOURS" &&
+                      row.hostName !== undefined
+                        ? row.attractionId
+                        : undefined
+                  })
+                }
               >
                 Go to entry
               </Button>

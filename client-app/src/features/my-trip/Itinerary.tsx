@@ -159,6 +159,7 @@ type LoadState = {
 export interface ItineraryTarget {
   date: string;
   entryId?: number;
+  focusAttractionId?: number;
 }
 
 type ScheduledEntryTarget = ItineraryTarget & {
@@ -200,10 +201,7 @@ interface ItineraryView {
   lastStart: number;
   visibleDays: GetItineraryResponse["days"];
   showDate: (date: string) => void;
-  focusItineraryTarget: (
-    target: ItineraryTarget,
-    attractionId?: number
-  ) => void;
+  focusItineraryTarget: (target: ItineraryTarget) => void;
   dragged?: DraggedItineraryItem;
   setDragged: (item?: DraggedItineraryItem) => void;
   scheduling: ItineraryScheduling;
@@ -372,17 +370,18 @@ export const useItinerary = (
     tripId: number;
     id: string;
   }>();
-  const focusItineraryTarget = (
-    { date, entryId }: ItineraryTarget,
-    attractionId?: number
-  ): void => {
+  const focusItineraryTarget = ({
+    date,
+    entryId,
+    focusAttractionId
+  }: ItineraryTarget): void => {
     if (tripId === undefined) return;
     if (!open || !visibleDays.some((day) => day.date === date)) showDate(date);
     setFocusTarget({
       tripId,
       id:
-        attractionId !== undefined
-          ? attractionFactsTriggerId(attractionId)
+        focusAttractionId !== undefined
+          ? attractionFactsTriggerId(focusAttractionId)
           : entryId === undefined
             ? dayTargetId(date)
             : entryTargetId(entryId)
@@ -819,10 +818,10 @@ export const ItineraryContent = ({
     setMemberChoice(undefined);
     if (trigger?.isConnected) requestAnimationFrame(() => trigger.focus());
     else
-      focusItineraryTarget(
-        { date: host.timing.start.slice(0, 10) },
-        member.attractionId
-      );
+      focusItineraryTarget({
+        date: host.timing.start.slice(0, 10),
+        focusAttractionId: member.attractionId
+      });
   };
   const finishMemberChoice = (saved: GetItineraryResponse): void => {
     if (!memberChoice) return;
@@ -835,13 +834,11 @@ export const ItineraryContent = ({
     if (target && !target.date && "place" in target.attraction) {
       poolSections.reveal(target.attraction);
     }
-    focusItineraryTarget(
-      {
-        date: target?.date ?? host.timing.start.slice(0, 10),
-        entryId: host.entryId
-      },
-      target?.attraction.attractionId
-    );
+    focusItineraryTarget({
+      date: target?.date ?? host.timing.start.slice(0, 10),
+      entryId: host.entryId,
+      focusAttractionId: target?.attraction.attractionId
+    });
     setActionStatus(
       action === "edit-group-member-contribution"
         ? `${member.name}'s duration contribution updated.`
@@ -971,7 +968,10 @@ export const ItineraryContent = ({
             )
           : undefined;
         if (returned) poolSections.reveal(returned);
-        focusItineraryTarget({ date: day.date }, returned?.attractionId);
+        focusItineraryTarget({
+          date: day.date,
+          focusAttractionId: returned?.attractionId
+        });
         setActionStatus(
           isStayEndpoint(entry)
             ? `The stay at ${entry.name} was removed from the itinerary.`

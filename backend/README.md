@@ -33,20 +33,46 @@ Run the same backend validation used by CI:
 CI sets `TRIPTROVE_CONSOLE_LOG_LEVEL=WARN` for the Gradle build, keeping
 warnings and errors in test console output without changing local or file logging.
 
-### Reviewed trip-facts cutover
+### Automatic trip-facts cutover
 
-Rehearse the [SQL changeset](src/main/resources/db/changelog/changes/0036-switch-reviewed-trip-facts.sql)
-on an isolated PostgreSQL 17 copy. It requires no application classes.
-The existing itinerary migration chain already needs PostgreSQL 15 or
-newer (`NULLS NOT DISTINCT` in `0030`). For a live deployment, first take a
-restorable backup and pause **all** trip writers (including the old app
-and any jobs or direct database writers). Keep writes paused through
-inventory, approval, migration and deployment of both the new backend and
-matching client.
+Rehearse on an isolated PostgreSQL 17 copy. The itinerary migration chain
+requires PostgreSQL 15 or newer (`NULLS NOT DISTINCT` in `0030`). Before
+a live upgrade, take a restorable backup and pause **all** trip writers,
+including the old app, jobs and direct database writers. Keep writes paused
+until the new backend and matching client have both been verified.
 
-1. Export only the review inventory query from the paused database at
-   changeset `0035-retain-moved-itinerary-days`. From this directory, with
-   the intended database connection configured:
+Start the backend with Liquibase enabled. **No CSV or manual setup is
+needed for the approved values.** The [preparation changeset](src/main/resources/db/changelog/changes/0036-prepare-approved-trip-facts.sql)
+runs before the unchanged [switch](src/main/resources/db/changelog/changes/0036-switch-reviewed-trip-facts.sql).
+It matches each current fact and each host and grouped attraction's baseline
+independently against 34 exact working-hours spellings, 19 duration
+spellings and the two explicit nulls. `0m` is a brief stop, not absence.
+It never guesses units or edits notes. Preparation skips empty databases,
+databases already through the switch and any existing explicit review.
+
+An unknown spelling or missing fact key stops preparation without saving
+a review or changing trip data. The error identifies the field and record:
+`CURRENT` uses the trip attraction ID, `HOST` the itinerary entry ID and
+`MEMBER` the grouped attraction ID. Use the explicit review below for
+unrecognized values. Do not disable Liquibase or mark the switch as run.
+
+Preparation commits the review table separately. The switch rechecks it
+under exclusive locks and removes it on success. If the switch has not
+finished, keep writes paused and check `databasechangelog` for the ID
+`0036-prepare-approved-trip-facts`:
+
+- **Not recorded:** If an operator-supplied review was withdrawn, the next
+  startup can prepare the approved mappings automatically.
+- **Recorded:** Preparation will not run again. Keep `trip_fact_cutover_review`
+  in place and restart to reuse it. If the table is missing or stale, stage
+  a complete, freshly reviewed inventory below. Do not edit Liquibase history.
+
+#### Explicit review for exceptions
+
+1. Export only the review inventory query from the paused database after
+   `0035-retain-moved-itinerary-days` and before `0036-switch-reviewed-trip-facts`,
+   even if preparation has already run. From this directory, with the
+   intended database connection configured:
 
    ```sh
    sed -n '/^-- BEGIN REVIEW INVENTORY[[:space:]]*$/,/^-- END REVIEW INVENTORY[[:space:]]*$/p' \
@@ -89,8 +115,10 @@ matching client.
    ```
 
    For example, use psql's `\copy trip_fact_cutover_review FROM 'approved.csv' CSV HEADER`.
-   Do not commit the CSV, approvals or data dumps. A fresh database with
-   no trip attractions does not require the table.
+   If a review table already exists, replace its contents in a single
+   transaction instead of creating it again. A staged review must cover the
+   full inventory; automatic translations never fill gaps or override it.
+   Do not commit the CSV, approvals or data dumps.
 4. Start the new backend against the reviewed database with Liquibase
    enabled. The changeset takes exclusive locks without waiting, matches
    the entire inventory and validates the approved targets before modifying

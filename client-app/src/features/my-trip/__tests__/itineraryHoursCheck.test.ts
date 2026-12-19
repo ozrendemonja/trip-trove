@@ -7,6 +7,7 @@ import {
   checkScheduledHours,
   type ScheduledHoursWarning
 } from "../itineraryHoursCheck";
+import { formatDatedWorkingHours } from "../itineraryWorkingHours";
 
 const splitDay = dailyWorkingHours(
   { opens: "09:00", closes: "12:00" },
@@ -320,6 +321,168 @@ describe("working hours across local dates", () => {
       })
     ).toEqual(conflict("Closed on Mon 28 Jun."));
   });
+});
+
+describe("working hours across local clock changes", () => {
+  const zone = "Europe/Belgrade";
+  const ordinaryHours = dailyWorkingHours({ opens: "01:00", closes: "04:00" });
+  const skippedCutoff = {
+    opens: "01:00",
+    closes: "04:00",
+    lastAdmission: "02:30"
+  };
+  const skippedHourEnd = {
+    start: "2027-03-28T03:10+02:00",
+    end: "2027-03-28T03:20+02:00",
+    zone
+  };
+  const repeatedHour = {
+    start: "2027-10-31T02:30+02:00",
+    end: "2027-10-31T02:30+01:00",
+    zone
+  };
+  const secondHour = {
+    start: "2027-10-31T02:10+01:00",
+    end: "2027-10-31T02:20+01:00",
+    zone
+  };
+  const repeatedClosing = dailyWorkingHours({
+    opens: "01:00",
+    closes: "02:30"
+  });
+  const repeatedCutoff = dailyWorkingHours({
+    opens: "01:00",
+    closes: "04:00",
+    lastAdmission: "02:30"
+  });
+
+  it.each([
+    [
+      "an elapsed half hour across the spring jump",
+      ordinaryHours,
+      {
+        start: "2027-03-28T01:45+01:00",
+        end: "2027-03-28T03:15+02:00",
+        zone
+      },
+      undefined
+    ],
+    [
+      "a whole local spring day",
+      dailyWorkingHours({ span: "00-24" }),
+      {
+        start: "2027-03-28T00:00+01:00",
+        end: "2027-03-29T00:00+02:00",
+        zone
+      },
+      undefined
+    ],
+    [
+      "a nonexistent opening",
+      dailyWorkingHours({ opens: "02:30", closes: "04:00" }),
+      skippedHourEnd,
+      cannotVerify("Working hours uncertain on Sun 28 Mar, 03:10-03:20.")
+    ],
+    [
+      "a nonexistent cutoff independently of certain coverage",
+      dailyWorkingHours(skippedCutoff),
+      skippedHourEnd,
+      cannotVerify("Last admission cannot be verified for 03:10 on Sun 28 Mar.")
+    ],
+    [
+      "an unrestricted second period despite the nonexistent cutoff",
+      dailyWorkingHours(skippedCutoff, { opens: "03:00", closes: "04:00" }),
+      skippedHourEnd,
+      undefined
+    ],
+    [
+      "a proven closing conflict despite the nonexistent cutoff",
+      dailyWorkingHours(skippedCutoff),
+      { ...skippedHourEnd, end: "2027-03-28T04:15+02:00" },
+      {
+        kind: "conflict",
+        reasons: ["Closes at 04:00. Planned end 04:15."],
+        limits: ["Last admission cannot be verified for 03:10 on Sun 28 Mar."]
+      }
+    ],
+    [
+      "an elapsed hour between identical local clocks",
+      ordinaryHours,
+      repeatedHour,
+      undefined
+    ],
+    [
+      "a whole local autumn day",
+      dailyWorkingHours({ span: "00-24" }),
+      {
+        start: "2027-10-31T00:00+02:00",
+        end: "2027-11-01T00:00+01:00",
+        zone
+      },
+      undefined
+    ],
+    [
+      "a repeated closing at a second-hour stay",
+      repeatedClosing,
+      secondHour,
+      cannotVerify("Working hours uncertain on Sun 31 Oct, 02:10-02:20.")
+    ],
+    [
+      "a repeated cutoff independently of certain coverage",
+      repeatedCutoff,
+      secondHour,
+      cannotVerify("Last admission cannot be verified for 02:10 on Sun 31 Oct.")
+    ],
+    [
+      "a start after both occurrences of a repeated cutoff",
+      repeatedCutoff,
+      {
+        start: "2027-10-31T03:10+01:00",
+        end: "2027-10-31T03:20+01:00",
+        zone
+      },
+      conflict("Last admission 02:30. Planned start 03:10.")
+    ],
+    [
+      "an uncertain span between two occurrences of the same clock",
+      repeatedClosing,
+      repeatedHour,
+      cannotVerify(
+        "Working hours uncertain on Sun 31 Oct, 02:30 UTC+02:00 - 02:30 UTC+01:00."
+      )
+    ]
+  ])("checks %s", (_name, hours, timing, expected) => {
+    expect(checkScheduledHours(hours, timing)).toEqual(expected);
+  });
+});
+
+it.each(["24:00", "00:00"])(
+  "cannot verify a stay past the first midnight when a timed period closes at %s",
+  (closes) => {
+    expect(
+      checkScheduledHours(dailyWorkingHours({ opens: "20:00", closes }), {
+        start: "2027-11-06T23:30-04:00",
+        end: "2027-11-07T00:15-04:00",
+        zone: "America/Havana"
+      })
+    ).toEqual(
+      cannotVerify("Working hours uncertain on Sun 7 Nov, 00:00-00:15.")
+    );
+  }
+);
+
+it("shows a timed opening from the previous day when its closing midnight repeats", () => {
+  const hours: WorkingHoursDto = {
+    ...dailyWorkingHours({ opens: "20:00", closes: "24:00" }),
+    exceptions: { "2027-11-07": { state: "CLOSED" } }
+  };
+  const timing = {
+    start: "2027-11-07T00:05-04:00",
+    end: "2027-11-07T00:15-04:00",
+    zone: "America/Havana"
+  };
+
+  expect(formatDatedWorkingHours(hours, timing)).toBe("Sat 20:00 - Sun 00:00");
 });
 
 it("cannot verify a brief stop with no saved calendar", () => {

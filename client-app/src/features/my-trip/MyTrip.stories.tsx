@@ -2291,6 +2291,20 @@ function hoursVisit(
   end: string,
   workingHours?: WorkingHoursDto
 ): AttractionEntry {
+  return timedHoursVisit(
+    id,
+    name,
+    { zone: "Europe/Rome", start: `${start}+02:00`, end: `${end}+02:00` },
+    workingHours
+  );
+}
+
+function timedHoursVisit(
+  id: number,
+  name: string,
+  timing: AttractionEntry["timing"],
+  workingHours?: WorkingHoursDto
+): AttractionEntry {
   return {
     entryId: id,
     attractionId: id,
@@ -2302,7 +2316,7 @@ function hoursVisit(
     mustVisit: false,
     fixedStart: false,
     warnings: [],
-    timing: { zone: "Europe/Rome", start: `${start}+02:00`, end: `${end}+02:00` }
+    timing
   };
 }
 
@@ -2409,6 +2423,81 @@ export const ReadsWorkingHoursOnSavedDates: Story = {
     }
   }
 };
+
+const belgrade = "Europe/Belgrade";
+
+function clockChangeHoursStory(
+  date: string,
+  entries: AttractionEntry[]
+): Story {
+  return {
+    parameters: {
+      savedAttractions: SAVED_ATTRACTIONS,
+      trip: {
+        ...nightMuseumTrip,
+        tripName: "Belgrade",
+        fromDate: date,
+        toDate: date
+      },
+      configureTripServer: (server: Server) => {
+        const saved = itineraryFixture(date, date);
+        saved.timeZone = belgrade;
+        saved.days[0].entries = entries;
+        server.get(itineraryUrl, () => saved, { timing: 0 });
+      }
+    }
+  };
+}
+
+export const WorkingHoursAcrossSkippedHour = clockChangeHoursStory("2027-03-28", [
+  timedHoursVisit(
+    51,
+    "Morning gallery",
+    {
+      zone: belgrade,
+      start: "2027-03-28T01:45+01:00",
+      end: "2027-03-28T03:15+02:00"
+    },
+    dailyWorkingHours({ opens: "01:00", closes: "04:00" })
+  ),
+  timedHoursVisit(
+    52,
+    "Gallery with a skipped cutoff",
+    {
+      zone: belgrade,
+      start: "2027-03-28T03:20+02:00",
+      end: "2027-03-28T04:15+02:00"
+    },
+    dailyWorkingHours({ opens: "01:00", closes: "04:00", lastAdmission: "02:30" })
+  )
+]);
+
+export const WorkingHoursAcrossRepeatedHour = clockChangeHoursStory("2027-10-31", [
+  timedHoursVisit(
+    51,
+    "Clock gallery",
+    {
+      zone: belgrade,
+      start: "2027-10-31T02:30+02:00",
+      end: "2027-10-31T02:30+01:00",
+      repeatedStart: true,
+      repeatedEnd: true
+    },
+    dailyWorkingHours({ opens: "01:00", closes: "02:30" })
+  ),
+  timedHoursVisit(
+    52,
+    "Annex with a repeated closing",
+    {
+      zone: belgrade,
+      start: "2027-10-31T02:35+01:00",
+      end: "2027-10-31T02:45+01:00",
+      repeatedStart: true,
+      repeatedEnd: true
+    },
+    dailyWorkingHours({ opens: "01:00", closes: "02:50", lastAdmission: "01:30" })
+  )
+]);
 
 const hoursWarningMoveWrites = fn();
 const closedMonday = "2027-06-28";

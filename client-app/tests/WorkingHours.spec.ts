@@ -2,12 +2,15 @@ import { expect, test } from "@playwright/test";
 
 test.use({ timezoneId: "America/Los_Angeles" });
 
+const defaultStorybookUrl = "http://localhost:6006";
+
 test("Undated cards show complete hours when they fit and keep the full rules available", async ({
-  page
+  page,
+  baseURL
 }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto(
-    "http://localhost:6006/iframe.html?id=features-ai-table-components-board--reads-undated-working-hours"
+    `${baseURL ?? defaultStorybookUrl}/iframe.html?id=features-ai-table-components-board--reads-undated-working-hours`
   );
   const card = (name: string) =>
     page.getByRole("listitem").filter({
@@ -58,11 +61,12 @@ test("Undated cards show complete hours when they fit and keep the full rules av
 });
 
 test("Dated hours follow the saved entry interval, not the browser date", async ({
-  page
+  page,
+  baseURL
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(
-    "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--reads-working-hours-on-saved-dates"
+    `${baseURL ?? defaultStorybookUrl}/iframe.html?id=features-my-trip-mytrip--reads-working-hours-on-saved-dates`
   );
   await page.getByRole("button", { name: "Itinerary", exact: true }).click();
   const row = (name: string) =>
@@ -219,4 +223,91 @@ test("Dated hours follow the saved entry interval, not the browser date", async 
     .click();
   const unscheduled = page.getByRole("dialog", { name: "Unscheduled gallery" });
   await expect(unscheduled.getByText(/Wed Unknown/)).toBeVisible();
+});
+
+test("A skipped hour preserves saved clocks and shows proven closing before admission uncertainty", async ({
+  page,
+  baseURL
+}) => {
+  await page.goto(
+    `${baseURL ?? defaultStorybookUrl}/iframe.html?id=features-my-trip-mytrip--working-hours-across-skipped-hour`
+  );
+  await page.getByRole("button", { name: "Itinerary", exact: true }).click();
+  const main = page.getByRole("list", { name: "Main path" });
+  await expect(
+    main.getByRole("textbox", { name: /^Start clock for / })
+  ).toHaveCount(2);
+  const morning = main.getByRole("listitem", { name: "Morning gallery" });
+  await expect(
+    morning.getByRole("textbox", { name: "Start clock for Morning gallery" })
+  ).toHaveValue("01:45");
+  const morningEnd = morning.getByRole("textbox", {
+    name: "End clock for Morning gallery"
+  });
+  await expect(morningEnd).toHaveValue("03:15");
+  await expect(morningEnd).toHaveAccessibleDescription(
+    /Planned length: 30 min\./
+  );
+  await expect(
+    morning.getByText(/Definite conflict:|Cannot verify:/)
+  ).toHaveCount(0);
+
+  const later = main.getByRole("listitem", {
+    name: "Gallery with a skipped cutoff"
+  });
+  await expect(later.getByText("Definite conflict:")).toHaveCount(1);
+  await expect(
+    later.getByText("Closes at 04:00. Planned end 04:15.")
+  ).toBeVisible();
+  await expect(
+    later.getByText(
+      "Cannot verify: Last admission cannot be verified for 03:20 on Sun 28 Mar."
+    )
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("A repeated hour keeps both saved occurrences and only reports proven conflicts", async ({
+  page,
+  baseURL
+}) => {
+  await page.goto(
+    `${baseURL ?? defaultStorybookUrl}/iframe.html?id=features-my-trip-mytrip--working-hours-across-repeated-hour`
+  );
+  await page.getByRole("button", { name: "Itinerary", exact: true }).click();
+  const main = page.getByRole("list", { name: "Main path" });
+  await expect(
+    main.getByRole("textbox", { name: /^Start clock for / })
+  ).toHaveCount(2);
+  const gallery = main.getByRole("listitem", { name: "Clock gallery" });
+  await expect(
+    gallery.getByRole("textbox", { name: "Start clock for Clock gallery" })
+  ).toHaveValue("02:30");
+  const galleryEnd = gallery.getByRole("textbox", {
+    name: "End clock for Clock gallery"
+  });
+  await expect(galleryEnd).toHaveValue("02:30");
+  await expect(galleryEnd).toHaveAccessibleDescription(
+    /Planned length: 60 min\./
+  );
+  await expect(gallery.getByText("UTC+02:00", { exact: true })).toBeVisible();
+  await expect(gallery.getByText("UTC+01:00", { exact: true })).toBeVisible();
+  await expect(
+    gallery.getByText("Cannot verify:", { exact: true })
+  ).toHaveCount(1);
+  await expect(
+    gallery.getByText(
+      "Working hours uncertain on Sun 31 Oct, 02:30 UTC+02:00 - 02:30 UTC+01:00."
+    )
+  ).toBeVisible();
+
+  const annex = main.getByRole("listitem", {
+    name: "Annex with a repeated closing"
+  });
+  await expect(annex.getByText("Definite conflict:")).toHaveCount(1);
+  await expect(
+    annex.getByText("Entry is not possible at 02:35 on Sun 31 Oct.")
+  ).toBeVisible();
+  await expect(annex.getByText(/Closes at|Planned start/)).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

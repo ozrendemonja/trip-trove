@@ -1,6 +1,7 @@
 import {
   Button,
   Caption1,
+  Caption1Strong,
   CounterBadge,
   DialogTrigger,
   Popover,
@@ -8,50 +9,94 @@ import {
   PopoverTrigger,
   Text,
   makeStyles,
+  mergeClasses,
   tokens
 } from "@fluentui/react-components";
-import { Warning16Regular } from "@fluentui/react-icons";
-import type { ReactElement } from "react";
+import {
+  QuestionCircle16Regular,
+  Warning16Regular
+} from "@fluentui/react-icons";
+import type { ReactElement, ReactNode } from "react";
 import type {
   AttractionEntry,
   GetItineraryResponse
 } from "../../clients/manager";
+import { clockDate } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
-import { isAttractionEntry } from "./itineraryEntries";
+import { isAttractionEntry, type ItineraryEntry } from "./itineraryEntries";
+import {
+  checkScheduledHours,
+  type ScheduledHoursWarning
+} from "./itineraryHoursCheck";
 
 type EntryWarning = AttractionEntry["warnings"][number];
 type Day = GetItineraryResponse["days"][number];
 
-export type WarningRow = {
+type WarningSubject = {
   entryId: number;
   attractionId?: number;
   date: string;
   subject: string;
-  warning: EntryWarning;
 };
 
+type HoursWarningRow = WarningSubject & {
+  attractionId: number;
+  alternativeId?: number;
+  warning: "WORKING_HOURS";
+  result: ScheduledHoursWarning;
+};
+
+export type WarningRow =
+  (WarningSubject & { warning: EntryWarning }) | HoursWarningRow;
+
+// All warning surfaces share the same saved entry objects until a new read.
+const hoursRows = new WeakMap<AttractionEntry, HoursWarningRow | undefined>();
+
+export function scheduledHoursRow(
+  entry: ItineraryEntry
+): HoursWarningRow | undefined {
+  if (!isAttractionEntry(entry)) return;
+  if (hoursRows.has(entry)) return hoursRows.get(entry);
+  const result = checkScheduledHours(entry.workingHours, entry.timing);
+  const row: HoursWarningRow | undefined = result && {
+    entryId: entry.entryId,
+    attractionId: entry.attractionId,
+    alternativeId: entry.alternativeId,
+    date: clockDate(entry.timing.start),
+    subject: entry.name,
+    warning: "WORKING_HOURS",
+    result
+  };
+  hoursRows.set(entry, row);
+  return row;
+}
+
 export const dayWarningRows = (day: Day): WarningRow[] =>
-  day.entries.flatMap((entry, index) => [
-    ...entry.warnings.map((warning) => ({
-      entryId: entry.entryId,
-      attractionId: isAttractionEntry(entry) ? entry.attractionId : undefined,
-      date: day.date,
-      subject:
-        warning === "MISSING_TRANSFER" && day.entries[index + 1]
-          ? `${entry.name} to ${day.entries[index + 1].name}`
-          : entry.name,
-      warning
-    })),
-    ...(entry.groupedAttractions?.flatMap((member) =>
-      member.warnings.map((warning) => ({
+  day.entries.flatMap((entry, index) => {
+    const hoursRow = scheduledHoursRow(entry);
+    return [
+      ...entry.warnings.map((warning) => ({
         entryId: entry.entryId,
-        attractionId: member.attractionId,
+        attractionId: isAttractionEntry(entry) ? entry.attractionId : undefined,
         date: day.date,
-        subject: member.name,
+        subject:
+          warning === "MISSING_TRANSFER" && day.entries[index + 1]
+            ? `${entry.name} to ${day.entries[index + 1].name}`
+            : entry.name,
         warning
-      }))
-    ) ?? [])
-  ]);
+      })),
+      ...(entry.groupedAttractions?.flatMap((member) =>
+        member.warnings.map((warning) => ({
+          entryId: entry.entryId,
+          attractionId: member.attractionId,
+          date: day.date,
+          subject: member.name,
+          warning
+        }))
+      ) ?? []),
+      ...(hoursRow ? [hoursRow] : [])
+    ];
+  });
 
 export const entryWarningLabels: Record<EntryWarning, string> = {
   PERMANENTLY_CLOSED: "Permanently closed",
@@ -71,6 +116,9 @@ const useStyles = makeStyles({
     columnGap: tokens.spacingHorizontalXS,
     color: tokens.colorStatusWarningForeground3,
     "& svg": { flexShrink: 0 }
+  },
+  uncertain: {
+    color: tokens.colorNeutralForeground2
   },
   badge: {
     position: "absolute",
@@ -119,7 +167,13 @@ export function WarningRows({
         >
           <Text weight="semibold">{row.subject}</Text>
           {showDate && <Caption1>{formatItineraryDate(row.date)}</Caption1>}
-          <ItineraryWarning>{entryWarningLabels[row.warning]}</ItineraryWarning>
+          {row.warning === "WORKING_HOURS" ? (
+            <WorkingHoursWarning warning={row.result} />
+          ) : (
+            <ItineraryWarning>
+              {entryWarningLabels[row.warning]}
+            </ItineraryWarning>
+          )}
           {onJump && (
             <DialogTrigger action="close" disableButtonEnhancement>
               <Button
@@ -192,15 +246,42 @@ export function DayDateWithWarnings({
 }
 
 export function ItineraryWarning({
-  children
+  children,
+  uncertain = false
 }: {
-  children: string;
+  children: ReactNode;
+  uncertain?: boolean;
 }): ReactElement {
   const classes = useStyles();
+  const Icon = uncertain ? QuestionCircle16Regular : Warning16Regular;
   return (
-    <Caption1 className={classes.warning}>
-      <Warning16Regular aria-hidden />
+    <Caption1
+      className={mergeClasses(classes.warning, uncertain && classes.uncertain)}
+    >
+      <Icon aria-hidden />
       <span>{children}</span>
     </Caption1>
+  );
+}
+
+export function WorkingHoursWarning({
+  warning
+}: {
+  warning: ScheduledHoursWarning;
+}): ReactElement {
+  const classes = useStyles();
+  const conflict = warning.kind === "conflict";
+  return (
+    <ItineraryWarning uncertain={!conflict}>
+      <Caption1Strong>
+        {conflict ? "Definite conflict:" : "Cannot verify:"}
+      </Caption1Strong>{" "}
+      {(conflict ? warning.reasons : warning.limits).join(" ")}
+      {conflict && warning.limits.length > 0 && (
+        <Caption1 block className={classes.uncertain}>
+          Cannot verify: {warning.limits.join(" ")}
+        </Caption1>
+      )}
+    </ItineraryWarning>
   );
 }

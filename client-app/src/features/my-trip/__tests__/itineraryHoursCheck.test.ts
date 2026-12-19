@@ -1,0 +1,333 @@
+import type { WorkingHoursDto } from "../../../clients/manager";
+import {
+  dailyWorkingHours,
+  nightMuseumWorkingHours
+} from "../../AI-table/data/workingHoursFixtures";
+import {
+  checkScheduledHours,
+  type ScheduledHoursWarning
+} from "../itineraryHoursCheck";
+
+const splitDay = dailyWorkingHours(
+  { opens: "09:00", closes: "12:00" },
+  { opens: "14:00", closes: "17:00" }
+);
+
+const conflict = (...reasons: string[]): ScheduledHoursWarning => ({
+  kind: "conflict",
+  reasons,
+  limits: []
+});
+
+const cannotVerify = (...limits: string[]): ScheduledHoursWarning => ({
+  kind: "uncertain",
+  reasons: [],
+  limits
+});
+
+describe("working-hours coverage of a saved attraction entry", () => {
+  it.each([
+    [
+      "arrival before opening",
+      "08:50",
+      "09:10",
+      conflict("Closed on Tue 29 Jun, 08:50-09:00.")
+    ],
+    ["exactly from opening to closing", "09:00", "12:00", undefined],
+    [
+      "across the break",
+      "11:45",
+      "14:15",
+      conflict("Closed on Tue 29 Jun, 12:00-14:00.")
+    ],
+    [
+      "thirty seconds after closing",
+      "16:30:30",
+      "17:00:30",
+      conflict("Closes at 17:00. Planned end 17:00:30.")
+    ],
+    [
+      "a brief stop at closing",
+      "17:00",
+      "17:00",
+      conflict("Closed at 17:00 on Tue 29 Jun.")
+    ]
+  ])("checks %s", (_name, start, end, expected) => {
+    expect(
+      checkScheduledHours(splitDay, {
+        start: `2027-06-29T${start}+02:00`,
+        end: `2027-06-29T${end}+02:00`,
+        zone: "Europe/Rome"
+      })
+    ).toEqual(expected);
+  });
+});
+
+describe("last admission at the saved arrival", () => {
+  const mondayHours = dailyWorkingHours({
+    opens: "10:00",
+    closes: "18:00",
+    lastAdmission: "17:00"
+  });
+
+  it.each([
+    ["a brief stop at opening", "10:00", "10:00", undefined],
+    ["within the cutoff minute", "17:00:30", "17:45:30", undefined],
+    [
+      "after the cutoff",
+      "17:01",
+      "17:45",
+      conflict("Last admission 17:00. Planned start 17:01.")
+    ],
+    [
+      "after the cutoff on a brief stop",
+      "17:15",
+      "17:15",
+      conflict("Last admission 17:00. Planned start 17:15.")
+    ],
+    [
+      "late arrival and late departure",
+      "17:15",
+      "18:15",
+      conflict(
+        "Last admission 17:00. Planned start 17:15.",
+        "Closes at 18:00. Planned end 18:15."
+      )
+    ],
+    [
+      "arrival after closing",
+      "18:15",
+      "18:30",
+      conflict("Closed on Mon 5 Jul, 18:15-18:30.")
+    ]
+  ])("checks %s", (_name, start, end, expected) => {
+    expect(
+      checkScheduledHours(mondayHours, {
+        start: `2027-07-05T${start}+02:00`,
+        end: `2027-07-05T${end}+02:00`,
+        zone: "Europe/Rome"
+      })
+    ).toEqual(expected);
+  });
+
+  it.each([
+    [
+      "an overlapping period can admit even if the first period cannot",
+      dailyWorkingHours(
+        { opens: "09:00", closes: "14:00", lastAdmission: "12:00" },
+        { opens: "13:00", closes: "18:00", lastAdmission: "17:00" }
+      ),
+      "13:15",
+      "17:45"
+    ],
+    [
+      "an overlapping period with no cutoff can admit",
+      dailyWorkingHours(
+        { opens: "09:00", closes: "14:00", lastAdmission: "12:00" },
+        { opens: "13:00", closes: "18:00" }
+      ),
+      "13:15",
+      "17:45"
+    ],
+    [
+      "touching periods cover a stay without another admission",
+      dailyWorkingHours(
+        { opens: "09:00", closes: "13:00", lastAdmission: "12:30" },
+        { opens: "13:00", closes: "18:00", lastAdmission: "13:00" }
+      ),
+      "12:30",
+      "17:00"
+    ]
+  ])("%s", (_name, hours, start, end) => {
+    expect(
+      checkScheduledHours(hours, {
+        start: `2027-07-05T${start}+02:00`,
+        end: `2027-07-05T${end}+02:00`,
+        zone: "Europe/Rome"
+      })
+    ).toBeUndefined();
+  });
+
+  it("reports only the shared conclusion when arrival is either closed or past last admission", () => {
+    const hours = dailyWorkingHours({
+      opens: "01:00",
+      closes: "02:30",
+      lastAdmission: "01:30"
+    });
+
+    expect(
+      checkScheduledHours(hours, {
+        start: "2027-10-31T02:10+01:00",
+        end: "2027-10-31T02:20+01:00",
+        zone: "Europe/Belgrade"
+      })
+    ).toEqual({
+      kind: "conflict",
+      reasons: ["Entry is not possible at 02:10 on Sun 31 Oct."],
+      limits: ["Working hours uncertain on Sun 31 Oct, 02:10-02:20."]
+    });
+  });
+});
+
+describe("working hours across local dates", () => {
+  const acrossMidnight = {
+    start: "2027-07-07T23:30+02:00",
+    end: "2027-07-08T00:30+02:00",
+    zone: "Europe/Rome"
+  };
+  const extendedCalendar = (
+    exceptions: WorkingHoursDto["exceptions"]
+  ): WorkingHoursDto => ({
+    ...nightMuseumWorkingHours,
+    exceptions: { ...nightMuseumWorkingHours.exceptions, ...exceptions }
+  });
+  const afternoonOnly = { periods: [{ opens: "11:00", closes: "15:00" }] };
+  const untilMidnight = { periods: [{ opens: "20:00", closes: "24:00" }] };
+  const overnight = {
+    periods: [{ opens: "20:00", closes: "02:00", lastAdmission: "01:00" }]
+  };
+  const admissionBeforeMidnight = {
+    periods: [{ opens: "20:00", closes: "24:00", lastAdmission: "23:00" }]
+  };
+  const unconfirmed = "Working hours unconfirmed on Thu 8 Jul, 00:00-00:30.";
+
+  it.each([
+    [
+      "known closure and an unconfirmed half hour",
+      extendedCalendar({ "2027-07-07": afternoonOnly }),
+      {
+        kind: "conflict",
+        reasons: ["Closed on Wed 7 Jul, 23:30-24:00."],
+        limits: [unconfirmed]
+      }
+    ],
+    [
+      "only the unconfirmed half hour",
+      extendedCalendar({ "2027-07-07": untilMidnight }),
+      cannotVerify(unconfirmed)
+    ],
+    [
+      "confirmed coverage over the boundary",
+      extendedCalendar({
+        "2027-07-07": untilMidnight,
+        "2027-07-08": { periods: [{ opens: "00:00", closes: "00:30" }] }
+      }),
+      undefined
+    ]
+  ])("checks %s on a trip extension", (_name, hours, expected) => {
+    expect(checkScheduledHours(hours, acrossMidnight)).toEqual(expected);
+  });
+
+  it.each([
+    ["00:00", undefined],
+    [
+      "00:01",
+      cannotVerify("Working hours unconfirmed on Thu 8 Jul, 00:00-00:01.")
+    ]
+  ])(
+    "checks an entry ending at %s across the date boundary",
+    (end, expected) => {
+      expect(
+        checkScheduledHours(extendedCalendar({ "2027-07-07": untilMidnight }), {
+          ...acrossMidnight,
+          end: `2027-07-08T${end}+02:00`
+        })
+      ).toEqual(expected);
+    }
+  );
+
+  it.each([
+    ["22:45", cannotVerify(unconfirmed)],
+    [
+      "23:15",
+      {
+        kind: "conflict",
+        reasons: ["Last admission 23:00. Planned start 23:15."],
+        limits: [unconfirmed]
+      }
+    ]
+  ])(
+    "checks admission at %s independently of unconfirmed coverage after midnight",
+    (start, expected) => {
+      expect(
+        checkScheduledHours(
+          extendedCalendar({ "2027-07-07": admissionBeforeMidnight }),
+          { ...acrossMidnight, start: `2027-07-07T${start}+02:00` }
+        )
+      ).toEqual(expected);
+    }
+  );
+
+  it("does not assume usual hours outside confirmed dates", () => {
+    expect(
+      checkScheduledHours(extendedCalendar({ "2027-07-07": afternoonOnly }), {
+        ...acrossMidnight,
+        start: "2027-07-08T11:00+02:00",
+        end: "2027-07-08T12:00+02:00"
+      })
+    ).toEqual(
+      cannotVerify("Working hours unconfirmed on Thu 8 Jul, 11:00-12:00.")
+    );
+  });
+
+  it.each([
+    [
+      "the recorded night covers and admits",
+      extendedCalendar({ "2027-07-07": overnight }),
+      "00:45",
+      undefined
+    ],
+    [
+      "the recorded night covers and admits even if the new day is closed",
+      extendedCalendar({
+        "2027-07-07": overnight,
+        "2027-07-08": { state: "CLOSED" }
+      }),
+      "00:45",
+      undefined
+    ],
+    [
+      "other openings may still admit",
+      extendedCalendar({ "2027-07-07": overnight }),
+      "01:15",
+      cannotVerify("Last admission cannot be verified for 01:15 on Thu 8 Jul.")
+    ],
+    [
+      "the recorded night is past last admission and no other openings exist",
+      extendedCalendar({
+        "2027-07-07": overnight,
+        "2027-07-08": { state: "CLOSED" }
+      }),
+      "01:15",
+      conflict("Last admission 01:00. Planned start 01:15.")
+    ]
+  ])("checks a continuation when %s", (_name, hours, start, expected) => {
+    expect(
+      checkScheduledHours(hours, {
+        start: `2027-07-08T${start}+02:00`,
+        end: "2027-07-08T01:45+02:00",
+        zone: "Europe/Rome"
+      })
+    ).toEqual(expected);
+  });
+
+  it("checks Monday in the entry zone, even while still Sunday elsewhere", () => {
+    expect(
+      checkScheduledHours(nightMuseumWorkingHours, {
+        start: "2027-06-28T09:30+09:00",
+        end: "2027-06-28T10:00+09:00",
+        zone: "Asia/Tokyo"
+      })
+    ).toEqual(conflict("Closed on Mon 28 Jun."));
+  });
+});
+
+it("cannot verify a brief stop with no saved calendar", () => {
+  expect(
+    checkScheduledHours(undefined, {
+      start: "2027-07-08T12:00+02:00",
+      end: "2027-07-08T12:00+02:00",
+      zone: "Europe/Rome"
+    })
+  ).toEqual(cannotVerify("Working hours not recorded for Thu 8 Jul."));
+});

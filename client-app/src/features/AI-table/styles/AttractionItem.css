@@ -19,8 +19,18 @@
 .catalogue-tip-text { white-space: pre-line; }
 .attraction-hours { font-size: 0.7rem; color: var(--colorNeutralForeground1); display: flex; align-items: center; gap: var(--spacingHorizontalSNudge); flex-wrap: wrap; }
 .hours-separator { color: var(--colorNeutralForeground2); }
-.attraction-time-segment { display: inline-flex; align-items: center; gap: var(--spacingHorizontalXS); min-width: 0; }
+.attraction-time-segment { display: inline-flex; align-items: center; gap: var(--spacingHorizontalXS); min-width: 0; max-width: 100%; }
 .attraction-time-value { overflow-wrap: anywhere; }
+.board-hours-reading { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
+.board-hours-reading > * { grid-area: 1 / 1; }
+.board-hours-reading .fui-Link { font: inherit; text-align: start; overflow-wrap: anywhere; }
+/* Measure the full line without its wrapping or the visible summary changing the fit. */
+.board-hours-probe { visibility: hidden; white-space: nowrap; overflow: hidden; height: 0; }
+.board-hours-probe::before { content: attr(data-hours); }
+.board-hours-rules { max-inline-size: min(26rem, calc(100vw - 2rem)); max-block-size: 65vh; overflow: auto; overflow-wrap: anywhere; }
+.board-hours-rules dl { margin: 0; }
+.board-hours-rules dd { margin: 0 0 var(--spacingVerticalS); }
+.board-hours-rules dd:last-child { margin-block-end: 0; }
 .attraction-time-editor { flex: 1 1 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacingVerticalXS); }
 .attraction-time-input-row, .attraction-time-actions, .attraction-time-suggestions { display: flex; gap: var(--spacingHorizontalXS); }
 .attraction-time-input-row .attraction-time-input { flex: 1; min-width: 0; }

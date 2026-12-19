@@ -1245,6 +1245,7 @@ export const ItineraryContent = ({
         <AttractionFactsDialog
           key={factsAttraction.attractionId}
           attraction={factsAttraction}
+          timing={factsLocation.timing}
           mealMember={factsLocation.mealMember}
           importance={attractionImportance(factsAttraction).label}
           editing={timingEditing}

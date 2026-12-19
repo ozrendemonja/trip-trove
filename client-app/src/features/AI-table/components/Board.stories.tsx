@@ -2,9 +2,15 @@ import { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import Board from "./Board";
 import { initialCities } from "../data/initialCities";
+import {
+  dailyWorkingHours,
+  nightMuseumWorkingHours
+} from "../data/workingHoursFixtures";
 import type { VisitHistoryMap } from "../utils/Mapper";
 import {
   BoardWithHeader,
+  makeAttraction,
+  reviewBoard,
   setupUser,
   styleDecorator,
   tripBoard,
@@ -78,6 +84,33 @@ export const Empty: Story = {
 export const SingleCity: Story = {
   args: {
     initialCities: [initialCities[0]]
+  }
+};
+
+const galleryHours = dailyWorkingHours({
+  opens: "09:00",
+  closes: "17:00",
+  lastAdmission: "16:30"
+});
+
+export const ReadsUndatedWorkingHours: Story = {
+  args: {
+    initialCities: reviewBoard([
+      { ...makeAttraction(1, "Night Museum"), workingHours: nightMuseumWorkingHours },
+      {
+        ...makeAttraction(2, "Gallery"),
+        workingHours: {
+          ...galleryHours,
+          week: {
+            ...galleryHours.week,
+            MONDAY: {
+              periods: [{ opens: "09:00", closes: "17:00", lastAdmission: "16:00" }]
+            }
+          }
+        }
+      },
+      makeAttraction(3, "Old Square")
+    ])
   }
 };
 

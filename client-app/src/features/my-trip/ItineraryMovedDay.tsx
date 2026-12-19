@@ -12,7 +12,7 @@ import type {
   MovedDayClockChange,
   MovedDayStayChange
 } from "../../clients/manager";
-import { formatWeeklyHours, isAlwaysOpen } from "../AI-table/utils/WorkingHours";
+import { isAlwaysOpen } from "../AI-table/utils/WorkingHours";
 import { transferLabel, transportModes } from "./ItineraryTransfer";
 import { clockOffset, localClock, utcOffsetLabel } from "./itineraryClocks";
 import {
@@ -26,6 +26,7 @@ import {
   isAttractionEntry,
   type ItineraryAlternative
 } from "./itineraryEntries";
+import { formatDatedWorkingHours } from "./itineraryWorkingHours";
 
 type Day = GetItineraryResponse["days"][number];
 type RecheckRow = { key: string; label: string };
@@ -42,7 +43,8 @@ const useStyles = makeStyles({
     gap: tokens.spacingVerticalXXS,
     margin: 0,
     paddingInlineStart: tokens.spacingHorizontalL,
-    whiteSpace: "pre-wrap"
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere"
   },
   showDay: {
     alignSelf: "start",
@@ -124,7 +126,7 @@ function recheckRows(
         if (attraction.workingHours && !isAlwaysOpen(attraction.workingHours)) {
           rows.push({
             key: `hours-${attraction.attractionId}`,
-            label: `${attraction.name}: ${formatWeeklyHours(attraction.workingHours)}`
+            label: `${attraction.name}: ${formatDatedWorkingHours(attraction.workingHours, entry.timing)}`
           });
         }
       }
@@ -234,7 +236,9 @@ export function ItineraryMovedDay({
           )}
           {rows.length > 0 && (
             <>
-              <Caption1Strong>Recheck for {weekday}</Caption1Strong>
+              <Caption1Strong>
+                Recheck for {formatShortItineraryDate(day.date)}
+              </Caption1Strong>
               <ul className={classes.list}>
                 {rows.map(({ key, label }) => (
                   <li key={key}>

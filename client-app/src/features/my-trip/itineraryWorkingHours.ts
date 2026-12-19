@@ -33,6 +33,47 @@ interface DatedHoursReading {
   openings: DatedOpening[];
 }
 
+export interface DatedHoursCopy {
+  prefix: string;
+  dateLabel: (date: string) => string;
+  overnightDay: (date: string, includeDates: boolean) => string;
+  lastAdmission: string;
+  closedLine: string;
+  closedOn: (label: string) => string;
+  uncertain: Record<
+    "unknown" | "unconfirmed",
+    {
+      single: string;
+      dated: (label: string) => string;
+      otherOpenings: (label: string) => string;
+    }
+  >;
+}
+
+const timelineCopy: DatedHoursCopy = {
+  prefix: "",
+  dateLabel: formatShortHoursDate,
+  overnightDay: (date, includeDates) =>
+    includeDates
+      ? formatShortItineraryDate(date)
+      : formatItineraryWeekday(date).slice(0, 3),
+  lastAdmission: "last admission",
+  closedLine: "Closed",
+  closedOn: (label) => `${label} closed`,
+  uncertain: {
+    unknown: {
+      single: "Hours unknown",
+      dated: (label) => `${label} hours unknown`,
+      otherOpenings: (label) => `other openings on ${label} unknown`
+    },
+    unconfirmed: {
+      single: "Hours unconfirmed for this date",
+      dated: (label) => `${label} hours unconfirmed`,
+      otherOpenings: (label) => `other openings on ${label} unconfirmed`
+    }
+  }
+};
+
 function adjacentDate(date: string, offset: number): string {
   const day = new Date(date);
   day.setUTCDate(day.getUTCDate() + offset);
@@ -113,20 +154,13 @@ export function resolveDatedWorkingHours(
   return readings;
 }
 
-function weekdayClock(
-  { date, clock }: LocalMinute,
-  includeDate = false
-): string {
-  const day = includeDate
-    ? formatShortItineraryDate(date)
-    : formatItineraryWeekday(date).slice(0, 3);
-  return `${day} ${clock}`;
-}
-
 function formatOpening(
   { start, end, lastAdmission, kind }: DatedOpening,
-  includeDates: boolean
+  includeDates: boolean,
+  copy: DatedHoursCopy
 ): string {
+  const weekdayClock = ({ date, clock }: LocalMinute, full: boolean): string =>
+    `${copy.overnightDay(date, full)} ${clock}`;
   const closing = kind === "until-midnight" ? "24:00" : end.clock;
   const span =
     kind === "all-day"
@@ -136,25 +170,28 @@ function formatOpening(
         : `${start.clock}-${closing}`;
   const admission =
     lastAdmission &&
-    (kind === "overnight" ? weekdayClock(lastAdmission) : lastAdmission.clock);
-  return admission ? `${span} (last admission ${admission})` : span;
+    (kind === "overnight"
+      ? weekdayClock(lastAdmission, false)
+      : lastAdmission.clock);
+  return admission ? `${span} (${copy.lastAdmission} ${admission})` : span;
 }
 
 export function formatDatedWorkingHours(
   hours: WorkingHoursDto,
-  timing: Interval
+  timing: Interval,
+  copy = timelineCopy
 ): string {
   const readings = resolveDatedWorkingHours(hours, timing);
   const multipleDates = readings.length > 1;
   const shown = new Set<DatedOpening>();
   const lines: string[] = [];
   for (const { date, startingState, openings } of readings) {
-    const dateLabel = formatShortHoursDate(date);
+    const dateLabel = copy.dateLabel(date);
     let labelledSameDay = false;
     for (const opening of openings) {
       if (shown.has(opening)) continue;
       shown.add(opening);
-      const text = formatOpening(opening, multipleDates);
+      const text = formatOpening(opening, multipleDates, copy);
       if (multipleDates && opening.kind !== "overnight" && !labelledSameDay) {
         lines.push(`${dateLabel} ${text}`);
         labelledSameDay = true;
@@ -163,19 +200,15 @@ export function formatDatedWorkingHours(
       }
     }
     if (startingState === "closed" && !openings.length) {
-      lines.push(multipleDates ? `${dateLabel} closed` : "Closed");
+      if (!multipleDates) return copy.closedLine;
+      lines.push(copy.closedOn(dateLabel));
     }
     if (startingState === "unknown" || startingState === "unconfirmed") {
-      if (openings.length)
-        lines.push(`other openings on ${dateLabel} ${startingState}`);
-      else if (multipleDates) lines.push(`${dateLabel} hours ${startingState}`);
-      else
-        lines.push(
-          startingState === "unknown"
-            ? "Hours unknown"
-            : "Hours unconfirmed for this date"
-        );
+      const wording = copy.uncertain[startingState];
+      if (openings.length) lines.push(wording.otherOpenings(dateLabel));
+      else if (multipleDates) lines.push(wording.dated(dateLabel));
+      else lines.push(wording.single);
     }
   }
-  return lines.join("; ");
+  return `${copy.prefix}${lines.join("; ")}`;
 }

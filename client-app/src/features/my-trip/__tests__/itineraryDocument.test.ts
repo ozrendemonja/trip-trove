@@ -3,9 +3,13 @@ import type {
   AttractionEntry,
   GetItineraryResponse,
   ItineraryDayStatisticsResponse,
-  TypedItineraryEntryResponse
+  TypedItineraryEntryResponse,
+  WorkingHoursDto
 } from "../../../clients/manager";
-import { dailyWorkingHours } from "../../AI-table/data/workingHoursFixtures";
+import {
+  dailyWorkingHours,
+  nightMuseumWorkingHours
+} from "../../AI-table/data/workingHoursFixtures";
 import { buildItineraryDocument } from "../itineraryDocument";
 
 const trip = { name: "Portugal" };
@@ -740,10 +744,198 @@ test("keeps a date occupied only by alternative travel without inventing a reuni
   );
 });
 
+function nightMuseumEntry(
+  start: string,
+  end: string,
+  workingHours: WorkingHoursDto
+): AttractionEntry {
+  return {
+    ...square,
+    name: "Night Museum",
+    timing: {
+      start: `${start}+02:00`,
+      end: `${end}+02:00`,
+      zone: "Europe/Rome"
+    },
+    workingHours,
+    outgoingTransfer: undefined,
+    groupedAttractions: []
+  };
+}
+
+const afternoonExceptionHours: WorkingHoursDto = {
+  ...nightMuseumWorkingHours,
+  exceptions: {
+    ...nightMuseumWorkingHours.exceptions,
+    "2027-07-07": { periods: [{ opens: "11:00", closes: "15:00" }] }
+  }
+};
+
+const overnightExceptionHours: WorkingHoursDto = {
+  ...nightMuseumWorkingHours,
+  exceptions: {
+    ...nightMuseumWorkingHours.exceptions,
+    "2027-07-07": nightMuseumWorkingHours.week.FRIDAY
+  }
+};
+
+test.each([
+  {
+    scenario: "an overnight opening that began before the first trip date",
+    date: "2027-06-26",
+    start: "2027-06-26T00:45",
+    end: "2027-06-26T01:15",
+    hours: nightMuseumWorkingHours,
+    line: "Radno vreme pet 20:00 - sub 02:00 (poslednji ulazak sub 01:00)"
+  },
+  {
+    scenario: "an all-day opening at a brief stop",
+    date: "2027-06-27",
+    start: "2027-06-27T01:00",
+    end: "2027-06-27T01:00",
+    hours: nightMuseumWorkingHours,
+    line: "Radno vreme 00-24"
+  },
+  {
+    scenario: "both Tuesday openings with their individual admissions",
+    date: "2027-06-29",
+    start: "2027-06-29T14:30",
+    end: "2027-06-29T15:00",
+    hours: nightMuseumWorkingHours,
+    line: "Radno vreme 09:00-12:00 (poslednji ulazak 11:30); 14:00-18:00 (poslednji ulazak 17:00)"
+  },
+  {
+    scenario: "an explicitly unknown day",
+    date: "2027-06-30",
+    start: "2027-06-30T12:00",
+    end: "2027-06-30T12:30",
+    hours: nightMuseumWorkingHours,
+    line: "Radno vreme nepoznato"
+  },
+  {
+    scenario: "the closure after moving to the second Saturday",
+    date: "2027-07-03",
+    start: "2027-07-03T00:45",
+    end: "2027-07-03T01:15",
+    hours: nightMuseumWorkingHours,
+    line: "Radno vreme: zatvoreno"
+  },
+  {
+    scenario: "the effective seasonal Monday",
+    date: "2027-07-05",
+    start: "2027-07-05T12:00",
+    end: "2027-07-05T12:30",
+    hours: nightMuseumWorkingHours,
+    line: "Radno vreme 10:00-18:00 (poslednji ulazak 17:00)"
+  },
+  {
+    scenario: "the July 7 exception without adding July 8 at a midnight finish",
+    date: "2027-07-07",
+    start: "2027-07-07T23:00",
+    end: "2027-07-08T00:00",
+    hours: afternoonExceptionHours,
+    line: "Radno vreme 11:00-15:00"
+  },
+  {
+    scenario: "an unconfirmed date after extending the trip",
+    date: "2027-07-08",
+    start: "2027-07-08T09:00",
+    end: "2027-07-08T09:30",
+    hours: afternoonExceptionHours,
+    line: "Radno vreme nije potvrđeno za ovaj datum"
+  },
+  {
+    scenario: "a known overnight opening alongside unconfirmed openings",
+    date: "2027-07-08",
+    start: "2027-07-08T00:45",
+    end: "2027-07-08T01:15",
+    hours: overnightExceptionHours,
+    line: "Radno vreme sre 20:00 - čet 02:00 (poslednji ulazak čet 01:00); ostali termini za 8. jul nisu potvrđeni"
+  }
+])("exports $scenario", async ({ date, start, end, hours, line }) => {
+  const { xml } = await readDocument({
+    ...itinerary,
+    timeZone: "Europe/Rome",
+    days: [
+      {
+        id: 1,
+        date,
+        entries: [nightMuseumEntry(start, end, hours)],
+        statistics: emptyDayStatistics
+      }
+    ]
+  });
+  expect(paragraphWith(xml, ">Night Museum<")).toContain(`>${line}<`);
+});
+
+test("keeps all occupied dates on the host without repeating the overnight period", async () => {
+  const nightMuseum: AttractionEntry = {
+    ...nightMuseumEntry(
+      "2027-07-07T23:30",
+      "2027-07-08T00:30",
+      overnightExceptionHours
+    ),
+    groupedAttractions: square.groupedAttractions?.map((member) => ({
+      ...member,
+      workingHours: nightMuseumWorkingHours
+    }))
+  };
+  const gallery: AttractionEntry = {
+    ...square,
+    entryId: 3,
+    name: "Gallery without a calendar",
+    timing: {
+      start: "2027-07-08T12:00+02:00",
+      end: "2027-07-08T12:30+02:00",
+      zone: "Europe/Rome"
+    },
+    workingHours: undefined,
+    outgoingTransfer: undefined,
+    groupedAttractions: []
+  };
+  const { xml } = await readDocument({
+    ...itinerary,
+    timeZone: "Europe/Rome",
+    days: [
+      {
+        id: 1,
+        date: "2027-07-07",
+        entries: [nightMuseum],
+        statistics: emptyDayStatistics
+      },
+      {
+        id: 2,
+        date: "2027-07-08",
+        entries: [gallery],
+        statistics: emptyDayStatistics
+      }
+    ],
+    unscheduledAttractions: itinerary.unscheduledAttractions.map(
+      (attraction) => ({
+        ...attraction,
+        workingHours: nightMuseumWorkingHours
+      })
+    )
+  });
+  const host = paragraphWith(xml, ">Night Museum<");
+  expect(host).toContain(
+    ">Radno vreme sre 7. jul 20:00 - čet 8. jul 02:00 (poslednji ulazak čet 01:00); ostali termini za 8. jul nisu potvrđeni<"
+  );
+  expect(paragraphWith(xml, ">Narodni muzej<")).not.toContain("Radno vreme");
+  expect(paragraphWith(xml, ">Gallery without a calendar<")).not.toContain(
+    "Radno vreme"
+  );
+  expect(paragraphWith(xml, ">Livraria Lello<")).not.toContain("Radno vreme");
+  expect(paragraphWith(xml, "Nastavak do 00:30 · Night Museum")).not.toContain(
+    "Radno vreme"
+  );
+  expect(xml.match(/Radno vreme/g)).toHaveLength(1);
+});
+
 test("includes only the entry details useful on the trip, keeping notes and group order", async () => {
   const { xml } = await readDocument();
   expect(xml).toMatch(
-    /Glavni trg[\s\S]*Radno vreme 09:00\u201318:30[\s\S]*Kod fontane[\s\S]*<w:br\/>[\s\S]*Drugi red/
+    /Glavni trg[\s\S]*Radno vreme 09:00-18:30[\s\S]*Kod fontane[\s\S]*<w:br\/>[\s\S]*Drugi red/
   );
   expect(xml).toMatch(
     /Drugi red[\s\S]*Narodni muzej[\s\S]*20 min[\s\S]*Pogled sa trga[\s\S]*Narodno pozorište[\s\S]*10 min[\s\S]*Glavni ulaz[\s\S]*Sat[\s\S]*kratko[\s\S]*Iznad prolaza[\s\S]*↓ auto 20 min · Taksi/
@@ -772,7 +964,7 @@ test("puts an entry's source on its time line's right edge and its type after it
   const { xml } = await readDocument();
   const entry = paragraphWith(xml, ">09:30<");
   expect(entry).toMatch(
-    /<\/w:sdt>[\s\S]*<w:tab\/>[\s\S]*>09:30<[\s\S]*<w:tab\/>[\s\S]*>Marko<[\s\S]*<w:br\/>[\s\S]*>Glavni trg<[\s\S]*> {2}znamenitost<[\s\S]*<w:br\/>[\s\S]*>Radno vreme 09:00\u201318:30</
+    /<\/w:sdt>[\s\S]*<w:tab\/>[\s\S]*>09:30<[\s\S]*<w:tab\/>[\s\S]*>Marko<[\s\S]*<w:br\/>[\s\S]*>Glavni trg<[\s\S]*> {2}znamenitost<[\s\S]*<w:br\/>[\s\S]*>Radno vreme 09:00-18:30</
   );
   const meal = paragraphWith(xml, ">12:30<");
   expect(meal).toContain(">Ručak<");

@@ -26,7 +26,6 @@ import type {
   UnscheduledAttraction
 } from "../../clients/manager";
 import { copyNameFormat } from "../AI-table/utils/copyNameFormat";
-import { formatWeeklyHours } from "../AI-table/utils/WorkingHours";
 import type { Trip } from "./domain/Trip.types";
 import {
   clockDate,
@@ -49,6 +48,10 @@ import {
   type ItineraryEntry,
   type StayEndpoint
 } from "./itineraryEntries";
+import {
+  formatDatedWorkingHours,
+  type DatedHoursCopy
+} from "./itineraryWorkingHours";
 
 // Sizes are half-points.
 const ENTRY = 26;
@@ -136,6 +139,10 @@ const weekday = new Intl.DateTimeFormat("sr-Latn-RS", {
   weekday: "long",
   timeZone: "UTC"
 });
+const shortWeekday = new Intl.DateTimeFormat("sr-Latn-RS", {
+  weekday: "short",
+  timeZone: "UTC"
+});
 const kilometres = new Intl.NumberFormat("sr-Latn-RS", {
   maximumFractionDigits: 3
 });
@@ -160,6 +167,31 @@ function dateReference(iso: string): string {
   const period = label === month.format(date) || label.endsWith(".") ? "" : ".";
   return `${date.getUTCDate()}. ${label}${period}`;
 }
+
+const workingHoursLabel = "Radno vreme";
+const documentHoursCopy: DatedHoursCopy = {
+  prefix: `${workingHoursLabel} `,
+  dateLabel: dateReference,
+  overnightDay: (date, includeDates) => {
+    const day = shortWeekday.format(new Date(date));
+    return includeDates ? `${day} ${dateReference(date)}` : day;
+  },
+  lastAdmission: "poslednji ulazak",
+  closedLine: `${workingHoursLabel}: zatvoreno`,
+  closedOn: (label) => `${label} zatvoreno`,
+  uncertain: {
+    unknown: {
+      single: "nepoznato",
+      dated: (label) => `${label} nepoznato`,
+      otherOpenings: (label) => `ostali termini za ${label} nisu poznati`
+    },
+    unconfirmed: {
+      single: "nije potvrđeno za ovaj datum",
+      dated: (label) => `${label} nije potvrđeno`,
+      otherOpenings: (label) => `ostali termini za ${label} nisu potvrđeni`
+    }
+  }
+};
 
 const clockLabel = (iso: string): string => localClock(iso).slice(0, 5);
 const dayDifference = (start: string, end: string): number =>
@@ -479,7 +511,16 @@ function entryLine(
   if (isAttractionEntry(entry)) {
     runs.push(...entryFact(`  ${categoryLabels[entry.category]}`));
     if (entry.workingHours)
-      runs.push(lineBreak(), ...entryFact(`Radno vreme ${formatWeeklyHours(entry.workingHours)}`));
+      runs.push(
+        lineBreak(),
+        ...entryFact(
+          formatDatedWorkingHours(
+            entry.workingHours,
+            entry.timing,
+            documentHoursCopy
+          )
+        )
+      );
   }
   if (isStayEndpoint(entry)) {
     const rules = stayRules(entry);

@@ -2,19 +2,18 @@ import {
   addMonths,
   addYears,
   defaultDatePickerStrings,
-  DateInputProps,
-  DateInputStrings
+  DateInputProps
 } from "../../../../shared/ui/forms/DateInput";
-import {
-  ComboBoxFieldProps,
-  SelectChoice,
-  SelectFieldProps
-} from "../../../../shared/ui/forms/SelectField";
+import { SelectChoice } from "../../../../shared/ui/forms/SelectField";
 import { InputFieldProps } from "../../../../shared/ui/forms/InputField";
 import { Location24Filled } from "@fluentui/react-icons";
 import React, { useState } from "react";
 import { DateRangePickerProps } from "../../../../shared/list-element/ui/date-picker/DateRangePicker.types";
-import { AttractionType, CategoryType } from "../../domain/Attraction.types";
+import {
+  AttractionType,
+  toAttractionCategory,
+  toAttractionType
+} from "../../domain/Attraction.types";
 import { createAttractionValidation } from "../../infra/AttractionValidationRules";
 import {
   searchAttraction,
@@ -26,11 +25,35 @@ import {
 import { Validator } from "../../infra/Validator";
 import {
   AddAttractionFormElements,
+  AttractionEditFields,
   AttractionFormFieldProps,
   ExtendedAutocompleteFieldProps,
   GoogleMapsImportData,
   ValueAutocompleteFieldProps
 } from "./AddAttraction.types";
+
+const useRecordingDateField = (
+  value: Date | undefined,
+  today: Date,
+  onChange: (date: Date | undefined) => void
+): { field: DateInputProps; clearError: () => void } => {
+  const [outOfBounds, setOutOfBounds] = useState(false);
+  const field: DateInputProps = {
+    placeholder: "Select recorded date...",
+    "aria-label": "Select recorded date...",
+    label: "Date of information recording",
+    value,
+    onChange: (date) => onChange(date ?? undefined),
+    onValidationResult: ({ error }) =>
+      setOutOfBounds(error === "out-of-bounds"),
+    errorMessage: outOfBounds ? "Date must be today or earlier" : undefined,
+    required: true,
+    strings: defaultDatePickerStrings,
+    maxDate: today,
+    allowTextInput: true
+  };
+  return { field, clearError: () => setOutOfBounds(false) };
+};
 
 export const useAttractionFormField = (): AttractionFormFieldProps => {
   const initialTouched = {
@@ -45,7 +68,6 @@ export const useAttractionFormField = (): AttractionFormFieldProps => {
     type: false,
     tip: false,
     source: false,
-    sourceFrom: false,
     optimalVisitPeriod: false
   };
   const initialValues: AddAttractionFormElements = {
@@ -176,9 +198,7 @@ export const useAttractionFormField = (): AttractionFormFieldProps => {
     required: false
   };
 
-  const categoryDropdown: Omit<ComboBoxFieldProps, "choices"> & {
-    value: CategoryType;
-  } = {
+  const categoryDropdown = {
     placeholder: "Attraction category",
     label: "Attraction category",
     required: true,
@@ -191,15 +211,13 @@ export const useAttractionFormField = (): AttractionFormFieldProps => {
       setTouched({ ...touched, category: true });
       setValues({
         ...values,
-        category: inputValue ? CategoryType[inputValue] : undefined
+        category: toAttractionCategory(inputValue)
       });
     },
     value: values.category
   };
 
-  const typeDropdown: Omit<SelectFieldProps, "choices"> & {
-    value: AttractionType;
-  } = {
+  const typeDropdown = {
     placeholder: "Attraction type",
     label: "Attraction type",
     required: true,
@@ -211,7 +229,7 @@ export const useAttractionFormField = (): AttractionFormFieldProps => {
       setTouched({ ...touched, type: true });
       setValues({
         ...values,
-        type: choice?.value ? AttractionType[choice.value] : undefined
+        type: toAttractionType(choice?.value)
       });
     },
     value: values.type
@@ -250,24 +268,11 @@ export const useAttractionFormField = (): AttractionFormFieldProps => {
     value: values.source
   };
 
-  const sourceFromDataPicker: DateInputStrings = {
-    ...defaultDatePickerStrings,
-    isOutOfBoundsErrorMessage: "Date must be today or earlier"
-  };
-  const sourceFromField: DateInputProps = {
-    placeholder: "Select recorded date...",
-    "aria-label": "Select recorded date...",
-    label: "Date of information recording",
-    onChange: (date: Date | null | undefined): void => {
-      setTouched({ ...touched, sourceFrom: true });
-      setValues({ ...values, sourceFrom: date });
-    },
-    value: values.sourceFrom,
-    required: true,
-    strings: sourceFromDataPicker,
-    maxDate: today,
-    allowTextInput: true
-  };
+  const { field: sourceFromField } = useRecordingDateField(
+    values.sourceFrom,
+    today,
+    (sourceFrom) => setValues((current) => ({ ...current, sourceFrom }))
+  );
 
   const minDate = addMonths(today, -1);
   const maxDate = addYears(today, 1);
@@ -318,7 +323,7 @@ export const useAttractionFormField = (): AttractionFormFieldProps => {
       mainAttractionId: undefined,
       address: "",
       geoLocation: "",
-      category: "",
+      category: undefined,
       type: AttractionType.STABLE,
       tip: "",
       optimalVisitPeriod: undefined
@@ -356,18 +361,23 @@ export const useAttractionFormField = (): AttractionFormFieldProps => {
       sourceFrom: sourceFromField,
       optimalVisitPeriod: optimalVisitPeriodField
     },
-    isFormValid: isValid,
+    isFormValid: isValid && !sourceFromField.errorMessage,
     prepareForNextSubimssion: prepareForNextSubimssion,
     applyGoogleMapsData: applyGoogleMapsData
   };
 };
 
-export const useAttractionDetailsFormField = (): AttractionFormFieldProps => {
+export const useAttractionDetailsFormField = (): AttractionEditFields<
+  "name" | "mainAttractionId"
+> => {
   const initialTouched = {
     name: false,
     mainAttractionId: false
   };
-  const initialValues: AddAttractionFormElements = {
+  const initialValues: Pick<
+    AddAttractionFormElements,
+    "name" | "mainAttractionId"
+  > = {
     name: undefined,
     mainAttractionId: undefined
   };
@@ -416,82 +426,91 @@ export const useAttractionDetailsFormField = (): AttractionFormFieldProps => {
   };
 };
 
-export const useAttractionDestinationFormField =
-  (): AttractionFormFieldProps => {
-    const initialTouched = {
-      countryId: false,
-      regionId: false,
-      cityId: false
-    };
-    const initialValues: AddAttractionFormElements = {
-      countryId: undefined,
-      regionId: undefined,
-      cityId: undefined
-    };
-    const validator = new Validator(createAttractionValidation());
+export const useAttractionDestinationFormField = (): AttractionEditFields<
+  "countryId" | "regionId" | "cityId"
+> => {
+  const initialTouched = {
+    countryId: false,
+    regionId: false,
+    cityId: false
+  };
+  const initialValues: Pick<
+    AddAttractionFormElements,
+    "countryId" | "regionId" | "cityId"
+  > = {
+    countryId: undefined,
+    regionId: undefined,
+    cityId: undefined
+  };
+  const validator = new Validator(createAttractionValidation());
 
-    const [touched, setTouched] = useState(initialTouched);
-    const [values, setValues] = useState(initialValues);
-    const { isValid, errorMessage } = validator.validate(values);
+  const [touched, setTouched] = useState(initialTouched);
+  const [values, setValues] = useState(initialValues);
+  const { isValid, errorMessage } = validator.validate(values);
 
-    const countryIdField: ExtendedAutocompleteFieldProps = {
-      label: "Select a country",
-      placeholder: "Search",
-      required: true,
-      onSelectItem: (id: number | undefined) => {
-        setTouched({ ...touched, countryId: true });
-        setValues({ ...values, countryId: id });
-      },
-      validate: (_value: string) =>
-        touched.countryId ? errorMessage?.countryIdError : undefined,
-      getSuggestions: searchCountry,
-      value: values.countryId
-    };
-
-    const regionIdField: ExtendedAutocompleteFieldProps = {
-      label: "Select a region",
-      placeholder: "Search",
-      required: true,
-      onSelectItem: (id: number | undefined) => {
-        setTouched({ ...touched, regionId: true });
-        setValues({ ...values, regionId: id });
-      },
-      validate: (_value: string) =>
-        touched.regionId ? errorMessage?.regionIdError : undefined,
-      getSuggestions: searchRegion,
-      value: values.regionId
-    };
-
-    const cityIdField: ExtendedAutocompleteFieldProps = {
-      label: "Select a city",
-      placeholder: "Search",
-      required: true,
-      onSelectItem: (id: number | undefined) => {
-        setTouched({ ...touched, cityId: true });
-        setValues({ ...values, cityId: id });
-      },
-      validate: (_value: string) =>
-        touched.cityId ? errorMessage?.cityIdError : undefined,
-      getSuggestions: searchCity,
-      value: values.cityId
-    };
-
-    return {
-      formFields: {
-        countryId: countryIdField,
-        regionId: regionIdField,
-        cityId: cityIdField
-      },
-      isFormValid: isValid
-    };
+  const countryIdField: ExtendedAutocompleteFieldProps = {
+    label: "Select a country",
+    placeholder: "Search",
+    required: true,
+    onSelectItem: (id: number | undefined) => {
+      setTouched({ ...touched, countryId: true });
+      setValues({ ...values, countryId: id });
+    },
+    validate: (_value: string) =>
+      touched.countryId ? errorMessage?.countryIdError : undefined,
+    getSuggestions: searchCountry,
+    value: values.countryId
   };
 
-export const useAttractionAddressFormField = (): AttractionFormFieldProps => {
+  const regionIdField: ExtendedAutocompleteFieldProps = {
+    label: "Select a region",
+    placeholder: "Search",
+    required: true,
+    onSelectItem: (id: number | undefined) => {
+      setTouched({ ...touched, regionId: true });
+      setValues({ ...values, regionId: id });
+    },
+    validate: (_value: string) =>
+      touched.regionId ? errorMessage?.regionIdError : undefined,
+    getSuggestions: searchRegion,
+    value: values.regionId
+  };
+
+  const cityIdField: ExtendedAutocompleteFieldProps = {
+    label: "Select a city",
+    placeholder: "Search",
+    required: true,
+    onSelectItem: (id: number | undefined) => {
+      setTouched({ ...touched, cityId: true });
+      setValues({ ...values, cityId: id });
+    },
+    validate: (_value: string) =>
+      touched.cityId ? errorMessage?.cityIdError : undefined,
+    getSuggestions: searchCity,
+    value: values.cityId
+  };
+
+  return {
+    formFields: {
+      countryId: countryIdField,
+      regionId: regionIdField,
+      cityId: cityIdField
+    },
+    isFormValid: isValid
+  };
+};
+
+export const useAttractionAddressFormField = (): AttractionEditFields<
+  "address" | "geoLocation"
+> => {
   const initialTouched = {
     address: false,
     geoLocation: false
   };
-  const initialValues: AddAttractionFormElements = {
+  const initialValues: Pick<
+    AddAttractionFormElements,
+    "address" | "geoLocation"
+  > = {
     address: undefined,
     geoLocation: undefined
   };
@@ -543,12 +562,16 @@ export const useAttractionAddressFormField = (): AttractionFormFieldProps => {
   };
 };
 
-export const useAttractionInfoFromFormField = (): AttractionFormFieldProps => {
+export const useAttractionInfoFromFormField = (): AttractionEditFields<
+  "source" | "sourceFrom"
+> & { clearDateError: () => void } => {
   const initialTouched = {
-    source: false,
-    sourceFrom: false
+    source: false
   };
-  const initialValues: AddAttractionFormElements = {
+  const initialValues: Pick<
+    AddAttractionFormElements,
+    "source" | "sourceFrom"
+  > = {
     source: undefined,
     sourceFrom: undefined
   };
@@ -578,48 +601,36 @@ export const useAttractionInfoFromFormField = (): AttractionFormFieldProps => {
     value: values.source
   };
 
-  const sourceFromDataPicker: DateInputStrings = {
-    ...defaultDatePickerStrings,
-    isOutOfBoundsErrorMessage: "Date must be today or earlier"
-  };
-  const sourceFromField: DateInputProps = {
-    placeholder: "Select recorded date...",
-    "aria-label": "Select recorded date...",
-    label: "Date of information recording",
-    onChange: (date: Date | null | undefined): void => {
-      setTouched({ ...touched, sourceFrom: true });
-      setValues({ ...values, sourceFrom: date });
-    },
-    value: values.sourceFrom,
-    required: true,
-    strings: sourceFromDataPicker,
-    maxDate: today,
-    allowTextInput: true
-  };
+  const { field: sourceFromField, clearError: clearDateError } =
+    useRecordingDateField(values.sourceFrom, today, (sourceFrom) =>
+      setValues((current) => ({ ...current, sourceFrom }))
+    );
 
   return {
     formFields: {
       source: sourceField,
       sourceFrom: sourceFromField
     },
-    isFormValid: isValid
+    isFormValid: isValid && !sourceFromField.errorMessage,
+    clearDateError
   };
 };
 
 export const useAttractionVisitPeriodFormField =
-  (): AttractionFormFieldProps => {
+  (): AttractionEditFields<"optimalVisitPeriod"> => {
     const initialTouched = {
       optimalVisitPeriod: false
     };
-    const initialValues: AddAttractionFormElements = {
-      optimalVisitPeriod: undefined
-    };
+    const initialValues: Pick<AddAttractionFormElements, "optimalVisitPeriod"> =
+      {
+        optimalVisitPeriod: undefined
+      };
     const validator = new Validator(createAttractionValidation());
 
     const [touched, setTouched] = useState(initialTouched);
     const [values, setValues] = useState(initialValues);
     const [today] = useState(() => new Date());
-    const { isValid, errorMessage } = validator.validate(values);
+    const { isValid } = validator.validate(values);
 
     const minDate = addMonths(today, -1);
     const maxDate = addYears(today, 1);
@@ -660,11 +671,11 @@ export const useAttractionVisitPeriodFormField =
     };
   };
 
-export const useAttractionTipFormField = (): AttractionFormFieldProps => {
+export const useAttractionTipFormField = (): AttractionEditFields<"tip"> => {
   const initialTouched = {
     tip: false
   };
-  const initialValues: AddAttractionFormElements = {
+  const initialValues: Pick<AddAttractionFormElements, "tip"> = {
     tip: undefined
   };
   const validator = new Validator(createAttractionValidation());
@@ -695,65 +706,60 @@ export const useAttractionTipFormField = (): AttractionFormFieldProps => {
   };
 };
 
-export const useAttractionCategoryFormField = (): AttractionFormFieldProps => {
-  const initialTouched = {
-    category: false
-  };
-  const initialValues: AddAttractionFormElements = {
-    category: undefined
-  };
-  const validator = new Validator(createAttractionValidation());
+export const useAttractionCategoryFormField =
+  (): AttractionEditFields<"category"> => {
+    const initialTouched = {
+      category: false
+    };
+    const initialValues: Pick<AddAttractionFormElements, "category"> = {
+      category: undefined
+    };
+    const validator = new Validator(createAttractionValidation());
 
-  const [touched, setTouched] = useState(initialTouched);
-  const [values, setValues] = useState(initialValues);
-  const { isValid, errorMessage } = validator.validate(values);
+    const [touched, setTouched] = useState(initialTouched);
+    const [values, setValues] = useState(initialValues);
+    const { isValid } = validator.validate(values);
 
-  const categoryDropdown: Omit<SelectFieldProps, "choices"> & {
-    value: CategoryType;
-  } = {
-    placeholder: "Attraction category",
-    label: "Attraction category",
-    required: true,
-    selectedValue: values.category,
-    onOptionSelect: (
-      _event: React.FormEvent<HTMLElement>,
-      choice?: SelectChoice
-    ) => {
-      setTouched({ ...touched, category: true });
-      setValues({
-        ...values,
-        category: choice?.value
-          ? CategoryType[CategoryType[choice.value]]
-          : undefined
-      });
-    },
-    value: values.category
+    const categoryDropdown = {
+      placeholder: "Attraction category",
+      label: "Attraction category",
+      required: true,
+      selectedValue: values.category,
+      onOptionSelect: (
+        _event: React.FormEvent<HTMLElement>,
+        choice?: SelectChoice
+      ) => {
+        setTouched({ ...touched, category: true });
+        setValues({
+          ...values,
+          category: toAttractionCategory(choice?.value)
+        });
+      },
+      value: values.category
+    };
+
+    return {
+      formFields: {
+        category: categoryDropdown
+      },
+      isFormValid: isValid
+    };
   };
 
-  return {
-    formFields: {
-      category: categoryDropdown
-    },
-    isFormValid: isValid
-  };
-};
-
-export const useAttractionTypeFormField = (): AttractionFormFieldProps => {
+export const useAttractionTypeFormField = (): AttractionEditFields<"type"> => {
   const initialTouched = {
     type: false
   };
-  const initialValues: AddAttractionFormElements = {
+  const initialValues: Pick<AddAttractionFormElements, "type"> = {
     type: undefined
   };
   const validator = new Validator(createAttractionValidation());
 
   const [touched, setTouched] = useState(initialTouched);
   const [values, setValues] = useState(initialValues);
-  const { isValid, errorMessage } = validator.validate(values);
+  const { isValid } = validator.validate(values);
 
-  const typeDropdown: Omit<SelectFieldProps, "choices"> & {
-    value: AttractionType;
-  } = {
+  const typeDropdown = {
     placeholder: "Attraction type",
     label: "Attraction type",
     required: true,
@@ -765,9 +771,7 @@ export const useAttractionTypeFormField = (): AttractionFormFieldProps => {
       setTouched({ ...touched, type: true });
       setValues({
         ...values,
-        type: choice?.value
-          ? AttractionType[AttractionType[choice.value]]
-          : undefined
+        type: toAttractionType(choice?.value)
       });
     },
     value: values.type

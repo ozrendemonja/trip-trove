@@ -67,9 +67,6 @@ export const useClasses = makeStyles({
   inputToggle: {
     marginTop: "26px"
   },
-  dropdowns: {
-    width: 300
-  },
   whereToVisit: {
     marginTop: "30px"
   },

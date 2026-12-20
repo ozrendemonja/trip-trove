@@ -7,7 +7,7 @@ export const onRenderWhenNoMoreItems = (
   return null;
 };
 
-export const listHeader: ListHeaderProps = {
+export const listHeader = {
   text: "All countries",
-  showSearchBar: false
-};
+  showSearchBar: true
+} satisfies Partial<ListHeaderProps>;

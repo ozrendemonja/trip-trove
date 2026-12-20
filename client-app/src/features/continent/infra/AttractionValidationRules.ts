@@ -1,17 +1,17 @@
 import * as yup from "yup";
 
-export const createAttractionValidation: yup.AnyObject = () => {
+export const createAttractionValidation = (): yup.ObjectSchema<object> => {
   const decimalNumberReg = /(-)?\d+\.?\d*/;
 
   return yup.object().shape(
     {
       countryId: yup.string().required("Country must be selected"),
       regionId: yup.string().when(["cityId"], {
-        is: (cityIdPresented) => !cityIdPresented,
+        is: (cityId?: string) => !cityId,
         then: () => yup.string().required("Region must be selected")
       }),
       cityId: yup.string().when(["regionId"], {
-        is: (regionIdPresented) => !regionIdPresented,
+        is: (regionId?: string) => !regionId,
         then: () => yup.string().required("City must be selected")
       }),
       name: yup

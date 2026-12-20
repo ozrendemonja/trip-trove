@@ -15,7 +15,7 @@ import { LoadingSpinner } from "../../../../shared/loading-spinner/LoadingSpinne
 import Navigation from "../../../../shared/navigation/Navigation";
 import { OrderOptions } from "../../domain/Continent.types";
 import { deleteRows } from "../../domain/Country";
-import { Country, LastReadCountry } from "../../domain/Country.types.";
+import { LastReadCountry } from "../../domain/Country.types.";
 import { CountryListCustomizerConfiguration } from "../../domain/ListCustomizerConfigurations";
 import { Suggestion } from "../../domain/Suggestion.types.";
 import {
@@ -38,7 +38,7 @@ const renderCellContent = (
   country: CountryRow,
   _index: number,
   column: DataColumn
-): JSX.Element | string | number => {
+): React.ReactNode => {
   if (column.id === "name") {
     return (
       <Flex gap={15} direction="row">
@@ -48,7 +48,6 @@ const renderCellContent = (
           href={`https://www.google.com/search?q=${country.name}`}
           target="_blank"
           rel="noopener"
-          underline
         >
           {country?.name}
         </Link>
@@ -82,7 +81,7 @@ const renderCellContent = (
       </Flex>
     );
   }
-  return country[column.accessor as keyof Country] as string;
+  return null;
 };
 
 const sortOptions: SelectChoice[] = [
@@ -156,7 +155,6 @@ export const CountryList: React.FunctionComponent = () => {
             listHeader={{
               ...listHeader,
               setItems: setSuggestions,
-              showSearchBar: true,
               onSortOptionChange: (_event, choice) => {
                 setOrder(choice!.value as OrderOptions);
                 reloadCountries();
@@ -191,7 +189,7 @@ export const CountryList: React.FunctionComponent = () => {
               }
             }}
             onLoadMore={(_index: number) => onRenderWhenNoMoreItems(loadMore)}
-            renderCell={(item: Country, index: number, column: DataColumn) =>
+            renderCell={(item: CountryRow, index: number, column: DataColumn) =>
               renderCellContent(
                 classes.linkField,
                 reloadCountries,
@@ -200,14 +198,9 @@ export const CountryList: React.FunctionComponent = () => {
                 column
               )
             }
-            getSelectedItemName={(selection: DataSelection<Country>) => {
-              const selectedRows = selection.selectedRows();
-              if (selectedRows.length > 0) {
-                return selectedRows[0].name;
-              }
-
-              return "";
-            }}
+            getSelectedItemName={(selection) =>
+              selection.selectedRows()[0]?.name ?? ""
+            }
           />
         )}
       </main>

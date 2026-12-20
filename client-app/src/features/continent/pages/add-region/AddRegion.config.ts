@@ -61,72 +61,74 @@ export const useRegionFormField = (): RegionFormFieldProps => {
   };
 };
 
-export const useRegionDetailsFormField = (): RegionFormFieldProps => {
-  const initialTouched = {
-    regionName: false
-  };
-  const initialValues: Partial<AddRegionFormElements> = {
-    regionName: ""
-  };
-  const validator = new Validator(createPlaceValidation());
+export const useRegionDetailsFormField =
+  (): RegionFormFieldProps<"regionName"> => {
+    const initialTouched = {
+      regionName: false
+    };
+    const initialValues: Pick<AddRegionFormElements, "regionName"> = {
+      regionName: ""
+    };
+    const validator = new Validator(createPlaceValidation());
 
-  const [touched, setTouched] = useState(initialTouched);
-  const [values, setValues] = useState(initialValues);
-  const { isValid, errorMessage } = validator.validate(values);
+    const [touched, setTouched] = useState(initialTouched);
+    const [values, setValues] = useState(initialValues);
+    const { isValid, errorMessage } = validator.validate(values);
 
-  const regionNameField: InputFieldProps = {
-    name: "name",
-    label: "Region name",
-    value: values.regionName,
-    onChange: (_event, value: string | undefined): void => {
-      setTouched({ ...touched, regionName: true });
-      setValues({ ...values, regionName: value ?? "" });
-    },
-    validate: (_value: string) =>
-      touched.regionName ? errorMessage?.regionNameError : undefined,
-    validateOnBlur: true,
-    required: true
-  };
+    const regionNameField: InputFieldProps = {
+      name: "name",
+      label: "Region name",
+      value: values.regionName,
+      onChange: (_event, value: string | undefined): void => {
+        setTouched({ ...touched, regionName: true });
+        setValues({ ...values, regionName: value ?? "" });
+      },
+      validate: (_value: string) =>
+        touched.regionName ? errorMessage?.regionNameError : undefined,
+      validateOnBlur: true,
+      required: true
+    };
 
-  return {
-    formFields: {
-      regionName: regionNameField
-    },
-    isFormValid: isValid
-  };
-};
-
-export const useRegionCountryFormField = (): RegionFormFieldProps => {
-  const initialTouched = {
-    countryId: false
-  };
-  const initialValues: Partial<AddRegionFormElements> = {
-    countryId: undefined
-  };
-  const validator = new Validator(createPlaceValidation());
-
-  const [touched, setTouched] = useState(initialTouched);
-  const [values, setValues] = useState(initialValues);
-  const { isValid, errorMessage } = validator.validate(values);
-
-  const countryIdField: ExtendedAutocompleteFieldProps = {
-    label: "Select a country",
-    placeholder: "Search",
-    required: true,
-    onSelectItem: (id: number | undefined) => {
-      setTouched({ ...touched, countryId: true });
-      setValues({ ...values, countryId: id });
-    },
-    validate: (_value: string) =>
-      touched.countryId ? errorMessage?.countryIdError : undefined,
-    getSuggestions: searchCountry,
-    value: values.countryId
+    return {
+      formFields: {
+        regionName: regionNameField
+      },
+      isFormValid: isValid
+    };
   };
 
-  return {
-    formFields: {
-      countryId: countryIdField
-    },
-    isFormValid: isValid
+export const useRegionCountryFormField =
+  (): RegionFormFieldProps<"countryId"> => {
+    const initialTouched = {
+      countryId: false
+    };
+    const initialValues: Pick<AddRegionFormElements, "countryId"> = {
+      countryId: undefined
+    };
+    const validator = new Validator(createPlaceValidation());
+
+    const [touched, setTouched] = useState(initialTouched);
+    const [values, setValues] = useState(initialValues);
+    const { isValid, errorMessage } = validator.validate(values);
+
+    const countryIdField: ExtendedAutocompleteFieldProps = {
+      label: "Select a country",
+      placeholder: "Search",
+      required: true,
+      onSelectItem: (id: number | undefined) => {
+        setTouched({ ...touched, countryId: true });
+        setValues({ ...values, countryId: id });
+      },
+      validate: (_value: string) =>
+        touched.countryId ? errorMessage?.countryIdError : undefined,
+      getSuggestions: searchCountry,
+      value: values.countryId
+    };
+
+    return {
+      formFields: {
+        countryId: countryIdField
+      },
+      isFormValid: isValid
+    };
   };
-};

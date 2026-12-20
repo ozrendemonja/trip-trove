@@ -22,7 +22,9 @@ const examplePersona: CurrentUserInfoProps = {
   imageAlt: "Annie Lindqvist"
 };
 
-const renderSectionHeader = (section: NavigationSection): JSX.Element => {
+const renderSectionHeader = (
+  section: NavigationSection
+): React.ReactElement => {
   return (
     <Text as="span" className="navigationHeaders" block>
       {section.label}

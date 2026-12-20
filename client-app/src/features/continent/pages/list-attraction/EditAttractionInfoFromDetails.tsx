@@ -10,12 +10,14 @@ const EditAttractionInfoFromDetails: React.FunctionComponent<
   EditAttractionInfoFromDetailsProps
 > = (props) => {
   const classes = useClasses();
-  const { formFields, isFormValid } = useAttractionInfoFromFormField();
+  const { formFields, isFormValid, clearDateError } =
+    useAttractionInfoFromFormField();
 
   return (
     <EditProperty
       editIconAriaLabel={`Change attraction info from ${props.infoFrom.source}`}
       text={props.infoFrom.source}
+      onDismiss={clearDateError}
       onUpdateClick={async () => {
         await changeAttractionInfoFrom(
           String(props.attractionId),

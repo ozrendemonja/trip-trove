@@ -1,5 +1,6 @@
 import {
-  DateSpanDTO,
+  client,
+  DateSpanDto,
   deleteAttraction,
   deleteCity,
   deleteContinent,
@@ -13,16 +14,20 @@ import {
   getAttractions1,
   getCity,
   getCityAttractions,
+  GetCityResponse,
   getContinentAttractions,
   getCountry,
   getCountryAttractions,
+  GetCountryResponse,
   GetAttractionResponse,
   getMainAttractionAttractions,
   getRegion,
   getRegionAttractions,
   getCountriesSummary,
   getCountryVisitSummaries as getCountryVisitSummariesApi,
-  getSearchedElements,
+  GetSearchAttractionResponse,
+  GetSearchedElementsData,
+  GetSearchedElementsResponses,
   saveAttraction,
   saveCity,
   saveContinent,
@@ -50,7 +55,6 @@ import {
   updateRegionCountry,
   updateRegionDetail
 } from "../../../clients/manager";
-import managerClient from "../../../config/ClientsApiConfig";
 import {
   Attraction,
   AttractionAddress,
@@ -64,20 +68,10 @@ import {
   toAttractionVisitStatus
 } from "../domain/Attraction.types";
 import { City, LastReadCity } from "../domain/City.types";
-import {
-  Continent,
-  LastReadCountry,
-  OrderOptions
-} from "../domain/Continent.types";
-import { Country } from "../domain/Country.types.";
+import { Continent, OrderOptions } from "../domain/Continent.types";
+import { Country, LastReadCountry } from "../domain/Country.types.";
 import { LastReadRegion, Region } from "../domain/Region.types";
 import { Suggestion } from "../domain/Suggestion.types.";
-
-managerClient();
-
-const getPermanentlyClosedAt = (
-  attraction: GetAttractionResponse
-): string | undefined => attraction.permanentlyClosedAt ?? undefined;
 
 export const getContinents = async (
   orderBy?: OrderOptions
@@ -193,22 +187,11 @@ export const getCountries = async (
   if (error) {
     throw new Error("Error while getting data", { cause: error });
   }
-  if (
-    !data ||
-    data?.find((country) => !country.continentName || !country.countryName)
-  ) {
+  if (!data) {
     throw new Error("Invalid countries data");
   }
 
-  return data.map((country) => {
-    return {
-      id: country.countryId,
-      name: country.countryName!,
-      isoCode: country.isoCode ?? "",
-      inContinent: country.continentName!,
-      updatedOn: country.changedOn
-    };
-  });
+  return data.map((country) => toCountry(country, "Invalid countries data"));
 };
 
 export const getCountryById = async (id: number): Promise<Country> => {
@@ -225,21 +208,28 @@ export const getCountryById = async (id: number): Promise<Country> => {
     throw new Error("Error while getting country", error);
   }
 
+  return toCountry(data, "Invalid country data");
+};
+
+const toCountry = (
+  data: GetCountryResponse | undefined,
+  errorMessage: string
+): Country => {
   if (
     !data ||
-    !data.countryId ||
+    data.countryId == null ||
     !data.continentName ||
     !data.countryName ||
     !data.changedOn
   ) {
-    throw new Error("Invalid country data");
+    throw new Error(errorMessage);
   }
 
   return {
     id: data.countryId,
-    name: data.countryName!,
+    name: data.countryName,
     isoCode: data.isoCode ?? "",
-    inContinent: data.continentName!,
+    inContinent: data.continentName,
     updatedOn: data.changedOn
   };
 };
@@ -324,27 +314,33 @@ export const changeCountryIsoCode = async (
   }
 };
 
-export const searchCountry = async (query: string): Promise<Suggestion[]> => {
-  const { data, error } = await getSearchedElements({
-    query: {
-      q: query,
-      i: "COUNTRY"
-    },
-    headers: {
-      "x-api-version": "1"
-    }
+type SearchQuery = GetSearchedElementsData["query"];
+
+// Spring binds the query parameter by enum name, not by its JSON spelling.
+const search = async (
+  query: Omit<SearchQuery, "i"> & { i: Uppercase<SearchQuery["i"]> },
+  errorMessage: string
+): Promise<Suggestion[]> => {
+  const { data, error } = await client.get<GetSearchedElementsResponses>({
+    url: "/search",
+    query,
+    headers: { "x-api-version": "1" }
   });
 
-  if (error) {
-    throw new Error("Error while searching for country", error);
+  if (error || !data) {
+    throw new Error(errorMessage, { cause: error });
   }
 
-  return (
-    data?.suggestions?.map((suggestion) => {
-      return { value: suggestion.value, id: suggestion.id } as Suggestion;
-    }) ?? []
-  );
+  return (data.suggestions ?? []).map(({ value, id }) => {
+    if (value == null || id == null) {
+      throw new Error("Invalid search suggestion");
+    }
+    return { value, id };
+  });
 };
+
+export const searchCountry = (query: string): Promise<Suggestion[]> =>
+  search({ q: query, i: "COUNTRY" }, "Error while searching for country");
 
 export const getRegions = async (
   lastReadRegion?: LastReadRegion,
@@ -457,31 +453,14 @@ export const changeRegionCountry = async (
   }
 };
 
-export const searchRegion = async (
+export const searchRegion = (
   query: string,
   countryId?: number
-): Promise<Suggestion[]> => {
-  const { data, error } = await getSearchedElements({
-    query: {
-      q: query,
-      i: "REGION",
-      cid: countryId
-    },
-    headers: {
-      "x-api-version": "1"
-    }
-  });
-
-  if (error) {
-    throw new Error("Error while searching for region", error);
-  }
-
-  return (
-    data?.suggestions?.map((suggestion) => {
-      return { value: suggestion.value, id: suggestion.id } as Suggestion;
-    }) ?? []
+): Promise<Suggestion[]> =>
+  search(
+    { q: query, i: "REGION", cid: countryId },
+    "Error while searching for region"
   );
-};
 
 export const getRegionById = async (id: number): Promise<Region> => {
   const { data, error } = await getRegion({
@@ -533,24 +512,11 @@ export const getCities = async (
   if (error) {
     throw new Error("Error while getting data", { cause: error });
   }
-  if (
-    !data ||
-    data?.find(
-      (city) => !city.cityName || !city.regionName || !city.countryName
-    )
-  ) {
+  if (!data) {
     throw new Error("Invalid city data");
   }
 
-  return data.map((city) => {
-    return {
-      id: city.cityId!,
-      name: city.cityName,
-      inRegion: city.regionName,
-      inCountry: city.countryName,
-      updatedOn: city.changedOn!
-    };
-  });
+  return data.map(toCity);
 };
 
 export const deleteCityWithId = async (id: number): Promise<void> => {
@@ -601,6 +567,10 @@ export const getCityById = async (id: number): Promise<City> => {
     throw new Error("Error while getting city", error);
   }
 
+  return toCity(data);
+};
+
+const toCity = (data: GetCityResponse | undefined): City => {
   if (
     !data ||
     data.cityId == undefined ||
@@ -621,31 +591,14 @@ export const getCityById = async (id: number): Promise<City> => {
   };
 };
 
-export const searchCity = async (
+export const searchCity = (
   query: string,
   countryId?: number
-): Promise<Suggestion[]> => {
-  const { data, error } = await getSearchedElements({
-    query: {
-      q: query,
-      i: "CITY",
-      cid: countryId
-    },
-    headers: {
-      "x-api-version": "1"
-    }
-  });
-
-  if (error) {
-    throw new Error("Error while searching for city", error);
-  }
-
-  return (
-    data?.suggestions?.map((suggestion) => {
-      return { value: suggestion.value, id: suggestion.id } as Suggestion;
-    }) ?? []
+): Promise<Suggestion[]> =>
+  search(
+    { q: query, i: "CITY", cid: countryId },
+    "Error while searching for city"
   );
-};
 
 export const changeCityDetails = async (
   id: string,
@@ -707,66 +660,29 @@ export const getPagedAttractions = async (
   if (error) {
     throw new Error("Error while getting data", { cause: error });
   }
-  if (
-    !data ||
-    data?.find(
-      (attraction) =>
-        attraction.attractionId == undefined ||
-        !attraction.attractionName ||
-        !attraction.regionName ||
-        attraction.isCountrywide == undefined ||
-        !attraction.attractionCategory ||
-        !attraction.attractionType ||
-        attraction.mustVisit == undefined ||
-        attraction.isTraditional == undefined ||
-        !attraction.infoFrom ||
-        !attraction.infoRecorded ||
-        !attraction.changedOn
-    )
-  ) {
+  return toAttractionPage(data);
+};
+
+const toAttractionPage = (
+  data: GetSearchAttractionResponse[] | undefined
+): Attraction[] => {
+  if (!data) {
     throw new Error("Invalid attraction data");
   }
 
-  return data.map((attraction) => {
-    return {
-      id: attraction.attractionId!,
-      name: {
-        name: attraction.attractionName!,
-        mainAttractionName: attraction.mainAttractionName
-      },
-      destination: {
-        cityName: attraction.cityName,
-        regionName: attraction.regionName,
-        countryName: attraction.countryName,
-        isCountrywide: attraction.isCountrywide
-      },
-      address: {
-        streetAddress: attraction.attractionAddress,
-        location: attraction.attractionLocation
-          ? {
-              latitude: attraction.attractionLocation.latitude,
-              longitude: attraction.attractionLocation.longitude
-            }
-          : undefined
-      },
-      category: attraction.attractionCategory,
-      type: attraction.attractionType,
-      mustVisit: attraction.mustVisit,
-      isTraditional: attraction.isTraditional,
-      tip: attraction.tip,
-      infoFrom: {
-        source: attraction.infoFrom,
-        recorded: attraction.infoRecorded
-      },
-      optimalVisitPeriod: attraction.optimalVisitPeriod
-        ? {
-            fromDate: attraction.optimalVisitPeriod.fromDate,
-            toDate: attraction.optimalVisitPeriod.toDate
-          }
-        : undefined,
-      permanentlyClosedAt: getPermanentlyClosedAt(attraction),
-      updatedOn: attraction.changedOn
-    };
+  return data.map((item) => {
+    if (
+      item.isCountrywide == null ||
+      item.mustVisit == null ||
+      item.isTraditional == null
+    ) {
+      throw new Error("Invalid attraction data");
+    }
+    const attraction = toAttraction(item);
+    if ("visitStatus" in item) {
+      attraction.visitStatus = toAttractionVisitStatus(item.visitStatus);
+    }
+    return attraction;
   });
 };
 
@@ -832,53 +748,16 @@ export const saveNewAttraction = async (
   }
 };
 
-export const searchAttraction = async (
+export const searchAttraction = (query: string): Promise<Suggestion[]> =>
+  search({ q: query, i: "ATTRACTION" }, "Error while searching for attraction");
+
+export const searchInformationProvider = (
   query: string
-): Promise<Suggestion[]> => {
-  const { data, error } = await getSearchedElements({
-    query: {
-      q: query,
-      i: "ATTRACTION"
-    },
-    headers: {
-      "x-api-version": "1"
-    }
-  });
-
-  if (error) {
-    throw new Error("Error while searching for attraction", error);
-  }
-
-  return (
-    data?.suggestions?.map((suggestion) => {
-      return { value: suggestion.value, id: suggestion.id } as Suggestion;
-    }) ?? []
+): Promise<Suggestion[]> =>
+  search(
+    { q: query, i: "INFORMATION_PROVIDER" },
+    "Error while searching for information provider"
   );
-};
-
-export const searchInformationProvider = async (
-  query: string
-): Promise<Suggestion[]> => {
-  const { data, error } = await getSearchedElements({
-    query: {
-      q: query,
-      i: "INFORMATION_PROVIDER"
-    },
-    headers: {
-      "x-api-version": "1"
-    }
-  });
-
-  if (error) {
-    throw new Error("Error while searching for information provider", error);
-  }
-
-  return (
-    data?.suggestions?.map((suggestion) => {
-      return { value: suggestion.value, id: suggestion.id } as Suggestion;
-    }) ?? []
-  );
-};
 
 export const getAttractionById = async (
   id: number,
@@ -897,7 +776,10 @@ export const getAttractionById = async (
   if (error) {
     throw new Error("Error while getting attraction", error);
   }
+  return toAttraction(data);
+};
 
+const toAttraction = (data: GetAttractionResponse | undefined): Attraction => {
   if (
     !data ||
     data.attractionId == undefined ||
@@ -911,6 +793,24 @@ export const getAttractionById = async (
     !data.changedOn
   ) {
     throw new Error("Invalid attraction data");
+  }
+
+  let location: AttractionAddress["location"];
+  if (data.attractionLocation) {
+    const { latitude, longitude } = data.attractionLocation;
+    if (latitude == null || longitude == null) {
+      throw new Error("Invalid attraction data");
+    }
+    location = { latitude, longitude };
+  }
+
+  let optimalVisitPeriod: Attraction["optimalVisitPeriod"];
+  if (data.optimalVisitPeriod) {
+    const { fromDate, toDate } = data.optimalVisitPeriod;
+    if (!fromDate || !toDate) {
+      throw new Error("Invalid attraction data");
+    }
+    optimalVisitPeriod = { fromDate, toDate };
   }
 
   return {
@@ -927,15 +827,10 @@ export const getAttractionById = async (
     },
     address: {
       streetAddress: data.attractionAddress,
-      location: data.attractionLocation
-        ? {
-            latitude: data.attractionLocation.latitude!,
-            longitude: data.attractionLocation.longitude!
-          }
-        : undefined
+      location
     },
-    category: CategoryType[CategoryType[data.attractionCategory]],
-    type: AttractionType[AttractionType[data.attractionType]],
+    category: CategoryType[data.attractionCategory],
+    type: AttractionType[data.attractionType],
     mustVisit: data.mustVisit || false,
     isTraditional: data.isTraditional || false,
     tip: data.tip,
@@ -943,13 +838,8 @@ export const getAttractionById = async (
       source: data.infoFrom,
       recorded: data.infoRecorded
     },
-    optimalVisitPeriod: data.optimalVisitPeriod
-      ? {
-          fromDate: data.optimalVisitPeriod.fromDate!,
-          toDate: data.optimalVisitPeriod.toDate!
-        }
-      : undefined,
-    permanentlyClosedAt: getPermanentlyClosedAt(data),
+    optimalVisitPeriod,
+    permanentlyClosedAt: data.permanentlyClosedAt ?? undefined,
     updatedOn: data.changedOn
   };
 };
@@ -1095,14 +985,11 @@ export const changeAttractionInfoFrom = async (
 
 export const changeAttractionVisitPeriod = async (
   id: string,
-  visitPeriod?: { fromDate: string; toDate: string }
+  visitPeriod?: DateSpanDto
 ): Promise<void> => {
-  const optimalVisitPeriod: DateSpanDTO | undefined = visitPeriod
-    ? { ...visitPeriod }
-    : undefined;
   const { error } = await updateAttractionVisitPeriod({
     body: {
-      optimalVisitPeriod: optimalVisitPeriod
+      optimalVisitPeriod: visitPeriod
     },
     path: {
       id: id
@@ -1140,14 +1027,11 @@ export const changeAttractionTip = async (
 
 export const changeAttractionCategory = async (
   id: string,
-  category: string
+  category: UpdateAttractionCategoryRequest["attractionCategory"]
 ): Promise<void> => {
-  const newCategory =
-    category as UpdateAttractionCategoryRequest["attractionCategory"];
-
   const { error } = await updateAttractionCategory({
     body: {
-      attractionCategory: newCategory
+      attractionCategory: category
     },
     path: {
       id: id
@@ -1169,13 +1053,11 @@ export const changeAttractionCategory = async (
 
 export const changeAttractionType = async (
   id: string,
-  type: string
+  type: UpdateAttractionTypeRequest["attractionType"]
 ): Promise<void> => {
-  const newType = type as UpdateAttractionTypeRequest["attractionType"];
-
   const { error } = await updateAttractionType({
     body: {
-      attractionType: newType
+      attractionType: type
     },
     path: {
       id: id
@@ -1190,51 +1072,14 @@ export const changeAttractionType = async (
   }
 };
 
-export const searchMainAttraction = async (
-  query: string
-): Promise<Suggestion[]> => {
-  const { data, error } = await getSearchedElements({
-    query: {
-      q: query,
-      i: "MAIN_ATTRACTION"
-    },
-    headers: {
-      "x-api-version": "1"
-    }
-  });
-
-  if (error) {
-    throw new Error("Error while searching for attraction", error);
-  }
-
-  return (
-    data?.suggestions?.map((suggestion) => {
-      return { value: suggestion.value, id: suggestion.id } as Suggestion;
-    }) ?? []
+export const searchMainAttraction = (query: string): Promise<Suggestion[]> =>
+  search(
+    { q: query, i: "MAIN_ATTRACTION" },
+    "Error while searching for attraction"
   );
-};
 
-export const searchContinent = async (query: string): Promise<Suggestion[]> => {
-  const { data, error } = await getSearchedElements({
-    query: {
-      q: query,
-      i: "CONTINENT"
-    },
-    headers: {
-      "x-api-version": "1"
-    }
-  });
-
-  if (error) {
-    throw new Error("Error while searching for continent", error);
-  }
-
-  return (
-    data?.suggestions?.map((suggestion) => {
-      return { value: suggestion.value, id: suggestion.id } as Suggestion;
-    }) ?? []
-  );
-};
+export const searchContinent = (query: string): Promise<Suggestion[]> =>
+  search({ q: query, i: "CONTINENT" }, "Error while searching for continent");
 
 export const getPagedAttractionsByContinentName = async (
   name: string,
@@ -1263,68 +1108,7 @@ export const getPagedAttractionsByContinentName = async (
   if (error) {
     throw new Error("Error while getting data", { cause: error });
   }
-  if (
-    !data ||
-    data?.find(
-      (attraction) =>
-        attraction.attractionId == undefined ||
-        !attraction.attractionName ||
-        !attraction.regionName ||
-        attraction.isCountrywide == undefined ||
-        !attraction.attractionCategory ||
-        !attraction.attractionType ||
-        attraction.mustVisit == undefined ||
-        attraction.isTraditional == undefined ||
-        !attraction.infoFrom ||
-        !attraction.infoRecorded ||
-        !attraction.changedOn
-    )
-  ) {
-    throw new Error("Invalid attraction data");
-  }
-
-  return data.map((attraction) => {
-    return {
-      id: attraction.attractionId!,
-      name: {
-        name: attraction.attractionName!,
-        mainAttractionName: attraction.mainAttractionName
-      },
-      destination: {
-        cityName: attraction.cityName,
-        regionName: attraction.regionName,
-        countryName: attraction.countryName,
-        isCountrywide: attraction.isCountrywide
-      },
-      address: {
-        streetAddress: attraction.attractionAddress,
-        location: attraction.attractionLocation
-          ? {
-              latitude: attraction.attractionLocation.latitude,
-              longitude: attraction.attractionLocation.longitude
-            }
-          : undefined
-      },
-      category: attraction.attractionCategory,
-      type: attraction.attractionType,
-      mustVisit: attraction.mustVisit,
-      isTraditional: attraction.isTraditional,
-      tip: attraction.tip,
-      infoFrom: {
-        source: attraction.infoFrom,
-        recorded: attraction.infoRecorded
-      },
-      optimalVisitPeriod: attraction.optimalVisitPeriod
-        ? {
-            fromDate: attraction.optimalVisitPeriod.fromDate,
-            toDate: attraction.optimalVisitPeriod.toDate
-          }
-        : undefined,
-      visitStatus: toAttractionVisitStatus(attraction.visitStatus),
-      permanentlyClosedAt: getPermanentlyClosedAt(attraction),
-      updatedOn: attraction.changedOn
-    };
-  });
+  return toAttractionPage(data);
 };
 
 export const getPagedAttractionsByCountryId = async (
@@ -1356,68 +1140,7 @@ export const getPagedAttractionsByCountryId = async (
   if (error) {
     throw new Error("Error while getting data", { cause: error });
   }
-  if (
-    !data ||
-    data?.find(
-      (attraction) =>
-        attraction.attractionId == undefined ||
-        !attraction.attractionName ||
-        !attraction.regionName ||
-        attraction.isCountrywide == undefined ||
-        !attraction.attractionCategory ||
-        !attraction.attractionType ||
-        attraction.mustVisit == undefined ||
-        attraction.isTraditional == undefined ||
-        !attraction.infoFrom ||
-        !attraction.infoRecorded ||
-        !attraction.changedOn
-    )
-  ) {
-    throw new Error("Invalid attraction data");
-  }
-
-  return data.map((attraction) => {
-    return {
-      id: attraction.attractionId!,
-      name: {
-        name: attraction.attractionName!,
-        mainAttractionName: attraction.mainAttractionName
-      },
-      destination: {
-        cityName: attraction.cityName,
-        regionName: attraction.regionName,
-        countryName: attraction.countryName,
-        isCountrywide: attraction.isCountrywide
-      },
-      address: {
-        streetAddress: attraction.attractionAddress,
-        location: attraction.attractionLocation
-          ? {
-              latitude: attraction.attractionLocation.latitude,
-              longitude: attraction.attractionLocation.longitude
-            }
-          : undefined
-      },
-      category: attraction.attractionCategory,
-      type: attraction.attractionType,
-      mustVisit: attraction.mustVisit,
-      isTraditional: attraction.isTraditional,
-      tip: attraction.tip,
-      infoFrom: {
-        source: attraction.infoFrom,
-        recorded: attraction.infoRecorded
-      },
-      optimalVisitPeriod: attraction.optimalVisitPeriod
-        ? {
-            fromDate: attraction.optimalVisitPeriod.fromDate,
-            toDate: attraction.optimalVisitPeriod.toDate
-          }
-        : undefined,
-      visitStatus: toAttractionVisitStatus(attraction.visitStatus),
-      permanentlyClosedAt: getPermanentlyClosedAt(attraction),
-      updatedOn: attraction.changedOn
-    };
-  });
+  return toAttractionPage(data);
 };
 
 export const getPagedAttractionsByRegionId = async (
@@ -1448,68 +1171,7 @@ export const getPagedAttractionsByRegionId = async (
   if (error) {
     throw new Error("Error while getting data", { cause: error });
   }
-  if (
-    !data ||
-    data?.find(
-      (attraction) =>
-        attraction.attractionId == undefined ||
-        !attraction.attractionName ||
-        !attraction.regionName ||
-        attraction.isCountrywide == undefined ||
-        !attraction.attractionCategory ||
-        !attraction.attractionType ||
-        attraction.mustVisit == undefined ||
-        attraction.isTraditional == undefined ||
-        !attraction.infoFrom ||
-        !attraction.infoRecorded ||
-        !attraction.changedOn
-    )
-  ) {
-    throw new Error("Invalid attraction data");
-  }
-
-  return data.map((attraction) => {
-    return {
-      id: attraction.attractionId!,
-      name: {
-        name: attraction.attractionName!,
-        mainAttractionName: attraction.mainAttractionName
-      },
-      destination: {
-        cityName: attraction.cityName,
-        regionName: attraction.regionName,
-        countryName: attraction.countryName,
-        isCountrywide: attraction.isCountrywide
-      },
-      address: {
-        streetAddress: attraction.attractionAddress,
-        location: attraction.attractionLocation
-          ? {
-              latitude: attraction.attractionLocation.latitude,
-              longitude: attraction.attractionLocation.longitude
-            }
-          : undefined
-      },
-      category: attraction.attractionCategory,
-      type: attraction.attractionType,
-      mustVisit: attraction.mustVisit,
-      isTraditional: attraction.isTraditional,
-      tip: attraction.tip,
-      infoFrom: {
-        source: attraction.infoFrom,
-        recorded: attraction.infoRecorded
-      },
-      optimalVisitPeriod: attraction.optimalVisitPeriod
-        ? {
-            fromDate: attraction.optimalVisitPeriod.fromDate,
-            toDate: attraction.optimalVisitPeriod.toDate
-          }
-        : undefined,
-      visitStatus: toAttractionVisitStatus(attraction.visitStatus),
-      permanentlyClosedAt: getPermanentlyClosedAt(attraction),
-      updatedOn: attraction.changedOn
-    };
-  });
+  return toAttractionPage(data);
 };
 
 export const getPagedAttractionsByCityId = async (
@@ -1539,68 +1201,7 @@ export const getPagedAttractionsByCityId = async (
   if (error) {
     throw new Error("Error while getting data", { cause: error });
   }
-  if (
-    !data ||
-    data?.find(
-      (attraction) =>
-        attraction.attractionId == undefined ||
-        !attraction.attractionName ||
-        !attraction.regionName ||
-        attraction.isCountrywide == undefined ||
-        !attraction.attractionCategory ||
-        !attraction.attractionType ||
-        attraction.mustVisit == undefined ||
-        attraction.isTraditional == undefined ||
-        !attraction.infoFrom ||
-        !attraction.infoRecorded ||
-        !attraction.changedOn
-    )
-  ) {
-    throw new Error("Invalid attraction data");
-  }
-
-  return data.map((attraction) => {
-    return {
-      id: attraction.attractionId!,
-      name: {
-        name: attraction.attractionName!,
-        mainAttractionName: attraction.mainAttractionName
-      },
-      destination: {
-        cityName: attraction.cityName,
-        regionName: attraction.regionName,
-        countryName: attraction.countryName,
-        isCountrywide: attraction.isCountrywide
-      },
-      address: {
-        streetAddress: attraction.attractionAddress,
-        location: attraction.attractionLocation
-          ? {
-              latitude: attraction.attractionLocation.latitude,
-              longitude: attraction.attractionLocation.longitude
-            }
-          : undefined
-      },
-      category: attraction.attractionCategory,
-      type: attraction.attractionType,
-      mustVisit: attraction.mustVisit,
-      isTraditional: attraction.isTraditional,
-      tip: attraction.tip,
-      infoFrom: {
-        source: attraction.infoFrom,
-        recorded: attraction.infoRecorded
-      },
-      optimalVisitPeriod: attraction.optimalVisitPeriod
-        ? {
-            fromDate: attraction.optimalVisitPeriod.fromDate,
-            toDate: attraction.optimalVisitPeriod.toDate
-          }
-        : undefined,
-      visitStatus: toAttractionVisitStatus(attraction.visitStatus),
-      permanentlyClosedAt: getPermanentlyClosedAt(attraction),
-      updatedOn: attraction.changedOn
-    };
-  });
+  return toAttractionPage(data);
 };
 
 export const getPagedAttractionsByMainAttractionId = async (
@@ -1630,68 +1231,7 @@ export const getPagedAttractionsByMainAttractionId = async (
   if (error) {
     throw new Error("Error while getting data", { cause: error });
   }
-  if (
-    !data ||
-    data?.find(
-      (attraction) =>
-        attraction.attractionId == undefined ||
-        !attraction.attractionName ||
-        !attraction.regionName ||
-        attraction.isCountrywide == undefined ||
-        !attraction.attractionCategory ||
-        !attraction.attractionType ||
-        attraction.mustVisit == undefined ||
-        attraction.isTraditional == undefined ||
-        !attraction.infoFrom ||
-        !attraction.infoRecorded ||
-        !attraction.changedOn
-    )
-  ) {
-    throw new Error("Invalid attraction data");
-  }
-
-  return data.map((attraction) => {
-    return {
-      id: attraction.attractionId!,
-      name: {
-        name: attraction.attractionName!,
-        mainAttractionName: attraction.mainAttractionName
-      },
-      destination: {
-        cityName: attraction.cityName,
-        regionName: attraction.regionName,
-        countryName: attraction.countryName,
-        isCountrywide: attraction.isCountrywide
-      },
-      address: {
-        streetAddress: attraction.attractionAddress,
-        location: attraction.attractionLocation
-          ? {
-              latitude: attraction.attractionLocation.latitude,
-              longitude: attraction.attractionLocation.longitude
-            }
-          : undefined
-      },
-      category: attraction.attractionCategory,
-      type: attraction.attractionType,
-      mustVisit: attraction.mustVisit,
-      isTraditional: attraction.isTraditional,
-      tip: attraction.tip,
-      infoFrom: {
-        source: attraction.infoFrom,
-        recorded: attraction.infoRecorded
-      },
-      optimalVisitPeriod: attraction.optimalVisitPeriod
-        ? {
-            fromDate: attraction.optimalVisitPeriod.fromDate,
-            toDate: attraction.optimalVisitPeriod.toDate
-          }
-        : undefined,
-      visitStatus: toAttractionVisitStatus(attraction.visitStatus),
-      permanentlyClosedAt: getPermanentlyClosedAt(attraction),
-      updatedOn: attraction.changedOn
-    };
-  });
+  return toAttractionPage(data);
 };
 
 export interface CountriesSummary {

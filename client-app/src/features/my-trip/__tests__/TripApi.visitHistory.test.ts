@@ -10,11 +10,6 @@ jest.mock("../../../clients/manager", () => ({
   client: { get: jest.fn(), post: jest.fn() }
 }));
 
-jest.mock("../../../config/ClientsApiConfig", () => ({
-  __esModule: true,
-  default: jest.fn()
-}));
-
 const mockedPost = client.post as jest.Mock;
 const mockedGet = client.get as jest.Mock;
 

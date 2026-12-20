@@ -11,7 +11,7 @@ export interface EditPropertyProps {
   isFormValid: boolean;
   pending?: boolean;
 
-  children: React.ReactNode;
+  children?: React.ReactNode;
 
   editIcon?: React.ReactElement;
 
@@ -45,7 +45,7 @@ export interface EditPropertyProps {
   isOpen?: boolean;
 
   /**
-   * Called when the modal should close (Cancel or X). Required in controlled mode.
+   * Called on dismissal or successful submission. Required in controlled mode.
    */
   onDismiss?: () => void;
 

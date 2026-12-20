@@ -6,28 +6,6 @@ import AddCity from "./AddCity";
 
 import { SOLID_STORY_BACKGROUND_STYLES as styleOverrides } from "../../../../shared/storybook/StoryStyles";
 
-const meta: Meta<typeof AddCity> = {
-  component: AddCity,
-  decorators: [
-    (Story) => {
-      makeServer();
-      return (
-        <>
-          <MemoryRouter initialEntries={["/"]}>
-            <Story />
-          </MemoryRouter>
-          <style>{styleOverrides}</style>
-        </>
-      );
-    }
-  ]
-};
-
-export default meta;
-
-type Story = StoryObj<typeof AddCity>;
-type User = ReturnType<typeof userEvent.setup>;
-
 let server: ReturnType<typeof makeServer> | undefined;
 
 /* eslint-disable react/display-name */
@@ -40,7 +18,25 @@ const withServer =
   };
 /* eslint-enable react/display-name */
 
-meta.decorators?.push(withServer());
+const meta: Meta<typeof AddCity> = {
+  component: AddCity,
+  decorators: [
+    (Story) => (
+      <>
+        <MemoryRouter initialEntries={["/"]}>
+          <Story />
+        </MemoryRouter>
+        <style>{styleOverrides}</style>
+      </>
+    ),
+    withServer()
+  ]
+};
+
+export default meta;
+
+type Story = StoryObj<typeof AddCity>;
+type User = ReturnType<typeof userEvent.setup>;
 
 // Fluent callouts/options animate in and briefly set pointer-events: none, so
 // disable user-event's interactability guard. Typing instantly (delay: null)

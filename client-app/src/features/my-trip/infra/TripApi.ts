@@ -1,5 +1,6 @@
 import {
   checkItinerary,
+  client,
   detachAttraction,
   getItinerary,
   getTrip,
@@ -15,8 +16,6 @@ import {
   type WorkingHoursDto,
   GetTripResponse
 } from "../../../clients/manager";
-import { client } from "../../../clients/manager";
-import managerClient from "../../../config/ClientsApiConfig";
 import { LastReadTrip, Rating, Trip, TripStatus } from "../domain/Trip.types";
 import { AttractionVisitHistory } from "../domain/VisitHistory.types";
 import { chunk } from "../../../shared/utils/chunk";
@@ -61,8 +60,6 @@ export interface TripAttractionFromServer {
   visitDuration?: VisitDurationDto;
   wouldVisitAgain?: boolean;
 }
-
-managerClient();
 
 export const isTripPast = (endDate: string | undefined): boolean => {
   if (!endDate) return false;

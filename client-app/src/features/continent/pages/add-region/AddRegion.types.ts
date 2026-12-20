@@ -1,5 +1,6 @@
 import { InputFieldProps } from "../../../../shared/ui/forms/InputField";
 import { AutocompleteFieldProps } from "../../../../shared/autocomplete-field/AutocompleteField.types";
+import { FormFieldProps } from "../../domain/Validation.types";
 
 // Extended interface
 export interface ExtendedAutocompleteFieldProps extends AutocompleteFieldProps {
@@ -16,15 +17,6 @@ type FormFields = {
   countryId: ExtendedAutocompleteFieldProps;
 };
 
-// Utility type to enforce that CountryFormFieldProps includes all keys from AddCountryFormElements
-type EnsureAllKeys<T, U> = {
-  [K in keyof T]: K extends keyof U ? U[K] : never;
-};
-
-// This will cause a TypeScript error if NewType is missing any keys from MainElements
-type AllFormFields = EnsureAllKeys<AddRegionFormElements, FormFields>;
-
-export interface RegionFormFieldProps {
-  formFields: AllFormFields;
-  isFormValid: boolean;
-}
+export type RegionFormFieldProps<
+  Key extends keyof AddRegionFormElements = keyof AddRegionFormElements
+> = FormFieldProps<FormFields, Key>;

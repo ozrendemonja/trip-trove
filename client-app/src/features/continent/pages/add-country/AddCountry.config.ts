@@ -98,119 +98,122 @@ export const useCountryFormField = (): CountryFormFieldProps => {
   };
 };
 
-export const useCountryDetailsFormField = (): CountryFormFieldProps => {
-  const initialTouched = {
-    countryName: false
-  };
-  const initialValues: AddCountryFormElements = {
-    countryName: ""
-  };
-  const validator = new Validator(createPlaceValidation());
+export const useCountryDetailsFormField =
+  (): CountryFormFieldProps<"countryName"> => {
+    const initialTouched = {
+      countryName: false
+    };
+    const initialValues: Pick<AddCountryFormElements, "countryName"> = {
+      countryName: ""
+    };
+    const validator = new Validator(createPlaceValidation());
 
-  const [touched, setTouched] = useState(initialTouched);
-  const [values, setValues] = useState(initialValues);
-  const { isValid, errorMessage } = validator.validate(values);
+    const [touched, setTouched] = useState(initialTouched);
+    const [values, setValues] = useState(initialValues);
+    const { isValid, errorMessage } = validator.validate(values);
 
-  const countryNameField: InputFieldProps = {
-    name: "name",
-    label: "Country name",
-    value: values.countryName,
-    onChange: (_event, value: string | undefined): void => {
-      setTouched((current) => ({ ...current, countryName: true }));
-      setValues((current) => ({ ...current, countryName: value ?? "" }));
-    },
-    validate: (_value: string) =>
-      touched.countryName ? errorMessage?.countryNameError : undefined,
-    validateOnBlur: true,
-    required: true
-  };
+    const countryNameField: InputFieldProps = {
+      name: "name",
+      label: "Country name",
+      value: values.countryName,
+      onChange: (_event, value: string | undefined): void => {
+        setTouched((current) => ({ ...current, countryName: true }));
+        setValues((current) => ({ ...current, countryName: value ?? "" }));
+      },
+      validate: (_value: string) =>
+        touched.countryName ? errorMessage?.countryNameError : undefined,
+      validateOnBlur: true,
+      required: true
+    };
 
-  return {
-    formFields: {
-      countryName: countryNameField
-    },
-    isFormValid: isValid
-  };
-};
-
-export const useCountryContinentFormField = (): CountryFormFieldProps => {
-  const initialTouched = {
-    continentName: false
-  };
-  const initialValues: AddCountryFormElements = {
-    continentName: ""
-  };
-  const validator = new Validator(createPlaceValidation());
-
-  const [touched, setTouched] = useState(initialTouched);
-  const [values, setValues] = useState(initialValues);
-  const { isValid, errorMessage } = validator.validate(values);
-
-  const continentDropdown = {
-    placeholder: "Select a continent",
-    "aria-label": "Select a continent",
-    required: true,
-    selectedValue: values.continentName,
-    onOptionSelect: (
-      _event: React.FormEvent<HTMLElement>,
-      choice?: SelectChoice
-    ) => {
-      setTouched((current) => ({ ...current, continentName: true }));
-      setValues((current) => ({
-        ...current,
-        continentName: String(choice?.value ?? "")
-      }));
-    },
-    value: values.continentName
+    return {
+      formFields: {
+        countryName: countryNameField
+      },
+      isFormValid: isValid
+    };
   };
 
-  return {
-    formFields: {
-      continentName: continentDropdown
-    },
-    isFormValid: isValid
-  };
-};
+export const useCountryContinentFormField =
+  (): CountryFormFieldProps<"continentName"> => {
+    const initialTouched = {
+      continentName: false
+    };
+    const initialValues: Pick<AddCountryFormElements, "continentName"> = {
+      continentName: ""
+    };
+    const validator = new Validator(createPlaceValidation());
 
-export const useCountryIsoCodeFormField = (): CountryFormFieldProps => {
-  const initialTouched = {
-    isoCode: false
-  };
-  const initialValues: AddCountryFormElements = {
-    isoCode: ""
-  };
-  const validator = new Validator(createPlaceValidation());
+    const [touched, setTouched] = useState(initialTouched);
+    const [values, setValues] = useState(initialValues);
+    const { isValid, errorMessage } = validator.validate(values);
 
-  const [touched, setTouched] = useState(initialTouched);
-  const [values, setValues] = useState(initialValues);
-  const { isValid, errorMessage } = validator.validate(values);
+    const continentDropdown = {
+      placeholder: "Select a continent",
+      "aria-label": "Select a continent",
+      required: true,
+      selectedValue: values.continentName,
+      onOptionSelect: (
+        _event: React.FormEvent<HTMLElement>,
+        choice?: SelectChoice
+      ) => {
+        setTouched((current) => ({ ...current, continentName: true }));
+        setValues((current) => ({
+          ...current,
+          continentName: String(choice?.value ?? "")
+        }));
+      },
+      value: values.continentName
+    };
 
-  const isoCodeDropdown = {
-    label: "ISO code",
-    placeholder: "Search by country name or ISO code",
-    "aria-label": "Select ISO 3166-1 alpha-2 country code",
-    required: true,
-    selectedValue: values.isoCode || null,
-    choices: buildIsoCodeOptions(),
-    allowFreeform: false,
-    errorMessage: touched.isoCode ? errorMessage?.isoCodeError : undefined,
-    onOptionSelect: (
-      _event: React.FormEvent<HTMLElement>,
-      choice?: SelectChoice
-    ) => {
-      setTouched((current) => ({ ...current, isoCode: true }));
-      setValues((current) => ({
-        ...current,
-        isoCode: String(choice?.value ?? "")
-      }));
-    },
-    value: values.isoCode
+    return {
+      formFields: {
+        continentName: continentDropdown
+      },
+      isFormValid: isValid
+    };
   };
 
-  return {
-    formFields: {
-      isoCode: isoCodeDropdown
-    },
-    isFormValid: isValid
+export const useCountryIsoCodeFormField =
+  (): CountryFormFieldProps<"isoCode"> => {
+    const initialTouched = {
+      isoCode: false
+    };
+    const initialValues: Pick<AddCountryFormElements, "isoCode"> = {
+      isoCode: ""
+    };
+    const validator = new Validator(createPlaceValidation());
+
+    const [touched, setTouched] = useState(initialTouched);
+    const [values, setValues] = useState(initialValues);
+    const { isValid, errorMessage } = validator.validate(values);
+
+    const isoCodeDropdown = {
+      label: "ISO code",
+      placeholder: "Search by country name or ISO code",
+      "aria-label": "Select ISO 3166-1 alpha-2 country code",
+      required: true,
+      selectedValue: values.isoCode || null,
+      choices: buildIsoCodeOptions(),
+      allowFreeform: false,
+      errorMessage: touched.isoCode ? errorMessage?.isoCodeError : undefined,
+      onOptionSelect: (
+        _event: React.FormEvent<HTMLElement>,
+        choice?: SelectChoice
+      ) => {
+        setTouched((current) => ({ ...current, isoCode: true }));
+        setValues((current) => ({
+          ...current,
+          isoCode: String(choice?.value ?? "")
+        }));
+      },
+      value: values.isoCode
+    };
+
+    return {
+      formFields: {
+        isoCode: isoCodeDropdown
+      },
+      isFormValid: isValid
+    };
   };
-};

@@ -16,7 +16,7 @@ import Navigation from "../../../../shared/navigation/Navigation";
 import { OrderOptions } from "../../domain/Continent.types";
 import { RegionListCustomizerConfiguration } from "../../domain/ListCustomizerConfigurations";
 import { deleteRows } from "../../domain/Region";
-import { LastReadRegion, Region } from "../../domain/Region.types";
+import { LastReadRegion } from "../../domain/Region.types";
 import {
   getRegionById,
   getRegions,
@@ -37,7 +37,7 @@ const renderCellContent = (
   region: RegionRow,
   _index: number,
   column: DataColumn
-): JSX.Element | string | number => {
+): React.ReactNode => {
   if (column.id === "name") {
     return (
       <Flex gap={15} direction="row">
@@ -47,7 +47,6 @@ const renderCellContent = (
           href={`https://www.google.com/search?q=${region?.name}`}
           target="_blank"
           rel="noopener"
-          underline
         >
           {region?.name}
         </Link>
@@ -70,7 +69,7 @@ const renderCellContent = (
       </Flex>
     );
   }
-  return region[column.accessor as keyof Region] as string;
+  return null;
 };
 
 const sortOptions: SelectChoice[] = [
@@ -185,14 +184,9 @@ export const RegionList: React.FunctionComponent = () => {
                 column
               )
             }
-            getSelectedItemName={(selection: DataSelection<Region>) => {
-              const selectedRows = selection.selectedRows();
-              if (selectedRows.length > 0) {
-                return selectedRows[0].name;
-              }
-
-              return "";
-            }}
+            getSelectedItemName={(selection) =>
+              selection.selectedRows()[0]?.name ?? ""
+            }
           />
         )}
       </main>

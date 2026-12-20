@@ -1,5 +1,10 @@
 import { SetURLSearchParams } from "react-router";
-import { AttractionVisitStatus } from "../../domain/Attraction.types";
+import {
+  Attraction,
+  AttractionFilter,
+  AttractionVisitStatus,
+  LastReadAttraction
+} from "../../domain/Attraction.types";
 import {
   getAttractionById,
   getCityById,
@@ -55,56 +60,63 @@ export const toggleQueryParam = (
   setSearchParams(searchParams);
 };
 
-const continent = "continent";
-const country = "country";
-const region = "region";
-const city = "city";
-export const createGetPagedAttractions = (use?: string) => {
-  switch (use) {
-    case continent:
-      return getPagedAttractionsByContinentName;
-    case country:
-      return getPagedAttractionsByCountryId;
-    case region:
-      return getPagedAttractionsByRegionId;
-    case city:
-      return getPagedAttractionsByCityId;
-    default:
-      return getPagedAttractionsByMainAttractionId;
+const numericId = (value: string | number): number => {
+  const id = Number(value);
+  if (!String(value).trim() || !Number.isSafeInteger(id) || id < 0) {
+    throw new Error("Invalid attraction search identifier");
+  }
+  return id;
+};
+
+const searchesById = {
+  country: { page: getPagedAttractionsByCountryId, details: getCountryById },
+  region: { page: getPagedAttractionsByRegionId, details: getRegionById },
+  city: { page: getPagedAttractionsByCityId, details: getCityById },
+  attraction: {
+    page: getPagedAttractionsByMainAttractionId,
+    details: getAttractionById
   }
 };
 
-export const createGetPageInfoById = (
-  use?: string
-): ((id: number | string) => Promise<ListAttractionPageInfo>) => {
-  switch (use) {
-    case continent:
-      return (id: number | string) => {
-        const continentName = id as string;
-        return Promise.resolve({ name: continentName, under: "" });
-      };
-    case country:
-      return (id: number | string) =>
-        getCountryById(id as number).then((data) => {
-          return { name: data.name, under: "" };
-        });
-    case region:
-      return (id: number | string) =>
-        getRegionById(id as number).then((data) => {
-          return { name: data.name, under: data.inCountry };
-        });
-    case city:
-      return (id: number | string) =>
-        getCityById(id as number).then((data) => {
-          return { name: data.name, under: data.inCountry };
-        });
+const searchScope = (
+  scope?: string
+): keyof typeof searchesById | "continent" => {
+  switch (scope) {
+    case "continent":
+    case "country":
+    case "region":
+    case "city":
+      return scope;
     default:
-      return (id: number | string) =>
-        getAttractionById(id as number).then((data) => {
-          return {
-            name: data.name.name,
-            under: data.destination.countryName
-          };
-        });
+      return "attraction";
   }
 };
+
+export const createGetPagedAttractions =
+  (whereToSearch?: string) =>
+  (
+    id: string | number,
+    after?: LastReadAttraction,
+    filters?: AttractionFilter
+  ): Promise<Attraction[]> => {
+    const scope = searchScope(whereToSearch);
+    return scope === "continent"
+      ? getPagedAttractionsByContinentName(String(id), after, filters)
+      : searchesById[scope].page(numericId(id), after, filters);
+  };
+
+export const createGetPageInfoById =
+  (whereToSearch?: string) =>
+  async (id: number | string): Promise<ListAttractionPageInfo> => {
+    const scope = searchScope(whereToSearch);
+    if (scope === "continent") return { name: String(id), under: "" };
+
+    const item = await searchesById[scope].details(numericId(id));
+    if ("destination" in item) {
+      return { name: item.name.name, under: item.destination.countryName };
+    }
+    return {
+      name: item.name,
+      under: "inCountry" in item ? item.inCountry : ""
+    };
+  };

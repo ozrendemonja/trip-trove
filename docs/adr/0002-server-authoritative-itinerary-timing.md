@@ -72,12 +72,20 @@ value is still a change; no previous clock or length is stored.
 A clock-only end edit uses the displayed end date; changing the end date
 requires typing it explicitly or changing the planned length. Manual clocks
 use the first occurrence in a repeat. Propagation uses elapsed time and
-preserves the calculated instant, including the second occurrence. Neither
-the edited entry's lock nor the path order is changed. Main-path propagation
-stays within its day and may not overlap an entry on another main-path day.
+preserves the calculated instant, including the second occurrence. The
+edited entry keeps its lock. Main-path propagation stays within its day
+and may not overlap an entry on another main-path day.
 On an alternative, propagation can reach a later date on that path without
 changing any entry's local start date. Success returns `204` with a `Location`
 for GET; rejection leaves all timings unchanged.
+
+A manual start edit can change path order. Otherwise a free morning would
+be rejected just because the entry was added after an afternoon flight.
+The server resolves the requested clock in the zone at the earlier position
+on the same local date and path. The whole interval must fit without pushing
+another entry. The start, order and any confirmed transfer removals are one
+write, not a position edit followed by a clock edit. Other timing edits
+preserve order, including later starts that push unlocked entries.
 
 Scheduling by dragging into a gap keeps the same focused draft and
 chosen-clock contract. Position-based recalculation for moving an existing
@@ -91,8 +99,11 @@ Main-path neighbours must be on the same day; neighbours on one alternative
 can span dates. Alternative boundary transfers belong to the alternative
 rather than to an ordered pair.
 Losing that relationship requires confirming those specific removals within
-the composition change. A pool addition that disconnects a transfer without
-a zone choice keeps the submitted clock and the saved clocks of existing entries.
+the composition change. This also applies to `/start`: resubmit the same
+clock with `transfersToRemove` after review, or use the combined zone
+proposal when a journey's zone choice changes. A pool addition that
+disconnects a transfer without a zone choice keeps the submitted clock
+and the saved clocks of existing entries.
 
 When shifting the whole itinerary, map each day and its entries by the
 calendar difference between trip starts. Resolve saved local starts in their

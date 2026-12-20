@@ -1,5 +1,5 @@
 import { Meta, StoryObj } from "@storybook/react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { MemoryRouter, Route, Routes } from "react-router";
 import makeServer from "../../../../ServerSetup";
 import AttractionListUser from "./ListAttractionUser";
@@ -113,6 +113,38 @@ const attractionCell = (
 };
 
 export const Primary: Story = {};
+
+export const SubmitsAndClearsSearchText: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await waitForAttractionsToLoad(canvasElement);
+    const searches = fn();
+    server.get(
+      "http://localhost:8080/search/continent/Europe/attractions",
+      (_schema, request) => {
+        searches(request.queryParams);
+        return [];
+      },
+      { timing: 0 }
+    );
+
+    const search = canvas.getByRole("searchbox");
+    await user.type(search, "Casino{Enter}");
+    await waitFor(() =>
+      expect(searches).toHaveBeenLastCalledWith({ q: "Casino" })
+    );
+
+    await user.type(search, " Square{Enter}");
+    await waitFor(() =>
+      expect(searches).toHaveBeenLastCalledWith({ q: "Casino Square" })
+    );
+
+    await user.click(canvas.getByRole("button", { name: "Clear text" }));
+    await waitFor(() => expect(searches).toHaveBeenLastCalledWith({}));
+    expect(search).toHaveValue("");
+  }
+};
 
 export const ShowsPermanentlyClosedStatusInSearch: Story = {
   tags: ["closure-status", "closure-user-readonly"],

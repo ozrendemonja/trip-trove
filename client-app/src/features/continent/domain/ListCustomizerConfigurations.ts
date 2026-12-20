@@ -15,7 +15,7 @@ import type { Continent } from "./Continent.types";
 abstract class GeographyListCustomizerConfiguration<
   T extends object
 > extends ListCustomizerConfiguration<T> {
-  protected constructor() {
+  public constructor() {
     super(true);
   }
 
@@ -42,7 +42,7 @@ export class CountryListCustomizerConfiguration extends GeographyListCustomizerC
 export class RegionListCustomizerConfiguration extends GeographyListCustomizerConfiguration<RegionRow> {}
 
 abstract class BaseAttractionListCustomizerConfiguration extends ListCustomizerConfiguration<AttractionRow> {
-  protected constructor() {
+  public constructor() {
     super(true);
   }
 

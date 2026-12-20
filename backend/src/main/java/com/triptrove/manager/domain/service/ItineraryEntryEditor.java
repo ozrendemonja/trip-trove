@@ -152,7 +152,7 @@ public class ItineraryEntryEditor {
         proposedDay.add(position, summary);
 
         var disconnected = disconnectedTransfers(itinerary, Map.of(path, proposedDay));
-        if (review.confirmsPreview() || timing.destinationZone() != null || ItineraryZonePlanner.removesZone(disconnected)) {
+        if (ItineraryZonePlanner.needsReview(timing, disconnected, review)) {
             validateKeepsStartDate(summary, timing, date, ItineraryTimingIssue.ENTRY);
             var route = ItineraryZonePlanner.routeOrder(itinerary);
             var proposed = ItineraryZonePlanner.insert(route, summary, timing, anchor, before == null);
@@ -697,18 +697,26 @@ public class ItineraryEntryEditor {
                 .changeFixedStart(fixed);
     }
 
-    public void updateItineraryEntryStart(long tripId, long entryId, LocalTime clock, ItineraryZoneReview review) {
+    public void updateItineraryEntryStart(long tripId, long entryId, LocalTime clock,
+                                          List<ItineraryTransferSummary> transfersToRemove, ItineraryZoneReview review) {
         var itinerary = entries.findTimingEditSummariesByTripId(tripId);
         var editedEntry = findEntry(itinerary, tripId, entryId);
         var savedTiming = editedEntry.entry().getTiming();
-        var newTiming = savedTiming.withLocalStart(clock);
+        var path = ItineraryPath.of(editedEntry);
+        var day = entriesOn(itinerary, path);
+        var preceding = day.subList(0, day.indexOf(editedEntry));
+        var transferGap = earlierZoneTransferGap(preceding, savedTiming, clock);
+        var newTiming = transferGap < 0
+                ? resolveEditedStart(itinerary, preceding, editedEntry, clock, review)
+                : ItineraryTiming.atLocalStart(path.date(), clock, preceding.get(transferGap - 1).timing().endZone(),
+                        savedTiming.plannedMinutes(), review.offsetFor(entryId)).withDestinationZone(savedTiming.destinationZone());
         if (newTiming.start().equals(savedTiming.start())) {
             if (!editedEntry.entry().isAlternativeOriginator()) {
                 ItineraryAlternativePreview.rejectUnavailableAlternative(review);
             }
             return;
         }
-        if (editedEntry.alternativeId() == null && editedEntry.entry().getAttractionId() != null
+        if (transferGap < 0 && editedEntry.alternativeId() == null && editedEntry.entry().getAttractionId() != null
                 && editedEntry.alternativeEligible()) {
             var overlapsMainPath = itinerary.stream().filter(row -> row != editedEntry && row.alternativeId() == null)
                     .anyMatch(row -> newTiming.overlaps(row.timing()));
@@ -722,13 +730,92 @@ public class ItineraryEntryEditor {
                 ItineraryAlternativePreview.requireConfirmation(review, editedEntry.name(), newTiming, transfers);
                 var alternativeId = alternatives.save(new ItineraryAlternative(tripId)).getId();
                 clearTransfers(itinerary, transfers);
-                editedEntry.entry().changeTiming(newTiming);
+                editedEntry.entry().changeInheritedTiming(newTiming);
                 editedEntry.entry().startAlternative(alternativeId);
                 return;
             }
         }
         ItineraryAlternativePreview.rejectUnavailableAlternative(review);
+        var before = transferGap >= 0 ? preceding.get(transferGap) : preceding.stream()
+                .filter(row -> newTiming.start().isBefore(row.timing().end())).findFirst().orElse(null);
+        if (before != null) {
+            var reordered = proposeDayOrderForMove(day, editedEntry, before.entry().getId(), tripId);
+            applyEarlierStart(itinerary, reordered, editedEntry, before, newTiming, transfersToRemove, review);
+            return;
+        }
+        ItineraryTransferRemovalSummary.requireListed(List.of(), transfersToRemove);
         applyEditedTiming(tripId, itinerary, editedEntry, newTiming, review);
+    }
+
+    private static int earlierZoneTransferGap(List<ItineraryTimingEditSummary> preceding, ItineraryTiming saved,
+                                              LocalTime clock) {
+        if (!clock.isBefore(saved.startTime())) {
+            return -1;
+        }
+        // Inserting between these neighbours removes the journey. Its destination keeps its local
+        // clock, not its old instant, so both ends of the gap are now in the departure zone.
+        var start = saved.date().atTime(clock);
+        for (int i = 1; i < preceding.size(); i++) {
+            var from = preceding.get(i - 1);
+            var to = preceding.get(i);
+            if (ItineraryZonePlanner.choosesZone(transferBetween(from, to))
+                    && !start.isBefore(from.timing().end().toLocalDateTime())
+                    && clock.isBefore(to.timing().startTime())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static ItineraryTiming resolveEditedStart(List<ItineraryTimingEditSummary> itinerary,
+            List<ItineraryTimingEditSummary> preceding, ItineraryTimingEditSummary edited, LocalTime clock,
+            ItineraryZoneReview review) {
+        var saved = edited.timing();
+        if (preceding.isEmpty() || !clock.isBefore(saved.startTime()) || edited.alternativeId() != null) {
+            return saved.withLocalStart(clock);
+        }
+        var timeline = ItineraryZonePlanner.timeline(edited.itineraryZone(), itinerary);
+        if (timeline.transitions().isEmpty()) {
+            return saved.withLocalStart(clock);
+        }
+        var entryId = edited.entry().getId();
+        return timeline.resolve(saved.date(), clock, saved.plannedMinutes(), review.offsetFor(entryId), edited.name(),
+                        candidate -> itinerary.stream().filter(row -> row != edited && row.alternativeId() == null)
+                                .noneMatch(row -> candidate.overlaps(row.timing())), entryId)
+                .withDestinationZone(saved.destinationZone());
+    }
+
+    private static void applyEarlierStart(List<ItineraryTimingEditSummary> itinerary,
+            List<ItineraryTimingEditSummary> reordered, ItineraryTimingEditSummary edited, ItineraryTimingEditSummary before,
+            ItineraryTiming timing, List<ItineraryTransferSummary> transfersToRemove, ItineraryZoneReview review) {
+        var path = ItineraryPath.of(edited);
+        var disconnected = disconnectedTransfers(itinerary, Map.of(path, reordered));
+        var zone = edited.itineraryZone();
+        if (ItineraryZonePlanner.needsReview(timing, disconnected, review)) {
+            var route = ItineraryZonePlanner.routeOrder(itinerary);
+            var remaining = route.stream().filter(row -> row != edited).toList();
+            var proposed = ItineraryZonePlanner.insert(remaining, edited, timing, before, false);
+            var transfers = ItineraryZonePlanner.withoutTransfers(itinerary, disconnected);
+            var timings = ItineraryZonePlanner.plan(route, proposed, Map.of(edited.entry(), timing), transfers,
+                    zone, zone, review, "earlier-start:" + edited.entry().getId() + ":" + disconnected, remaining);
+            timings.forEach(ItineraryEntry::changeInheritedTiming);
+        } else {
+            if (timing.overlaps(before.timing())) {
+                throw conflictWith(before, before.entry().isFixedStart()
+                        ? ItineraryTimingIssue.FIXED_START : ItineraryTimingIssue.ENTRY);
+            }
+            validateStartsAfterPreviousEntry(timingPath(itinerary, path, reordered), edited, timing, ItineraryTimingIssue.ENTRY);
+            validateNewTiming(edited, timing, path.date(), otherMainPathDays(itinerary, path), ItineraryTimingIssue.ENTRY);
+            var changes = Map.of(edited.entry(), timing);
+            ItineraryZonePlanner.validateInheritedZones(itinerary, changes, zone);
+            ItineraryZonePlanner.validateStayZones(itinerary, changes);
+            ItineraryAlternativePlanner.requireValid(itinerary, changes);
+            ItineraryTransferRemovalSummary.requireListed(disconnected, transfersToRemove);
+            edited.entry().changeInheritedTiming(timing);
+        }
+        clearTransfers(itinerary, disconnected);
+        edited.entry().markMoved();
+        renumberPathPositions(reordered);
     }
 
     public void updateItineraryEntryEnd(long tripId, long entryId, LocalDate date, LocalTime clock,
@@ -954,8 +1041,7 @@ public class ItineraryEntryEditor {
         var disconnected = entryForRemoval.transferRemovals();
         ItineraryBoundaryRemovalPreview.requireApproval(
                 ItineraryBoundaryRemovalPreview.forPath(entryForRemoval.emptiedAlternative()), boundaryApproval, disconnected);
-        if (review.confirmsPreview() || entryForRemoval.entry().getTiming().destinationZone() != null
-                || ItineraryZonePlanner.removesZone(disconnected)) {
+        if (ItineraryZonePlanner.needsReview(entryForRemoval.entry().getTiming(), disconnected, review)) {
             var route = ItineraryZonePlanner.routeOrder(entries.findTimingEditSummariesByTripId(tripId));
             var retained = route.stream().filter(row -> row.entry() != entryForRemoval.entry()).toList();
             var zone = route.getFirst().itineraryZone();
@@ -1014,8 +1100,7 @@ public class ItineraryEntryEditor {
         var startOptions = startOccurrencesAtNewPosition(proposedDayOrder, destinationRoute, entryForMove, date, timeline,
                 remaining.stream().filter(path::sameRoute).toList(),
                 startOffset == null ? review.offsetFor(null) : startOffset);
-        if (review.confirmsPreview() || entryForMove.timing().destinationZone() != null
-                || ItineraryZonePlanner.removesZone(disconnected)) {
+        if (ItineraryZonePlanner.needsReview(entryForMove.timing(), disconnected, review)) {
             var newTiming = adjustStart.apply(reviewedMoveStart(entryForMove, startOptions, startOffset, review));
             validateKeepsStartDate(entryForMove, newTiming, date, ItineraryTimingIssue.MOVE_ENTRY);
             var route = ItineraryZonePlanner.routeOrder(remaining);

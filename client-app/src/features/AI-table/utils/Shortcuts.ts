@@ -7,7 +7,7 @@
 //   - <Key> matches `KeyboardEvent.key`:
 //       single chars uppercased ("V", "S", "1"),
 //       named keys as-is ("ArrowUp", "Escape", "F2").
-//   - Use "" to disable a shortcut.
+//   - List alternate combinations together. Use [] to disable an action.
 
 export type ShortcutAction =
   | "board.mode.edit"
@@ -19,19 +19,19 @@ export type ShortcutAction =
   | "form.save"
   | "form.submit";
 
-export const SHORTCUTS: Record<ShortcutAction, string> = {
-  "board.mode.prepare": "Alt+1",
-  "board.mode.edit": "Alt+2",
-  "board.mode.itinerary": "Alt+3",
-  "board.mode.plan": "Alt+4",
-  "board.mode.review": "Alt+5",
-  "board.mode.cycle": "Ctrl+V",
+export const SHORTCUTS: Record<ShortcutAction, readonly string[]> = {
+  "board.mode.prepare": ["Alt+1"],
+  "board.mode.edit": ["Alt+2"],
+  "board.mode.itinerary": ["Alt+3"],
+  "board.mode.plan": ["Alt+4"],
+  "board.mode.review": ["Alt+5"],
+  "board.mode.cycle": ["Ctrl+V"],
   // Save/submit any add form or edit dialog (AddAttraction, AddCity, edit
   // popups, ...). Handled by the shared useSaveShortcut hook.
-  "form.save": "Ctrl+S",
+  "form.save": ["Ctrl+S", "Meta+S"],
   // Submit a form/input via Enter. Shift+Enter is intentionally NOT mapped
   // here so multiline fields can still insert newlines.
-  "form.submit": "Enter"
+  "form.submit": ["Enter"]
 };
 
 // ----- Internals --------------------------------------------------------
@@ -110,18 +110,17 @@ export function isTypingInFormField(target: EventTarget | null): boolean {
 }
 
 // Pre-normalize once at module load so the keydown handler stays a fast lookup.
-const NORMALIZED_SHORTCUTS: Record<ShortcutAction, string> = Object.fromEntries(
-  (Object.entries(SHORTCUTS) as [ShortcutAction, string][]).map(([k, v]) => [
-    k,
-    normalizeKeyCombo(v)
-  ])
-) as Record<ShortcutAction, string>;
+const NORMALIZED_SHORTCUTS = Object.fromEntries(
+  Object.entries(SHORTCUTS).map(
+    ([action, combos]) =>
+      [action, combos.map(normalizeKeyCombo).filter(Boolean)] as const
+  )
+);
 
 export function getShortcut(action: ShortcutAction): string {
-  return NORMALIZED_SHORTCUTS[action];
+  return NORMALIZED_SHORTCUTS[action].join(" / ");
 }
 
 export function isShortcut(action: ShortcutAction, combo: string): boolean {
-  const expected = NORMALIZED_SHORTCUTS[action];
-  return !!expected && expected === combo;
+  return NORMALIZED_SHORTCUTS[action].includes(combo);
 }

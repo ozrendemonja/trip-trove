@@ -14,5 +14,5 @@ export type DateRangePickerProps = {
   allowTextInput?: boolean;
   fromDate?: string;
   toDate?: string;
-  disable: boolean;
+  disable?: boolean;
 };

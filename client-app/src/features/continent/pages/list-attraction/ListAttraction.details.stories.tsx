@@ -243,6 +243,39 @@ export const InfoDisablesUpdateWhenNoDate: Story = {
   }
 };
 
+export const CancellingDiscardsAnInvalidRecordingDate: Story = {
+  play: async ({ canvasElement }) => {
+    const user = setupUser();
+    const dialog = overlay(canvasElement);
+    await waitForAllAttractionsToLoad(canvasElement);
+    await openAttractionInfoEditor(canvasElement, user);
+    await user.type(infoSourceTextbox(canvasElement), "Guidebook");
+    const date = dialog.getByRole("combobox", {
+      name: /Date of information recording/
+    });
+    await user.clear(date);
+    await user.paste("Dec 31 2024");
+    await user.tab();
+    await waitFor(() => expect(updateButton(canvasElement)).toBeEnabled());
+
+    await user.clear(date);
+    await user.paste("Dec 31 2099");
+    await user.tab();
+    await dialog.findByText("Date must be today or earlier");
+    expect(updateButton(canvasElement)).toBeDisabled();
+    await user.click(cancelButton(canvasElement));
+    await waitFor(() => expect(date).not.toBeInTheDocument());
+    await waitForCanvasToBecomeAccessible(canvasElement);
+
+    await openAttractionInfoEditor(canvasElement, user);
+    expect(
+      dialog.queryByText("Date must be today or earlier")
+    ).not.toBeInTheDocument();
+    await user.type(infoSourceTextbox(canvasElement), "Guidebook");
+    expect(updateButton(canvasElement)).toBeEnabled();
+  }
+};
+
 export const ShowsNewSourceAfterUpdatingAttractionInfo: Story = {
   play: async ({ canvasElement }) => {
     const user = setupUser();

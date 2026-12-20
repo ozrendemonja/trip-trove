@@ -93,7 +93,15 @@ export const AddAttraction: React.FunctionComponent = () => {
     });
 
   const handleSave = useCallback(async () => {
-    if (isSaving || !isFormValid) {
+    if (
+      isSaving ||
+      !isFormValid ||
+      !formFields.name.value ||
+      !formFields.category.value ||
+      !formFields.type.value ||
+      !formFields.source.value ||
+      !formFields.sourceFrom.value
+    ) {
       return;
     }
     const attractionLocation = formFields.geoLocation?.value
@@ -114,14 +122,14 @@ export const AddAttraction: React.FunctionComponent = () => {
       isCountrywide: isCountrywide,
       regionId: isReginal ? formFields.regionId?.value : undefined,
       cityId: !isReginal ? formFields.cityId?.value : undefined,
-      attractionName: formFields.name.value!.trimStart(),
+      attractionName: formFields.name.value.trimStart(),
       mainAttractionId: formFields.mainAttractionId?.value,
       attractionAddress:
         formFields.address?.value?.trimStart() === ""
           ? undefined
           : formFields.address?.value,
       attractionLocation: attractionLocation,
-      attractionCategory: formFields.category?.value,
+      attractionCategory: formFields.category.value,
       attractionType: formFields.type.value,
       mustVisit: mustVisit,
       isTraditional: isTraditional,
@@ -129,8 +137,8 @@ export const AddAttraction: React.FunctionComponent = () => {
         formFields.tip?.value?.trimStart() === ""
           ? undefined
           : formFields.tip?.value,
-      infoFrom: formFields.source.value!,
-      infoRecorded: formFields.sourceFrom.value!.toISOString(),
+      infoFrom: formFields.source.value,
+      infoRecorded: formFields.sourceFrom.value.toISOString(),
       optimalVisitPeriod: optimalVisitPeriod
     };
     setIsSaving(true);
@@ -238,7 +246,7 @@ export const AddAttraction: React.FunctionComponent = () => {
           {isReginal && (
             <>
               <AutocompleteField
-                {...formFields.regionId!}
+                {...formFields.regionId}
                 showRequiredIndicator
                 className={classes.searchRootOverride}
                 searchBoxClassName={classes.searchBoxOverride}
@@ -249,7 +257,7 @@ export const AddAttraction: React.FunctionComponent = () => {
           {!isReginal && (
             <>
               <AutocompleteField
-                {...formFields.cityId!}
+                {...formFields.cityId}
                 showRequiredIndicator
                 className={classes.searchRootOverride}
                 searchBoxClassName={classes.searchBoxOverride}
@@ -279,7 +287,7 @@ export const AddAttraction: React.FunctionComponent = () => {
             <GoogleMapsImport
               ref={googleMapsImportRef}
               onImport={(payload) => {
-                applyGoogleMapsData?.(payload);
+                applyGoogleMapsData(payload);
                 addressFieldRef.current?.focus();
               }}
             />
@@ -303,7 +311,7 @@ export const AddAttraction: React.FunctionComponent = () => {
           {isPartOfAttraction && (
             <Flex className={classes.row}>
               <AutocompleteField
-                {...formFields.mainAttractionId!}
+                {...formFields.mainAttractionId}
                 className={classes.searchRootOverride}
                 searchBoxClassName={classes.searchBoxOverride}
               />
@@ -324,13 +332,11 @@ export const AddAttraction: React.FunctionComponent = () => {
             <ComboBoxField
               {...formFields.category}
               choices={categoryOptions}
-              className={classes.dropdowns}
               key={`Category-${iteration}`}
             />
             <SelectField
               {...formFields.type}
               choices={typeOptions}
-              className={classes.dropdowns}
               key={`Type-${iteration}`}
             />
           </Flex>
@@ -339,7 +345,7 @@ export const AddAttraction: React.FunctionComponent = () => {
               <Text as="span">Where to visit</Text>
               <DateRangePicker
                 key={`DateRangePicker-${iteration}`}
-                {...formFields.optimalVisitPeriod!}
+                {...formFields.optimalVisitPeriod}
               />
             </Flex>
           </Flex>

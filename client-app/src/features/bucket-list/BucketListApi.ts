@@ -1,5 +1,4 @@
 import { client } from "../../clients/manager";
-import managerClient from "../../config/ClientsApiConfig";
 import {
   BucketListCounts,
   BucketListCursor,
@@ -12,13 +11,11 @@ import {
   UpdateBucketListItemName
 } from "./BucketList.types";
 
-managerClient();
-
 const headers = { "x-api-version": "1" };
 
-const throwApiError = (message: string, error: unknown): never => {
+function throwApiError(message: string, error: unknown): never {
   throw new Error(message, { cause: error });
-};
+}
 
 const isBucketListItem = (value: unknown): value is BucketListItem => {
   if (typeof value !== "object" || value === null) return false;

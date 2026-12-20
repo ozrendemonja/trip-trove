@@ -213,6 +213,32 @@ export const SavesWithCtrlS: Story = {
   }
 };
 
+export const RejectsAFutureRecordingDateUntilCorrected: Story = {
+  decorators: [withServer()],
+  play: async () => {
+    const user = setupUser();
+    await completeRequiredFields(user);
+    await expectSaveEnabled();
+
+    const date = screen.getByRole("combobox", {
+      name: /Date of information recording/
+    });
+    await user.clear(date);
+    await user.paste("Dec 31 2099");
+    expect(date).toHaveValue("Dec 31 2099");
+    await user.tab();
+    await screen.findByText("Date must be today or earlier");
+    await expectSaveDisabled();
+
+    await user.clear(date);
+    await pickRecordedDateToday(user);
+    await expectSaveEnabled();
+    expect(
+      screen.queryByText("Date must be today or earlier")
+    ).not.toBeInTheDocument();
+  }
+};
+
 export const SaveDisabledOnEmptyForm: Story = {
   decorators: [withServer()],
   play: async () => {

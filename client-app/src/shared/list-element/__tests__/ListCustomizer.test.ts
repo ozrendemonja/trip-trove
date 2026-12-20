@@ -26,7 +26,7 @@ const createCustomizer = (
   );
 
 test("paged rows share one infinite-scroll sentinel", () => {
-  const notifyItemsChanged = jest.fn<(items: Row[]) => void>();
+  const notifyItemsChanged = jest.fn<void, [Row[]]>();
   let customizer = createCustomizer(notifyItemsChanged);
 
   customizer = customizer.withPagedRows([{ id: 1 }]);
@@ -40,7 +40,7 @@ test("paged rows share one infinite-scroll sentinel", () => {
 });
 
 test("repeated empty pages preserve the last real row", () => {
-  const notifyItemsChanged = jest.fn<(items: Row[]) => void>();
+  const notifyItemsChanged = jest.fn<void, [Row[]]>();
   let customizer = createCustomizer(notifyItemsChanged);
 
   customizer = customizer.withPagedRows([{ id: 1 }]);

@@ -29,48 +29,27 @@ test("Show list of filtered elements with unselected element when first time ope
 test("Show all selected filter elements when multiple elements are selected", async ({
   page
 }) => {
-  //1st element
-  await page.getByRole("button", { name: "Filters" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Search filters" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Countrywide" }).click();
+  const grid = page.getByRole("grid", { name: "Item details" });
+  const filters = page.getByRole("button", { name: "Filters" });
+  const heading = page.getByRole("heading", { name: "Search filters" });
+  await expect(grid).toHaveAttribute("aria-busy", "false");
+  for (const option of [
+    "Countrywide",
+    "Skip-Worthy Spots",
+    "Traditional",
+    "SPECIALITY_MUSEUM",
+    "STABLE"
+  ]) {
+    await filters.click();
+    await expect(heading).toBeVisible();
+    await page.getByRole("button", { name: option }).click();
+    await expect(filters).toBeVisible();
+    // Each selection starts a new paged read after the dialog closes.
+    await expect(grid).toHaveAttribute("aria-busy", "true");
+    await expect(grid).toHaveAttribute("aria-busy", "false");
+  }
 
-  //2nd element
-  await page.getByRole("button", { name: "Filters" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Search filters" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Skip-Worthy Spots" }).click();
-
-  //3rd element
-  await page.getByRole("button", { name: "Filters" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Search filters" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Traditional" }).click();
-
-  //4th element
-  await page.getByRole("button", { name: "Filters" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Search filters" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "SPECIALITY_MUSEUM" }).click();
-
-  //5th element
-  await page.getByRole("button", { name: "Filters" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Search filters" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "STABLE" }).click();
-  await expect(
-    page.getByRole("button", { name: "Filters" })
-  ).toBeVisible({ timeout: 5000 });
-
-  await page.getByRole("button", { name: "Filters" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Search filters" })
-  ).toBeVisible();
-
+  await filters.click();
+  await expect(heading).toBeVisible();
   await expect(page).toHaveScreenshot();
 });

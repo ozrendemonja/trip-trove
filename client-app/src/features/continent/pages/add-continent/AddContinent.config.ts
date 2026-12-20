@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InputFieldProps } from "../../../../shared/ui/forms/InputField";
 import {
   AddContinentFormElements,
   ContinentFormFieldProps
@@ -19,16 +20,16 @@ export const useContinentFormField = (): ContinentFormFieldProps => {
   const [values, setValues] = useState(initialValues);
   const { isValid, errorMessage } = validator.validate(values);
 
-  const continentNameField = {
+  const continentNameField: InputFieldProps = {
     name: "name",
     label: "Continent name",
     value: values.continentName,
-    onChange: (_, value: string) => {
+    onChange: (_, value) => {
       setTouched({ ...touched, continentName: true });
-      setValues({ ...values, continentName: value || "" });
+      setValues({ ...values, continentName: value });
     },
     validate: (_value: string) =>
-      touched.continentName ? errorMessage.continentNameError : undefined,
+      touched.continentName ? errorMessage?.continentNameError : undefined,
     validateOnBlur: true,
     required: true
   };

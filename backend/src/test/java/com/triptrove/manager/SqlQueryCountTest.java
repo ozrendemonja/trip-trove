@@ -2387,6 +2387,34 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(ints = {2, 30})
+    void movingTheLastGroupToAnEarlierStartAndReloadingUseOneSelectEach(int entryCount) throws Exception {
+        seedItineraryWithGroupedAttractions(entryCount);
+        var lastEntryId = entryIdAtPosition(entryCount);
+        var request = new UpdateItineraryEntryStartRequest("04:00");
+        resetSqlStatementCounts();
+
+        mockMvc.perform(put("/trips/1/itinerary/entries/{entryId}/start", lastEntryId)
+                        .header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(request)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+
+        assertSelectCount(1);
+        assertInsertCount(0);
+        assertUpdateCount(entryCount);
+        assertDeleteCount(0);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[1].entries.length()").value(entryCount))
+                .andExpect(jsonPath("$.days[1].entries[0].groupedAttractions.length()").value(1));
+
+        assertReadOnlySelectCount(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 30})
     void lockingAStartAndReadingItsChangeNoticeUseOneSelectEach(int entryCount) throws Exception {
         seedItineraryWithEntries(entryCount);
         var firstEntryId = entityManager.createNativeQuery("""

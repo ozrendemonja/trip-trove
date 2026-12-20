@@ -22,7 +22,9 @@ import { LoadingSpinner } from "../../../../shared/loading-spinner/LoadingSpinne
 import Navigation from "../../../../shared/navigation/Navigation";
 import {
   AttractionVisitStatus,
-  LastReadAttraction
+  LastReadAttraction,
+  toAttractionCategory,
+  toAttractionType
 } from "../../domain/Attraction.types";
 import { AttractionUserListCustomizerConfiguration } from "../../domain/ListCustomizerConfigurations";
 import { onRenderWhenNoMoreItems } from "../list-attraction/ListAttraction.config";
@@ -48,7 +50,7 @@ const renderCellContent = (
   atraction: AttractionRow,
   _index: number,
   column: DataColumn
-): JSX.Element | string | number => {
+): React.ReactNode => {
   if (column.id === "name") {
     const permanentlyClosedAt = atraction?.permanentlyClosedAt;
     const isPermanentlyClosed = !!permanentlyClosedAt;
@@ -90,7 +92,6 @@ const renderCellContent = (
             href={`https://www.google.com/search?q=${atraction?.name.name}`}
             target="_blank"
             rel="noopener"
-            underline
           >
             <div
               className={
@@ -188,7 +189,7 @@ const renderCellContent = (
     );
   }
 
-  return atraction[column.accessor as keyof AttractionRow] as string;
+  return null;
 };
 
 const getVisitStatusRowClass = (
@@ -203,6 +204,8 @@ export const AttractionListUser: React.FunctionComponent = () => {
   const classes = useClasses();
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get("q") ?? "";
+  const [searchDraft, setSearchDraft] = useState<string>();
   const [items, setItems] = useState<AttractionRow[]>([]);
   const [columns, setColumns] = useState<DataColumn[]>([]);
   const [isLoading, { setTrue: setLoading, setFalse: setNotLoading }] =
@@ -230,14 +233,16 @@ export const AttractionListUser: React.FunctionComponent = () => {
   } = useListReload(resetAttractionPagination);
 
   const { whereToSearch, id } = useParams();
+  if (!id) throw new Error("Missing attraction search identifier");
+
   const getPagedAttractions = (lastAttraction?: LastReadAttraction) =>
     createGetPagedAttractions(whereToSearch)(id, lastAttraction, {
-      category: searchParams.get("category") ?? undefined,
+      category: toAttractionCategory(searchParams.get("category")),
       isCountrywide: stringToBoolean(searchParams.get("isCountrywide")),
       isTraditional: stringToBoolean(searchParams.get("isTraditional")),
       mustVisit: stringToBoolean(searchParams.get("mustVisit")),
-      q: searchParams.get("q"),
-      type: searchParams.get("type") ?? undefined
+      q: query || undefined,
+      type: toAttractionType(searchParams.get("type"))
     });
 
   const [pageInfo, setPageInfo] = useState<ListAttractionPageInfo>({
@@ -245,8 +250,8 @@ export const AttractionListUser: React.FunctionComponent = () => {
     under: ""
   });
   useEffect(() => {
-    createGetPageInfoById(whereToSearch)(id!).then(setPageInfo);
-  }, []);
+    createGetPageInfoById(whereToSearch)(id).then(setPageInfo);
+  }, [whereToSearch, id]);
 
   useEffect(() => {
     getPagedAttractions(lastElement).then((data) => {
@@ -291,18 +296,20 @@ export const AttractionListUser: React.FunctionComponent = () => {
               </Text>
               <SearchBox
                 placeholder="Search for name, source or tip"
-                value={searchParams.get("q") ?? undefined}
-                onChange={(_event, data) => {
-                  if (data.value !== "") {
-                    return;
-                  }
-                  const filter = createFilter("q");
-                  if (searchParams.has("q")) {
-                    filter.onClick(searchParams.get("q")!);
+                value={searchDraft ?? query}
+                onChange={(_event, { value }) => {
+                  setSearchDraft(value || undefined);
+                  if (!value && query) {
+                    createFilter("q").onClick(query);
                   }
                 }}
-                onSearch={(_event, data) => {
-                  createFilter("q").onClick(data.value);
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                    return;
+                  if (searchDraft && searchDraft !== query) {
+                    createFilter("q").onClick(searchDraft);
+                  }
+                  setSearchDraft(undefined);
                 }}
                 dismiss={{ role: "button", "aria-label": "Clear text" }}
                 className={classes.searchBox}

@@ -28,7 +28,7 @@ const renderCellContent = (
   continent: Continent,
   _index: number,
   column: DataColumn
-): JSX.Element | string | number => {
+): React.ReactNode => {
   if (column.id === "name") {
     return (
       <Flex gap={15} direction="row">
@@ -38,7 +38,6 @@ const renderCellContent = (
           href={`https://www.google.com/search?q=${continent.name}`}
           target="_blank"
           rel="noopener"
-          underline
         >
           {continent?.name}
         </Link>
@@ -49,7 +48,7 @@ const renderCellContent = (
       </Flex>
     );
   }
-  return continent[column.accessor as keyof Continent];
+  return null;
 };
 
 const sortOptions: SelectChoice[] = [

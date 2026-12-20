@@ -122,9 +122,13 @@ describe("isTypingInFormField", () => {
 });
 
 describe("getShortcut & isShortcut", () => {
-  test("getShortcut returns the normalized combo for each configured action", () => {
+  test("each action displays all its active shortcuts", () => {
     (Object.keys(SHORTCUTS) as ShortcutAction[]).forEach((action) => {
-      expect(getShortcut(action)).toBe(normalizeKeyCombo(SHORTCUTS[action]));
+      const displayed = getShortcut(action).split(" / ").filter(Boolean);
+      expect(displayed).toHaveLength(SHORTCUTS[action].length);
+      for (const combo of displayed) {
+        expect(isShortcut(action, combo)).toBe(true);
+      }
     });
   });
 
@@ -136,6 +140,7 @@ describe("getShortcut & isShortcut", () => {
     expect(isShortcut("board.mode.review", "Alt+5")).toBe(true);
     expect(isShortcut("board.mode.cycle", "Ctrl+V")).toBe(true);
     expect(isShortcut("form.save", "Ctrl+S")).toBe(true);
+    expect(isShortcut("form.save", "Meta+S")).toBe(true);
     expect(isShortcut("form.submit", "Enter")).toBe(true);
   });
 
@@ -186,18 +191,12 @@ describe("getShortcut & isShortcut", () => {
 
   test("isShortcut rejects mismatched combos", () => {
     expect(isShortcut("board.mode.edit", "Alt+1")).toBe(false);
+    expect(isShortcut("board.mode.cycle", "Meta+V")).toBe(false);
   });
 
-  test("isShortcut returns false for an empty configured combo", () => {
-    // Sanity check: an action that is intentionally disabled (combo === "")
-    // should never match anything, including the empty string.
-    const action = "board.mode.edit" as ShortcutAction;
-    const expected = getShortcut(action);
-    if (expected === "") {
+  test("no action matches an empty combination", () => {
+    for (const action of Object.keys(SHORTCUTS) as ShortcutAction[]) {
       expect(isShortcut(action, "")).toBe(false);
-    } else {
-      // No disabled shortcut configured; nothing to assert.
-      expect(expected).not.toBe("");
     }
   });
 });

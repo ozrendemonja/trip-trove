@@ -170,8 +170,12 @@ public class ItineraryEntry {
 
     public void moveTo(ItineraryTiming replacement, boolean pushedFollowingStarts) {
         retimeForMove(replacement);
-        movedSinceCheck = true;
+        markMoved();
         followingStartsPushedSinceCheck |= pushedFollowingStarts;
+    }
+
+    public void markMoved() {
+        movedSinceCheck = true;
     }
 
     public void retimeForMove(ItineraryTiming replacement) {

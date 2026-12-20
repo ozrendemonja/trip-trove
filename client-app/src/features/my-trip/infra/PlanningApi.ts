@@ -1,11 +1,8 @@
 import { client, type ErrorResponse } from "../../../clients/manager";
-import managerClient from "../../../config/ClientsApiConfig";
 import {
   isBoardRemoval,
   type TripPlanningChange
 } from "../domain/TripPlanning.types";
-
-managerClient();
 
 export const PLANNING_REQUEST_TIMEOUT_MS = 15_000;
 

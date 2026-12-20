@@ -5819,6 +5819,88 @@ const museumToGarden: ItineraryTransferDto = {
   minutes: 20
 };
 
+export const ReviewsTransfersBeforeSavingAnEarlierStart: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      timingPuts.mockClear();
+      const saved = compositionTimeline();
+      saved.days[0].entries[0].outgoingTransfer = museumToGarden;
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.put(`${entryUrl}/start`, (_schema, request) => {
+        timingPuts(request.params.entryId, JSON.parse(request.requestBody));
+        return new MirageResponse(
+          409,
+          {},
+          {
+            errorCode: "RESOURCE_HAS_DEPENDENCIES",
+            errorMessage:
+              "Review and confirm the transfers this change would remove.",
+            transfersToRemove: [
+              { transfer: museumToGarden, fromName: "Museum", toName: "Garden" }
+            ]
+          }
+        );
+      });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const clock = await canvas.findByRole("textbox", {
+      name: "Start clock for Garden"
+    });
+    await user.clear(clock);
+    await user.type(clock, "04:00{Enter}");
+    const cancelled = within(await body.findByRole("alertdialog"));
+    await waitFor(() =>
+      expect(cancelled.getByText("Museum to Garden")).toBeVisible()
+    );
+    await user.click(cancelled.getByRole("button", { name: "Cancel" }));
+    await expect(clock).toHaveValue("11:00");
+    await expect(timingPuts).toHaveBeenCalledTimes(1);
+    await expect(timingPuts).toHaveBeenCalledWith("43", { startTime: "04:00" });
+
+    await user.clear(clock);
+    await user.type(clock, "04:00{Enter}");
+    const confirmation = within(await body.findByRole("alertdialog"));
+    server.put(`${entryUrl}/start`, (_schema, request) => {
+      timingPuts(request.params.entryId, JSON.parse(request.requestBody));
+      const updated = compositionTimeline();
+      const [museum, garden] = updated.days[0].entries;
+      garden.timing.start = "2099-06-10T04:00+02:00";
+      garden.timing.end = "2099-06-10T04:30+02:00";
+      updated.days[0].entries = [garden, museum];
+      server.get(itineraryUrl, () => updated, { timing: 0 });
+      return new MirageResponse(204);
+    });
+    await user.click(
+      confirmation.getByRole("button", { name: "Confirm change" })
+    );
+    await canvas.findByRole("img", { name: "Timing change saved" });
+    await expect(timingPuts).toHaveBeenLastCalledWith("43", {
+      startTime: "04:00",
+      transfersToRemove: [museumToGarden]
+    });
+    const garden = canvas.getByRole("listitem", { name: "Garden" });
+    const museum = canvas.getByRole("listitem", { name: "Museum" });
+    await expect(garden.getBoundingClientRect().top).toBeLessThan(
+      museum.getBoundingClientRect().top
+    );
+    await expect(
+      within(garden).getByLabelText("Start clock for Garden")
+    ).toHaveValue("04:00");
+    await expect(
+      within(garden).getByLabelText("End clock for Garden")
+    ).toHaveValue("04:30");
+    await expect(
+      within(museum).getByLabelText("Start clock for Museum")
+    ).toHaveValue("09:00");
+  }
+};
+
 export const ListsOnlyTheTransferToRemoveWhenAddingFromThePool: Story = {
   parameters: {
     savedAttractions: SAVED_ATTRACTIONS,

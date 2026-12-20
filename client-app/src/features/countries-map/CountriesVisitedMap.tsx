@@ -1,13 +1,13 @@
 import { mergeClasses, Text } from "@fluentui/react-components";
 import countries from "i18n-iso-countries";
-import React, { useCallback, useMemo, useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ComposableMap,
   Geographies,
   Geography,
   ZoomableGroup
 } from "react-simple-maps";
-import topology from "world-atlas/countries-50m.json";
+import geographyUrl from "world-atlas/countries-50m.json?url";
 import Navigation from "../../shared/navigation/Navigation";
 import {
   CountryVisitSummary,
@@ -18,7 +18,6 @@ import {
   COLOR_GOLD,
   COLOR_GRAY,
   COLOR_YELLOW,
-  getGeographyStyle,
   getTooltipPositionStyle,
   useClasses
 } from "./CountriesVisitedMap.styles";
@@ -55,7 +54,7 @@ interface MappedCountry {
 
 // Initial Europe focus (lon, lat) and zoom level for the ZoomableGroup.
 const EUROPE_CENTER: [number, number] = [15, 49];
-const INITIAL_EUROPE_ZOOM = 4;
+const INITIAL_POSITION = { coordinates: EUROPE_CENTER, zoom: 4 };
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 40;
 const BUTTON_FACTOR = 1.4;
@@ -76,11 +75,13 @@ interface TooltipState {
   text: string;
 }
 
-interface GeoFeature {
-  rsmKey: string;
-  id?: string | number;
-  properties: { name?: string };
-}
+const tooltipFor = (name: unknown, country?: MappedCountry): string => {
+  if (!country) return typeof name === "string" ? name : "";
+  const { countryName, visitedMustVisit, unvisitedMustVisit } = country.summary;
+  return `${countryName}: must-visit ${visitedMustVisit}/${
+    visitedMustVisit + unvisitedMustVisit
+  } visited`;
+};
 
 export const CountriesVisitedMap: React.FunctionComponent = () => {
   const classes = useClasses();
@@ -88,10 +89,7 @@ export const CountriesVisitedMap: React.FunctionComponent = () => {
   const [selected, setSelected] = useState<MappedCountry | undefined>(
     undefined
   );
-  const [position, setPosition] = useState<{
-    coordinates: [number, number];
-    zoom: number;
-  }>({ coordinates: EUROPE_CENTER, zoom: INITIAL_EUROPE_ZOOM });
+  const [position, setPosition] = useState(INITIAL_POSITION);
   const [tooltip, setTooltip] = useState<TooltipState | undefined>(undefined);
 
   useEffect(() => {
@@ -112,27 +110,11 @@ export const CountriesVisitedMap: React.FunctionComponent = () => {
     return map;
   }, [summaries]);
 
-  const focusOnEurope = useCallback((): void => {
-    setPosition({ coordinates: EUROPE_CENTER, zoom: INITIAL_EUROPE_ZOOM });
-  }, []);
-
   const zoomBy = (factor: number): void => {
     setPosition((p) => ({
       coordinates: p.coordinates,
       zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, p.zoom * factor))
     }));
-  };
-
-  const tooltipFor = (
-    geo: GeoFeature,
-    country: MappedCountry | undefined
-  ): string => {
-    const name = country?.summary.countryName ?? geo.properties.name ?? "";
-    if (!country) return name;
-    const s = country.summary;
-    return `${name}: must-visit ${s.visitedMustVisit}/${
-      s.visitedMustVisit + s.unvisitedMustVisit
-    } visited`;
   };
 
   return (
@@ -175,8 +157,7 @@ export const CountriesVisitedMap: React.FunctionComponent = () => {
           <div
             className={classes.mapWrapper}
             onClickCapture={(e) => {
-              // Click outside any country path deselects.
-              if ((e.target as Element).tagName !== "path") {
+              if (!(e.target instanceof SVGPathElement)) {
                 setSelected(undefined);
               }
             }}
@@ -201,7 +182,7 @@ export const CountriesVisitedMap: React.FunctionComponent = () => {
               <button
                 type="button"
                 className={classes.zoomButton}
-                onClick={() => focusOnEurope()}
+                onClick={() => setPosition(INITIAL_POSITION)}
                 aria-label="Reset zoom"
               >
                 ⟲
@@ -219,43 +200,34 @@ export const CountriesVisitedMap: React.FunctionComponent = () => {
                 zoom={position.zoom}
                 minZoom={MIN_ZOOM}
                 maxZoom={MAX_ZOOM}
-                onMoveEnd={(p) =>
-                  setPosition({
-                    coordinates: p.coordinates as [number, number],
-                    zoom: p.zoom
-                  })
+                onMoveEnd={({ coordinates, zoom }) =>
+                  setPosition((current) => ({
+                    coordinates: coordinates ?? current.coordinates,
+                    zoom: zoom ?? current.zoom
+                  }))
                 }
               >
-                <Geographies geography={topology}>
-                  {({ geographies }: { geographies: GeoFeature[] }) =>
+                <Geographies geography={geographyUrl}>
+                  {({ geographies }) =>
                     geographies.map((geo) => {
                       const code = numericToAlpha2(geo.id);
                       const country = codeToCountry.get(code);
-                      const fill = country
-                        ? statusToColor(country.status)
-                        : COLOR_DEFAULT;
+                      const showTooltip = (event: React.MouseEvent): void =>
+                        setTooltip({
+                          x: event.clientX,
+                          y: event.clientY,
+                          text: tooltipFor(geo.properties?.name, country)
+                        });
                       return (
                         <Geography
                           key={geo.rsmKey}
                           geography={geo}
-                          fill={fill}
+                          cursor={country ? "pointer" : "default"}
+                          fill={statusToColor(country?.status ?? "NONE")}
                           stroke="rgba(0,0,0,0.55)"
                           strokeWidth={0.5}
-                          style={getGeographyStyle(fill, !!country)}
-                          onMouseEnter={(e) => {
-                            setTooltip({
-                              x: e.clientX,
-                              y: e.clientY,
-                              text: tooltipFor(geo, country)
-                            });
-                          }}
-                          onMouseMove={(e) => {
-                            setTooltip({
-                              x: e.clientX,
-                              y: e.clientY,
-                              text: tooltipFor(geo, country)
-                            });
-                          }}
+                          onMouseEnter={showTooltip}
+                          onMouseMove={showTooltip}
                           onMouseLeave={() => setTooltip(undefined)}
                           onClick={(e) => {
                             e.stopPropagation();

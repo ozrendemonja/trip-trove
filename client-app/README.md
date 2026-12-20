@@ -1,3 +1,27 @@
+## Frontend development
+
+Use Node.js 24 and Yarn Classic. Run `yarn install --frozen-lockfile`, then
+`yarn start` for the app or `yarn storybook` for the component explorer.
+These commands and `yarn build` generate the fetch client from
+[`api-docs.json`](openapi-doc/api-docs.json). Its `servers` entry supplies the
+API base URL. Run `yarn openapi-ts` before standalone type checks or tests
+on a fresh checkout.
+
+`yarn tsc --noEmit` uses the native TypeScript 7 compiler. The `typescript`
+alias provides the TypeScript 6 API for tools such as typescript-eslint.
+Keep `playwright` and `@playwright/test` on the same exact version so the
+Storybook and end-to-end tests use the same browser and runner.
+
+```sh
+yarn playwright install chromium
+yarn test-unit --ci
+yarn test-storybook --run
+yarn test-e2e
+```
+
+In a form or edit dialog, use **Ctrl+S** or **Cmd+S** to save the current
+input. The shortcut still respects validation.
+
 ## Reading the trip board
 
 In Prepare, Edit, Plan and Review, expand a location to see what each column
@@ -19,6 +43,12 @@ To change a start or end time, click its clock on the left of the timeline
 and type `HH:mm`. Press Enter or leave the field to save, or press Escape to
 cancel before saving. For an overnight arrival, enter the date and clock
 together (`YYYY-MM-DD HH:mm`).
+
+To put an activity before a flight, type its earlier start directly. The
+activity moves to that time on the same day and path if it fits in full,
+without shifting other entries. Use the local clock at the new position.
+Review any disconnected transfers or time zone changes before confirming.
+
 Select a flight's name to edit its route, arrival or planned length, and note.
 To lock an entry's start, hover over the entry or tab to **Lock** under its
 clocks. A locked start shows **Fixed**; select it to unlock. On touchscreens

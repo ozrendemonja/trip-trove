@@ -22,11 +22,6 @@ jest.mock("../../../../../clients/manager", () => ({
   getRegionAttractions: jest.fn()
 }));
 
-jest.mock("../../../../../config/ClientsApiConfig", () => ({
-  __esModule: true,
-  default: jest.fn()
-}));
-
 const changedOn = "2026-09-28T12:00:00.123456";
 
 const attraction = ({

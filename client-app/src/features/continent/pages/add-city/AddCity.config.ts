@@ -61,11 +61,11 @@ export const useCityFormField = (): CityFormFieldProps => {
   };
 };
 
-export const useCityDetailsFormField = (): CityFormFieldProps => {
+export const useCityDetailsFormField = (): CityFormFieldProps<"cityName"> => {
   const initialTouched = {
     cityName: false
   };
-  const initialValues: Partial<AddCityFormElements> = {
+  const initialValues: Pick<AddCityFormElements, "cityName"> = {
     cityName: ""
   };
   const validator = new Validator(createPlaceValidation());
@@ -96,11 +96,11 @@ export const useCityDetailsFormField = (): CityFormFieldProps => {
   };
 };
 
-export const useCityRegionFormField = (): CityFormFieldProps => {
+export const useCityRegionFormField = (): CityFormFieldProps<"regionId"> => {
   const initialTouched = {
     regionId: false
   };
-  const initialValues: Partial<AddCityFormElements> = {
+  const initialValues: Pick<AddCityFormElements, "regionId"> = {
     regionId: undefined
   };
   const validator = new Validator(createPlaceValidation());

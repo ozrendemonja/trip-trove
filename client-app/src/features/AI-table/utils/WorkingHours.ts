@@ -30,6 +30,9 @@ interface WeekRule {
 
 const closed: WorkingDayDto = { state: "CLOSED" };
 const unknown: WorkingDayDto = { state: "UNKNOWN" };
+export const unknownWeek: WorkingWeek = Object.fromEntries(
+  weekdays.map((day) => [day, unknown])
+);
 const clock = String.raw`\d{1,2}(?:\s*[:.]\s*\d{2}\s*h?|\s*h\s*\d{2}|\s*h)?(?:\s*[ap]\.?\s*m\.?)?`;
 const timeRange = new RegExp(
   `^(?:from\\s+)?(${clock})\\s*(?:-|\\bto\\b)\\s*(${clock})`,
@@ -486,7 +489,7 @@ export function resolveWorkingWeekDraft(draft: WorkingWeek): {
 const savedWeekGroups = (week: WorkingWeek): WorkingWeekGroup[] =>
   groupWeekdays((key) => ({ hours: formatDayRule(week[key]) }));
 
-function formatWeekGroups(groups: readonly WorkingWeekGroup[]): string {
+export function formatWeekGroups(groups: readonly WorkingWeekGroup[]): string {
   if (groups.length === 1) {
     const { hours } = groups[0];
     return hours === "Closed" || hours === "Unknown" ? `Daily ${hours}` : hours;

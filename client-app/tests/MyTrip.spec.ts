@@ -569,16 +569,106 @@ test("Without unscheduled attractions, a readable keyboard route leads to Prepar
   ).toBeFocused();
 });
 
+test("Day stamps distinguish closed and selected days beside their hours, above Save", async ({
+  page
+}) => {
+  await page.goto(
+    "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--saves-a-pasted-week-without-dropping-retained-rules&viewMode=story&embed=true"
+  );
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByTitle("Edit working hours").click();
+  const draft = page.getByRole("group", { name: "Working hours draft" });
+  const line = draft.getByRole("textbox", { name: "Working hours" });
+  await line.fill("Monday to Saturday from 9:00 AM to 11:00 PM");
+  expect(
+    await line.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+    )
+  ).toBe(true);
+  await draft.getByRole("button", { name: "Details" }).click();
+  const details = draft.getByRole("group", { name: "Working hours details" });
+  const saturday = details.getByRole("button", {
+    name: "Saturday",
+    exact: true
+  });
+  const sunday = details.getByRole("button", { name: "Sunday" });
+  const hours = details.getByRole("button", { name: "09:00\u201323:00" });
+  const open = await saturday.evaluate(
+    (el) => getComputedStyle(el).backgroundColor
+  );
+  await expect(sunday).not.toHaveCSS("background-color", open);
+  await expect(sunday).toHaveAccessibleDescription(/Closed/);
+  expect(await saturday.evaluate((el) => el.getBoundingClientRect().top)).toBe(
+    await hours.evaluate((el) => el.getBoundingClientRect().top)
+  );
+  const save = draft.getByRole("button", { name: /^Save/ });
+  await expect(save).toHaveText("Save");
+  expect(
+    await details.evaluate((el) => el.getBoundingClientRect().bottom)
+  ).toBeLessThanOrEqual(
+    await save.evaluate((el) => el.getBoundingClientRect().top)
+  );
+
+  await saturday.click();
+  await expect(saturday).not.toHaveCSS("background-color", open);
+  await expect(details.getByRole("button", { pressed: true })).toHaveCount(1);
+  await hours.click();
+  await expect(
+    details.getByRole("button", { name: "Monday", pressed: true })
+  ).toBeVisible();
+  await expect(sunday).toHaveAttribute("aria-pressed", "false");
+});
+
 test.describe("Day stamps on a 320px touch screen", () => {
   test.use({ viewport: { width: 320, height: 800 }, hasTouch: true });
 
-  test("Keyboard and touch can correct the chosen opening without clipping the card", async ({
-    page
-  }) => {
+  test.beforeEach(async ({ page }) => {
     await page.goto(
       "http://localhost:6006/iframe.html?id=features-my-trip-mytrip--saves-a-pasted-week-without-dropping-retained-rules&viewMode=story&embed=true"
     );
     await page.getByRole("button", { name: "Edit", exact: true }).tap();
+  });
+
+  test("One selected day and the full week keep each day's clocks on a single row", async ({
+    page
+  }) => {
+    await page.getByTitle("Edit working hours").tap();
+    const draft = page.getByRole("group", { name: "Working hours draft" });
+    await draft.getByRole("textbox", { name: "Working hours" }).fill("09-17");
+    await draft.getByRole("button", { name: "Details" }).tap();
+    const details = draft.getByRole("group", { name: "Working hours details" });
+    await details.getByRole("button", { name: "Monday" }).tap();
+    const monday = details.getByRole("group", { name: "Edit Monday" });
+    const top = (el: Element) => el.getBoundingClientRect().top;
+    const opening = monday.getByRole("textbox", { name: "Opens" });
+    const options = monday.getByRole("button", { name: "Options for Monday" });
+    expect(
+      Math.abs((await opening.evaluate(top)) - (await options.evaluate(top)))
+    ).toBeLessThan(5);
+
+    await draft.getByRole("button", { name: "More options" }).tap();
+    await draft.getByRole("button", { name: "Show all fields" }).tap();
+    await expect(
+      details.getByRole("textbox", { name: "Last admission" })
+    ).toHaveCount(7);
+    const mondayClocks = await monday
+      .getByRole("textbox")
+      .evaluateAll((fields) =>
+        fields.map((field) => field.getBoundingClientRect().top)
+      );
+    expect(new Set(mondayClocks).size).toBe(1);
+    await expect(
+      details.getByRole("group", { name: "Edit Sunday" })
+    ).toBeInViewport();
+    expect(await draft.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true
+    );
+  });
+
+  test("Keyboard and touch can correct the chosen opening without clipping the card", async ({
+    page
+  }) => {
     const card = page.getByRole("listitem").filter({
       has: page.getByRole("link", { name: "Night Museum" })
     });
@@ -608,14 +698,22 @@ test.describe("Day stamps on a 320px touch screen", () => {
 
     const first = day.getByRole("group", { name: "Opening 1" });
     const second = day.getByRole("group", { name: "Opening 2" });
-    await second.getByRole("button", { name: "Add last admission" }).tap();
     const cutoff = second.getByRole("textbox", { name: "Last admission" });
+    await expect(cutoff).toHaveValue("");
+    await cutoff.tap();
     await expect(cutoff).toBeFocused();
     await cutoff.fill("13:30");
     await expect(
       first.getByRole("textbox", { name: "Last admission" })
     ).toHaveValue("12:00");
     await expect(cutoff).toBeInViewport({ ratio: 1 });
+    expect(
+      await day
+        .getByRole("textbox")
+        .evaluateAll((clocks) =>
+          clocks.every((clock) => clock.scrollWidth <= clock.clientWidth)
+        )
+    ).toBe(true);
     expect(
       await details.evaluate((el) => {
         const { left, right } = el.getBoundingClientRect();

@@ -3805,9 +3805,17 @@ export const CorrectsOnlySaturdayBeforeSavingTheWeek: Story = {
     await user.type(afternoon.getByRole("textbox", { name: "Opens" }), "14:00");
     const afternoonClose = afternoon.getByRole("textbox", { name: "Closes" });
     await user.type(afternoonClose, "18:00");
-    await user.click(
-      afternoon.getByRole("button", { name: "Add last admission" })
+    await expect(details.queryByText("Last admission")).not.toBeInTheDocument();
+    await chooseWorkingDayOption(
+      saturday,
+      canvasElement,
+      user,
+      "Last admission"
     );
+    const morning = within(saturday.getByRole("group", { name: "Opening 1" }));
+    await expect(
+      morning.getByRole("textbox", { name: "Last admission" })
+    ).toHaveValue("");
     const cutoff = afternoon.getByRole("textbox", { name: "Last admission" });
     await user.type(cutoff, "17:00");
 
@@ -3867,6 +3875,66 @@ export const CorrectsOnlySaturdayBeforeSavingTheWeek: Story = {
   }
 };
 
+export const SetsDailyHoursFromAnEmptyWeek: Story = {
+  parameters: ConfirmsWorkingHoursChoicesOnTheEditBoard.parameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const museum = await canvas.findByRole("link", { name: "Colosseum" });
+    const card = within(museum.closest("li")!);
+    await user.click(card.getByTitle("Add working hours"));
+    const details = card.getByRole("button", { name: "Details" });
+    await user.click(details);
+    await user.click(card.getByRole("button", { name: "Unknown" }));
+    await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+    const everyDay = within(
+      card.getByRole("group", { name: "Edit Every day" })
+    );
+    await user.click(everyDay.getByRole("button", { name: "+ Hours" }));
+    await user.type(everyDay.getByRole("textbox", { name: "Opens" }), "09");
+    await user.type(everyDay.getByRole("textbox", { name: "Closes" }), "17");
+    await user.click(details);
+    await expect(boardHours).not.toHaveBeenCalled();
+    await user.click(
+      card.getByRole("button", { name: "Save 09:00\u201317:00" })
+    );
+    await expect(boardHours).toHaveBeenCalledTimes(1);
+    await expect(boardHours).toHaveBeenCalledWith("5", {
+      workingHours: dailyWorkingHours({ opens: "09:00", closes: "17:00" })
+    });
+  }
+};
+
+export const CopiesSaturdayHoursToAClosedSunday: Story = {
+  parameters: SavesAPastedWeekWithoutDroppingRetainedRules.parameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const museum = await canvas.findByRole("link", { name: "Night Museum" });
+    const card = within(museum.closest("li")!);
+    await user.click(card.getByTitle("Edit working hours"));
+    await user.paste("Mon-Fri 09-17, Sat 10-12, 14-18 @17");
+    await user.click(card.getByRole("button", { name: "Details" }));
+    await user.click(card.getByRole("button", { name: "Sunday" }));
+    const sunday = within(card.getByRole("group", { name: "Edit Sunday" }));
+    await expect(sunday.getByText("Closed")).toBeVisible();
+    await user.click(sunday.getByRole("button", { name: "Same as Sat" }));
+    const afternoon = within(sunday.getByRole("group", { name: "Opening 2" }));
+    const closes = afternoon.getByRole("textbox", { name: "Closes" });
+    await user.clear(closes);
+    await user.type(closes, "19:00");
+    const preview =
+      "Mon-Fri 09:00\u201317:00; Sat 10:00\u201312:00 \u00b7 14:00\u201318:00 @17:00; Sun 10:00\u201312:00 \u00b7 14:00\u201319:00 @17:00";
+    await expect(
+      card.getByRole("textbox", { name: "Working hours" })
+    ).toHaveValue(preview);
+    await expect(boardHours).not.toHaveBeenCalled();
+    await user.click(card.getByRole("button", { name: `Save ${preview}` }));
+    await expectNightMuseumWeekOnCard(canvasElement, card, user, preview);
+    await expect(boardHours).toHaveBeenCalledTimes(1);
+  }
+};
+
 export const EditsMatchingDaysAndUndoesToThePastedWeek: Story = {
   parameters: SavesAPastedWeekWithoutDroppingRetainedRules.parameters,
   play: async ({ canvasElement }) => {
@@ -3892,8 +3960,11 @@ export const EditsMatchingDaysAndUndoesToThePastedWeek: Story = {
     const matchingDays = within(
       details.getByRole("group", { name: "Edit Tue-Sun" })
     );
-    await user.click(
-      matchingDays.getByRole("button", { name: "Add last admission" })
+    await chooseWorkingDayOption(
+      matchingDays,
+      canvasElement,
+      user,
+      "Last admission"
     );
     await user.type(
       matchingDays.getByRole("textbox", { name: "Last admission" }),
@@ -3912,7 +3983,15 @@ export const EditsMatchingDaysAndUndoesToThePastedWeek: Story = {
     ).toHaveLength(1);
     await user.type(closes, "24:00");
 
-    await user.click(details.getByRole("button", { name: "Show all fields" }));
+    const moreOptions = card.getByRole("button", { name: "More options" });
+    await expect(
+      card.queryByRole("button", { name: "Show all fields" })
+    ).not.toBeInTheDocument();
+    await user.click(moreOptions);
+    await user.click(card.getByRole("button", { name: "Show all fields" }));
+    await expect(
+      details.getAllByRole("group", { name: /^Edit / })
+    ).toHaveLength(7);
     const friday = within(details.getByRole("group", { name: "Edit Friday" }));
     const tuesday = within(
       details.getByRole("group", { name: "Edit Tuesday" })
@@ -3934,14 +4013,13 @@ export const EditsMatchingDaysAndUndoesToThePastedWeek: Story = {
         name: "Save Mon, Fri Closed; Tue-Thu, Sat-Sun Open 24 hours @00:00"
       })
     ).toBeEnabled();
-    await user.click(
-      details.getByRole("button", { name: "Group matching days" })
-    );
+    await user.click(moreOptions);
+    await user.click(card.getByRole("button", { name: "Group matching days" }));
     await user.click(details.getByRole("button", { name: /^Closed$/ }));
     await expect(
       details.getByRole("group", { name: "Edit Mon, Fri" })
     ).toBeVisible();
-    await user.click(details.getByRole("button", { name: "Undo day edits" }));
+    await user.click(card.getByRole("button", { name: "Undo day edits" }));
     await expect(
       card.getByRole("button", { name: "Save Mon Closed; Tue-Sun Unknown" })
     ).toBeEnabled();

@@ -103,7 +103,10 @@ export const AddedWorkingHoursPersistAfterLeavingEditMode: Story = {
     const item = within(findAttractionCard(canvasElement, "Casino Square"));
 
     await user.click(item.getByRole("button", { name: "+ hours" }));
-    await user.type(item.getByPlaceholderText("Working hours"), "09:00-17:00");
+    await user.type(
+      item.getByRole("textbox", { name: "Working hours" }),
+      "09:00-17:00"
+    );
     await user.click(
       item.getByRole("button", { name: "Save 09:00\u201317:00" })
     );

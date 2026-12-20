@@ -39,12 +39,121 @@
 .attraction-time-actions .attraction-time-confirm { flex-wrap: wrap; text-align: start; gap: var(--spacingHorizontalXS); }
 .attraction-time-preview { border-inline-start: var(--strokeWidthThin) solid var(--colorNeutralStroke1); padding-inline-start: var(--spacingHorizontalXS); overflow-wrap: anywhere; }
 .attraction-time-error { color: var(--colorPaletteRedForeground1); }
-.working-week-details { display: grid; gap: var(--spacingVerticalXS); }
-.working-week-group, .working-week-days, .working-week-clocks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacingHorizontalXXS); }
-.working-week-group { padding-block-start: var(--spacingVerticalXXS); border-block-start: var(--strokeWidthThin) solid var(--colorNeutralStroke2); }
-.working-week-opening + .working-week-opening, .working-week-day + .working-week-day { padding-block-start: var(--spacingVerticalXS); border-block-start: var(--strokeWidthThin) solid var(--colorNeutralStroke2); }
-.working-week-group .working-week-hours, .attraction-time-actions .working-week-hours { text-align: start; overflow-wrap: anywhere; }
-.working-week-clocks { align-items: flex-start; }
+.working-hours-editor {
+  --hours-accent: var(--colorPaletteLightTealForeground2);
+  container: working-hours / inline-size;
+  gap: var(--spacingVerticalSNudge);
+}
+.working-hours-editor .attraction-time-input-row { min-width: 0; position: relative; align-items: center; }
+.working-hours-icon {
+  position: absolute;
+  inset-inline-start: var(--spacingHorizontalS);
+  color: var(--hours-accent);
+  z-index: 1;
+  pointer-events: none;
+}
+.working-hours-editor .attraction-time-input-row .fui-Button {
+  position: absolute;
+  inset-inline-end: 3px;
+}
+.working-hours-editor .attraction-time-input {
+  padding-inline: 21px 24px;
+  border-radius: var(--borderRadiusXLarge);
+}
+.working-hours-editor .attraction-time-input textarea {
+  field-sizing: content;
+  padding-block: var(--spacingVerticalXS);
+  min-height: 1lh;
+  max-height: calc(4lh + var(--spacingVerticalS));
+}
+.working-hours-editor .attraction-time-confirm {
+  font-weight: var(--fontWeightSemibold);
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+.working-hours-editor .attraction-time-preview { min-width: 0; font-variant-numeric: tabular-nums; }
+.working-hours-editor .working-hours-toggle { margin-inline-start: auto; color: var(--hours-accent); }
+.working-week-details, .working-week-stamps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacingVerticalXS); }
+.working-week-group, .working-week-days { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacingHorizontalXS); }
+.working-week-group .fui-Button {
+  font-weight: var(--fontWeightSemibold);
+  border-radius: var(--borderRadiusXLarge);
+  padding: var(--spacingVerticalXXS) var(--spacingHorizontalSNudge);
+}
+.working-week-days .fui-ToggleButton { color: #24594d; background: #e9f5ee; }
+.working-week-group[data-state="CLOSED"] .fui-Button { color: #7f5842; }
+.working-week-group[data-state="CLOSED"] .fui-ToggleButton { background: #fae8dd; }
+.working-week-group[data-state="UNKNOWN"] .fui-ToggleButton { border-style: dashed; border-color: var(--colorNeutralStrokeAccessible); background: transparent; }
+.working-week-group .working-week-days [aria-pressed="true"] { color: #583f1a; background: #ffdb82; }
+.working-week-days .fui-ToggleButton:hover { border-color: var(--hours-accent); }
+.working-week-value { display: flex; flex: auto; min-width: 0; align-items: center; }
+.working-week-value::before { content: ""; flex: 1; border-block-start: var(--strokeWidthThin) dashed var(--colorNeutralStroke1); }
+.working-week-group .working-week-hours {
+  margin-inline-start: var(--spacingHorizontalXXS);
+  max-width: calc(100% - var(--spacingHorizontalXXS));
+  color: var(--hours-accent);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.working-week-stamps { --day-width: 50px; }
+.working-week-stamps .working-week-day {
+  padding: 3px 2px;
+  background: var(--colorPaletteGreenBackground1);
+  border-radius: var(--borderRadiusXLarge);
+}
+.working-week-grid {
+  --day-width: 32px;
+  background: var(--colorNeutralBackground1);
+  border-radius: var(--borderRadiusXLarge);
+}
+.working-week-row {
+  display: grid;
+  grid-template-columns: var(--day-width) repeat(2, minmax(0, 1fr)) minmax(58px, 1.2fr) 24px;
+  align-items: center;
+  gap: 5px;
+  padding: var(--spacingVerticalXS);
+  overflow-wrap: anywhere;
+}
+.working-week-row[data-range="true"] {
+  grid-template-columns: 50px minmax(0, 1fr) 16px minmax(0, 1fr) 24px;
+}
+.working-week-row[data-range="true"] > [aria-hidden] { text-align: center; color: var(--hours-accent); }
+.working-week-header, .working-week-off > :nth-child(2) { color: var(--colorNeutralForeground2); }
+.working-week-header > :not(:first-child) { text-align: center; }
+.working-week-row.working-week-off { grid-template-columns: var(--day-width) 1fr auto 24px; }
+.working-week-row .fui-Field { display: contents; }
+.working-week-row .fui-Field__validationMessage { grid-area: 2 / 1 / 3 / -1; }
+.working-week-row .fui-Input {
+  min-width: 0;
+  padding: 1px;
+  border-radius: var(--borderRadiusXLarge);
+}
+.working-week-row input { padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
+@container working-hours (max-width: 393px) {
+  .working-hours-editor .attraction-time-confirm:has(.attraction-time-preview) { flex-basis: 100%; }
+  .working-week-days { gap: var(--spacingHorizontalXXS); }
+  .working-week-group .fui-Button { padding-inline: var(--spacingHorizontalXS); }
+  .working-week-row { padding-inline: var(--spacingHorizontalXXS); gap: 3px; }
+}
+@container working-hours (max-width: 290px) {
+  .working-week-group .fui-Button { padding-inline: var(--spacingHorizontalXXS); }
+  .working-hours-editor > .attraction-time-actions > .fui-Button { padding-inline: var(--spacingHorizontalXS); }
+  .working-week-row .fui-Input .fui-Button { width: 18px; height: 18px; padding: 0; }
+}
+@container working-hours (max-width: 255px) {
+  .working-week-stamps { --day-width: 32px; }
+  .working-week-group { gap: var(--spacingHorizontalXXS); }
+  .working-week-days .fui-ToggleButton, .working-week-off .working-week-fill { padding-inline: 1px; }
+  .working-hours-editor > .attraction-time-actions { gap: var(--spacingHorizontalXXS); }
+  .working-hours-editor > .attraction-time-actions > .fui-Button { padding-inline: var(--spacingHorizontalXXS); }
+}
+@container working-hours (max-width: 225px) {
+  .working-hours-editor .attraction-time-confirm .fui-Button__icon { display: none; }
+}
+.working-week-details > .working-week-day .working-week-opening + .working-week-opening { padding-block-start: var(--spacingVerticalXS); border-block-start: var(--strokeWidthThin) solid var(--colorNeutralStroke2); }
+.attraction-time-actions .working-week-hours { text-align: start; overflow-wrap: anywhere; }
+.working-week-clocks { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--spacingHorizontalXXS); }
 .working-week-clocks > .fui-Field { flex: 1 1 5em; min-width: 0; }
 .working-week-clocks .fui-Input { min-width: 0; }
 .working-hours-dates { display: flex; flex-wrap: wrap; gap: var(--spacingHorizontalXS); }

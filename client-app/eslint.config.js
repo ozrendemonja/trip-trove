@@ -12,10 +12,6 @@ const tseslint = require("typescript-eslint");
 const globals = require("globals");
 
 const sourceFiles = ["src/**/*.{js,ts,tsx}"];
-const normalizeGlobals = (values) =>
-  Object.fromEntries(
-    Object.entries(values).map(([name, setting]) => [name.trim(), setting])
-  );
 
 module.exports = [
   {
@@ -39,8 +35,8 @@ module.exports = [
         ecmaFeatures: { jsx: true }
       },
       globals: {
-        ...normalizeGlobals(globals.browser),
-        ...normalizeGlobals(globals.node)
+        ...globals.browser,
+        ...globals.node
       }
     },
     plugins: {

@@ -8,6 +8,7 @@ import { AutocompleteFieldProps } from "../../../../shared/autocomplete-field/Au
 import { DateRangePickerProps } from "../../../../shared/list-element/ui/date-picker/DateRangePicker.types";
 import type { Period } from "../../../../shared/list-element/ui/date-picker/DateRangePicker.types";
 import { AttractionType, CategoryType } from "../../domain/Attraction.types";
+import { FormFieldProps } from "../../domain/Validation.types";
 
 // Extended interface
 export interface ExtendedAutocompleteFieldProps extends AutocompleteFieldProps {
@@ -27,20 +28,18 @@ export type Location = {
 };
 
 export type AddAttractionFormElements = {
-  countryId: number;
+  countryId: number | undefined;
   regionId?: number;
   cityId?: number;
-  name: string;
+  name: string | undefined;
   mainAttractionId?: number;
-  mustVisit: boolean;
   address?: string;
   geoLocation?: string;
-  category: CategoryType;
-  type: AttractionType;
-  isTraditional: boolean;
+  category: CategoryType | undefined;
+  type: AttractionType | undefined;
   optimalVisitPeriod?: Period;
   tip?: string;
-  source: string;
+  source: string | undefined;
   sourceFrom: Date | undefined;
 };
 
@@ -52,21 +51,20 @@ type FormFields = {
   mainAttractionId: ExtendedAutocompleteFieldProps;
   address: InputFieldProps;
   geoLocation: MaskedInputFieldProps;
-  category: Omit<SelectFieldProps, "choices"> & { value: CategoryType };
-  type: Omit<SelectFieldProps, "choices"> & { value: AttractionType };
+  category: Omit<SelectFieldProps, "choices"> & {
+    value: CategoryType | undefined;
+  };
+  type: Omit<SelectFieldProps, "choices"> & {
+    value: AttractionType | undefined;
+  };
   optimalVisitPeriod: DateRangePickerProps;
   tip: InputFieldProps;
   source: ValueAutocompleteFieldProps;
   sourceFrom: DateInputProps;
 };
 
-// Utility type to enforce that CountryFormFieldProps includes all keys from AddCountryFormElements
-type EnsureAllKeys<T, U> = {
-  [K in keyof T]: K extends keyof U ? U[K] : never;
-};
-
-// This will cause a TypeScript error if NewType is missing any keys from MainElements
-type AllFormFields = EnsureAllKeys<AddAttractionFormElements, FormFields>;
+export type AttractionEditFields<Key extends keyof AddAttractionFormElements> =
+  FormFieldProps<FormFields, Key>;
 
 export interface GoogleMapsImportData {
   name?: string;
@@ -74,9 +72,7 @@ export interface GoogleMapsImportData {
   geoLocation: string;
 }
 
-export interface AttractionFormFieldProps {
-  formFields: AllFormFields;
-  isFormValid: boolean;
+export interface AttractionFormFieldProps extends FormFieldProps<FormFields> {
   prepareForNextSubimssion: () => void;
-  applyGoogleMapsData?: (data: GoogleMapsImportData) => void;
+  applyGoogleMapsData: (data: GoogleMapsImportData) => void;
 }

@@ -249,9 +249,17 @@ test("Drag an unscheduled attraction card into a gap in the scaled comparison fr
   page
 }) => {
   const url = storyUrl(attractionFactsStory);
-  await page.setContent(`<iframe title="Current app" src="${url}"
-    style="width:1440px;height:1100px;border:0;transform-origin:top left;transform:scale(.55)"></iframe>`);
-  const app = page.frameLocator("iframe");
+  // Storybook 11 requires a local parent origin instead of about:blank.
+  const comparison = new URL("/comparison.html", url).href;
+  await page.route(comparison, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<iframe title="Current app" src="${url}"
+        style="width:1440px;height:1100px;border:0;transform-origin:top left;transform:scale(.55)"></iframe>`
+    })
+  );
+  await page.goto(comparison);
+  const app = page.getByTitle("Current app").contentFrame();
   await app.getByRole("button", { name: "Itinerary", exact: true }).click();
   const cafe = app.getByRole("article", { name: "Luna Cafe" });
   const body = cafe.getByText("Visit duration: 30m");

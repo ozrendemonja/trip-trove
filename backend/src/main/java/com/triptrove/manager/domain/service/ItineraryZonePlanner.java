@@ -76,6 +76,11 @@ final class ItineraryZonePlanner {
         return removed.stream().anyMatch(removal -> removal.transfer().destinationZone() != null);
     }
 
+    static boolean needsReview(ItineraryTiming timing, List<ItineraryTransferRemovalSummary> disconnected,
+                               ItineraryZoneReview review) {
+        return review.confirmsPreview() || timing.destinationZone() != null || removesZone(disconnected);
+    }
+
     static boolean choosesZone(ItineraryTransfer transfer) {
         return transfer != null && transfer.destinationZone() != null;
     }
@@ -105,9 +110,28 @@ final class ItineraryZonePlanner {
             List<ItineraryTimingEditSummary> proposed, Map<ItineraryEntry, ItineraryTiming> timingOverrides,
             Map<ItineraryEntry, ItineraryTransfer> transfers, String previousInitial, String initial,
             ItineraryZoneReview review, String operation) {
+        return plan(original, proposed, timingOverrides, transfers, previousInitial, initial, review, operation, List.of());
+    }
+
+    static Map<ItineraryEntry, ItineraryTiming> plan(List<ItineraryTimingEditSummary> original,
+            List<ItineraryTimingEditSummary> proposed, Map<ItineraryEntry, ItineraryTiming> timingOverrides,
+            Map<ItineraryEntry, ItineraryTransfer> transfers, String previousInitial, String initial,
+            ItineraryZoneReview review, String operation, List<ItineraryTimingEditSummary> preserveClocks) {
+        if (!preserveClocks.isEmpty()) {
+            // A start moved into a free gap must not push an unlocked neighbour.
+            var explicit = new HashMap<>(timingOverrides);
+            preserveClocks.forEach(row -> explicit.put(row.entry(), row.timing()));
+            timingOverrides = explicit;
+        }
         var timings = new LinkedHashMap<ItineraryEntry, ItineraryTiming>();
         try {
             mapRoute(proposed, timingOverrides, transfers, initial, review, timings);
+            for (var row : preserveClocks) {
+                if (!row.timing().end().toLocalDateTime().equals(timings.get(row.entry()).end().toLocalDateTime())) {
+                    throw new BaseApiException("Remapping would change a retained end clock",
+                            ITINERARY_ENTRY_OVERLAP, ItineraryTimingIssue.ENTRY, row.name());
+                }
+            }
         } catch (BaseApiException conflict) {
             switch (conflict.getErrorCode()) {
                 case ITINERARY_CLOCK_GAP, ITINERARY_END_OUTSIDE_TRIP, ITINERARY_ENTRY_OVERLAP, ITINERARY_START_DATE_CHANGE -> {

@@ -1273,6 +1273,67 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void anEarlierOverlapStillRequiresAnAlternativeInTheZoneBeforeTheFlight() throws Exception {
+        seedTrip();
+        entityManager.createNativeQuery("""
+                UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false,
+                    visit_duration_min_minutes = 30, visit_duration_max_minutes = 30 WHERE attraction_id = 2
+                """).executeUpdate();
+        addJourney(TODAY, "15:50", "Europe/Vienna", "Europe/Dublin", 170);
+        schedule(1, TODAY, "08:00");
+        var garden = schedule(2, TODAY, "19:00");
+        var before = saved().andReturn().getResponse().getContentAsString();
+        var path = ITINERARY + "/entries/" + garden + "/start";
+        var edit = mapper.writeValueAsString(new UpdateItineraryEntryStartRequest("08:15"));
+
+        mockMvc.perform(put(path).header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON).content(edit))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.alternativePreview.timing.start").value("2027-03-29T08:15+02:00"));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+
+        mockMvc.perform(put(path).header("x-api-version", "1").headers(zoneReviewHeader("create-alternative"))
+                        .contentType(MediaType.APPLICATION_JSON).content(edit))
+                .andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[0].entries[2].entryId").value(garden))
+                .andExpect(jsonPath("$.days[0].entries[2].alternativeOriginator").value(true))
+                .andExpect(jsonPath("$.days[0].entries[2].timing.zone").value("Europe/Vienna"))
+                .andExpect(jsonPath("$.days[0].entries[2].timing.start").value("2027-03-29T08:15+02:00"));
+    }
+
+    @Test
+    void anEarlierMealStaysOnItsAlternativeWithItsGroupAndLeavesTheMainPathAlone() throws Exception {
+        seedTrip();
+        entityManager.createNativeQuery("""
+                UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false WHERE attraction_id IN (2, 3);
+                UPDATE attraction SET category = 'FOOD' WHERE id = 3;
+                """).executeUpdate();
+        schedule(1, TODAY, "09:00");
+        postSchedule(new ScheduleAttractionRequest(2L, TODAY, "09:45", null, null), zoneReviewHeader("create-alternative"))
+                .andExpect(status().isNoContent());
+        var original = saved().andReturn().getResponse().getContentAsString();
+        Number garden = JsonPath.read(original, "$.days[0].entries[1].entryId");
+        Number alternative = JsonPath.read(original, "$.days[0].entries[1].alternativeId");
+        addItem(new AddItineraryItemRequest(TODAY, garden.longValue(), null, null, ItineraryItemKind.MEAL,
+                new ItineraryItemFields("Breakfast", BigDecimal.valueOf(30), false, null), null))
+                .andExpect(status().isNoContent());
+        var meal = mapper.readValue(saved().andReturn().getResponse().getContentAsString(), GetItineraryResponse.class)
+                .days().getFirst().entries().getLast().entryId();
+        join(meal, new JoinItineraryAttractionRequest(3L, null, null, null)).andExpect(status().isNoContent());
+        checkItinerary();
+
+        putFact(ITINERARY + "/entries/" + meal + "/start", new UpdateItineraryEntryStartRequest("09:15"));
+
+        saved().andExpect(jsonPath("$.days[0].entries[*].name", contains("Market", "Breakfast", "Garden")))
+                .andExpect(jsonPath("$.days[0].entries[*].timing.start", contains(
+                        "2027-03-29T09:00+02:00", "2027-03-29T09:15+02:00", "2027-03-29T09:45+02:00")))
+                .andExpect(jsonPath("$.days[0].entries[1].alternativeId").value(alternative.longValue()))
+                .andExpect(jsonPath("$.days[0].entries[1].groupedAttractions[0].attractionId").value(3))
+                .andExpect(jsonPath("$.days[0].entries[2].alternativeOriginator").value(true))
+                .andExpect(jsonPath("$.changeNotices[*].subject", contains("Breakfast")))
+                .andExpect(jsonPath("$.changeNotices[0].reasons", contains("START_CHANGED", "ENTRY_MOVED")));
+    }
+
+    @Test
     void anAlternativeOutlivesItsOriginatorAndDisappearsOnlyWhenEmpty() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
@@ -4209,6 +4270,116 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void anEarlierStartReviewsOnlyTheTransfersDisconnectedAtBothPositions() throws Exception {
+        seedTrip();
+        var market = schedule(1, TODAY, "07:00");
+        var garden = schedule(2, TODAY, "11:00");
+        var park = schedule(3, TODAY, "13:00");
+        var gallery = schedule(4, TODAY, "16:00");
+        var lookout = schedule(5, TODAY, "19:00");
+        putTransfer(market, garden, walking(5)).andExpect(status().isNoContent());
+        putTransfer(garden, park, walking(10)).andExpect(status().isNoContent());
+        putTransfer(park, gallery, walking(15)).andExpect(status().isNoContent());
+        putTransfer(gallery, lookout, walking(20)).andExpect(status().isNoContent());
+        var before = saved().andReturn().getResponse().getContentAsString();
+        var path = ITINERARY + "/entries/" + gallery + "/start";
+
+        mockMvc.perform(put(path).header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new UpdateItineraryEntryStartRequest("09:00"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value("Review and confirm the transfers this change would remove."))
+                .andExpect(jsonPath("$.transfersToRemove[*].fromName", contains("Market", "Park", "Gallery")))
+                .andExpect(jsonPath("$.transfersToRemove[*].toName", contains("Garden", "Gallery", "Lookout")));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+
+        var entries = mapper.readValue(before, GetItineraryResponse.class).days().getFirst().entries();
+        var removals = List.of(entries.getFirst().outgoingTransfer(), entries.get(2).outgoingTransfer(),
+                entries.get(3).outgoingTransfer());
+        putFact(path, new UpdateItineraryEntryStartRequest("09:00", removals));
+
+        saved().andExpect(jsonPath("$.days[0].entries[*].name", contains("Market", "Gallery", "Garden", "Park", "Lookout")))
+                .andExpect(jsonPath("$.days[0].entries[*].timing.start", contains("2027-03-29T07:00+02:00",
+                        "2027-03-29T09:00+02:00", "2027-03-29T11:00+02:00", "2027-03-29T13:00+02:00", "2027-03-29T19:00+02:00")))
+                .andExpect(jsonPath("$.days[0].entries[*].outgoingTransfer.toEntryId", contains(park.intValue())));
+    }
+
+    @ParameterizedTest(name = "Belgrade {0} to {2} before the remapped 12:00 destination")
+    @CsvSource({
+            "09:00, 90, 10:30",
+            "10:00, 90, 11:30",
+            "11:30, 30, 12:00"
+    })
+    void anEarlierStartThatDisconnectsAZoneChoiceReviewsTheNewOrderAndClocksTogether(
+            String clock, int minutes, String expectedEnd) throws Exception {
+        seedTrip();
+        putFact("/trips/1/attractions/3/visit-time", visitDurationRequest(minutes, minutes));
+        var market = schedule(1, TODAY, "07:00");
+        var garden = schedule(2, TODAY, "12:00");
+        var park = schedule(3, TODAY, "15:00");
+        var train = new UpdateItineraryTransferRequest(TransferMode.TRAIN, BigDecimal.TEN, null, "Europe/Athens");
+        var approval = zoneApproval(requiresZoneReview(putTransfer(market, garden, train)));
+        mockMvc.perform(put(ITINERARY + "/transfers/{from}/{to}", market, garden)
+                        .header("x-api-version", "1").headers(zoneReviewHeader(approval))
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(train)))
+                .andExpect(status().isNoContent());
+        var before = saved().andReturn().getResponse().getContentAsString();
+        var path = ITINERARY + "/entries/" + park + "/start";
+        var edit = mapper.writeValueAsString(new UpdateItineraryEntryStartRequest(clock));
+        var expectedStart = TODAY + "T" + clock + "+02:00";
+
+        var preview = requiresZoneReview(mockMvc.perform(put(path).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(edit)))
+                .andExpect(jsonPath("$.zonePreview.entries[*].name", contains("Market", "Park", "Garden")))
+                .andExpect(jsonPath("$.zonePreview.entries[0].beforeTransfer.destinationZone").value("Europe/Athens"))
+                .andExpect(jsonPath("$.zonePreview.entries[0].afterTransfer").doesNotExist())
+                .andExpect(jsonPath("$.zonePreview.entries[1].after.start").value(expectedStart));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+
+        mockMvc.perform(put(path).header("x-api-version", "1").headers(zoneReviewHeader(zoneApproval(preview)))
+                        .contentType(MediaType.APPLICATION_JSON).content(edit))
+                .andExpect(status().isNoContent());
+        saved().andExpect(jsonPath("$.days[0].entries[*].name", contains("Market", "Park", "Garden")))
+                .andExpect(jsonPath("$.days[0].entries[*].timing.start", contains(
+                        "2027-03-29T07:00+02:00", expectedStart, "2027-03-29T12:00+02:00")))
+                .andExpect(jsonPath("$.days[0].entries[1].timing.end").value(TODAY + "T" + expectedEnd + "+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[*].outgoingTransfer").isEmpty());
+    }
+
+    @Test
+    void reorderingCannotChangeAnotherEndClockAcrossDaylightSaving() throws Exception {
+        var saturday = LocalDate.of(2027, 3, 27);
+        var sunday = saturday.plusDays(1);
+        seedTrip(saturday, sunday);
+        entityManager.createNativeQuery("""
+                UPDATE trip_attraction SET visit_duration_min_minutes = 40, visit_duration_max_minutes = 40
+                WHERE attraction_id = 3
+                """).executeUpdate();
+        var market = schedule(1, saturday, "07:00");
+        var garden = schedule(2, saturday, "12:00");
+        var train = new UpdateItineraryTransferRequest(TransferMode.TRAIN, BigDecimal.TEN, null, "Europe/London");
+        var approval = zoneApproval(requiresZoneReview(putTransfer(market, garden, train)));
+        mockMvc.perform(put(ITINERARY + "/transfers/{from}/{to}", market, garden)
+                        .header("x-api-version", "1").headers(zoneReviewHeader(approval))
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(train)))
+                .andExpect(status().isNoContent());
+        schedule(3, sunday, "00:50");
+        var before = saved().andExpect(jsonPath("$.days[1].entries[0].timing.end").value("2027-03-28T02:30+01:00"))
+                .andReturn().getResponse().getContentAsString();
+
+        mockMvc.perform(put(ITINERARY + "/entries/{id}/start", garden).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new UpdateItineraryEntryStartRequest("04:00"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value("That timing conflicts with Park. Choose another clock or length."))
+                .andExpect(jsonPath("$.zonePreview.approval").doesNotExist())
+                .andExpect(jsonPath("$.zonePreview.entries[?(@.name == 'Park')].after.end",
+                        contains("2027-03-28T01:30+01:00")));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+    }
+
+    @Test
     void movingAcrossDaysDisclosesBothFormerNeighboursAndTheTransferAtTheDestination() throws Exception {
         seedTrip();
         var market = schedule(1L, TODAY, "09:00");
@@ -4270,6 +4441,61 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[0].entries[*].name", contains("Park")))
                 .andExpect(jsonPath("$.unscheduledAttractions[*].attractionId", contains(2, 4, 5)));
+    }
+
+    @Test
+    void changingTheStartOfAnItemAfterAFlightMovesItIntoTheFreeMorning() throws Exception {
+        seedTrip();
+        var route = new TransportRouteDTO(TransportMode.FLIGHT, "Vienna", "Dublin");
+        addItem(new AddItineraryItemRequest(TODAY, null, "15:50", "Europe/Vienna", ItineraryItemKind.TRANSPORT,
+                null, null, new TransportItemFields(route, BigDecimal.valueOf(110), true, null)))
+                .andExpect(status().isNoContent());
+        var flight = mapper.readValue(saved().andReturn().getResponse().getContentAsString(), GetItineraryResponse.class)
+                .days().getFirst().entries().getFirst().entryId();
+        addItem(new AddItineraryItemRequest(TODAY, flight, null, null, ItineraryItemKind.OTHER,
+                new ItineraryItemFields("Pack", BigDecimal.valueOf(30), true, "Bring passport"), null))
+                .andExpect(status().isNoContent());
+        var original = saved().andExpect(jsonPath("$.days[0].entries[1].timing.start").value("2027-03-29T17:40+02:00"))
+                .andReturn().getResponse().getContentAsString();
+        var pack = mapper.readValue(original, GetItineraryResponse.class).days().getFirst().entries().getLast().entryId();
+
+        putFact(ITINERARY + "/entries/" + pack + "/start", new UpdateItineraryEntryStartRequest("04:00"));
+
+        saved().andExpect(jsonPath("$.days[0].entries[0].entryId").value(pack))
+                .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(true))
+                .andExpect(jsonPath("$.days[0].entries[0].note").value("Bring passport"))
+                .andExpect(jsonPath("$.days[0].entries[1].entryId").value(flight))
+                .andExpect(jsonPath("$.days[0].entries[*].timing.start",
+                        contains("2027-03-29T04:00+02:00", "2027-03-29T15:50+02:00")))
+                .andExpect(jsonPath("$.days[0].entries[*].timing.end",
+                        contains("2027-03-29T04:30+02:00", "2027-03-29T17:40+02:00")));
+    }
+
+    @ParameterizedTest(name = "Vienna {0} to {1} before the 15:50 flight")
+    @CsvSource({"04:00, 04:30", "15:20, 15:50"})
+    void anEarlierStartUsesTheZoneBeforeTheFlight(String start, String end) throws Exception {
+        seedTrip();
+        var route = new TransportRouteDTO(TransportMode.FLIGHT, "Vienna", "Dublin", "Europe/Dublin");
+        var departure = addJourneyAndReload(TODAY, "15:50", "Europe/Vienna", route, 170);
+        var flight = mapper.readValue(departure.andReturn().getResponse().getContentAsString(), GetItineraryResponse.class)
+                .days().getFirst().entries().getFirst().entryId();
+        addItem(new AddItineraryItemRequest(TODAY, flight, null, null, ItineraryItemKind.OTHER,
+                new ItineraryItemFields("Pack", BigDecimal.valueOf(30), false, null), null))
+                .andExpect(status().isNoContent());
+        var original = saved().andExpect(jsonPath("$.days[0].entries[1].timing.zone").value("Europe/Dublin"))
+                .andExpect(jsonPath("$.days[0].entries[1].timing.start").value("2027-03-29T17:40+01:00"))
+                .andReturn().getResponse().getContentAsString();
+        var pack = mapper.readValue(original, GetItineraryResponse.class).days().getFirst().entries().getLast().entryId();
+
+        putFact(ITINERARY + "/entries/" + pack + "/start", new UpdateItineraryEntryStartRequest(start));
+
+        saved().andExpect(jsonPath("$.days[0].entries[0].entryId").value(pack))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.zone").value("Europe/Vienna"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.start").value("2027-03-29T" + start + "+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T" + end + "+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[1].entryId").value(flight))
+                .andExpect(jsonPath("$.days[0].entries[1].timing.start").value("2027-03-29T15:50+02:00"))
+                .andExpect(jsonPath("$.days[0].entries[1].timing.end").value("2027-03-29T17:40+01:00"));
     }
 
     @Test

@@ -10,6 +10,7 @@ import {
 import { ArrowLeft24Regular } from "@fluentui/react-icons";
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   type ReactElement,
@@ -114,37 +115,37 @@ export const TripHeader = ({
       ? (Date.parse(trip.endDate) - Date.parse(trip.startDate)) / 86_400_000 + 1
       : undefined;
 
+  const handleKeyDown = useEffectEvent((event: KeyboardEvent): void => {
+    if (
+      event.defaultPrevented ||
+      (event.target instanceof Element &&
+        event.target.closest('[aria-modal="true"]'))
+    )
+      return;
+    const combo = keyComboFromEvent(event);
+    if (isShortcut("form.save", combo)) {
+      event.preventDefault();
+      if (mode === "prepare") onSavePrepare?.();
+      return;
+    }
+    if (isTypingInFormField(event.target)) return;
+
+    const step = steps.find((item) => isShortcut(item.shortcut, combo));
+    if (step) {
+      event.preventDefault();
+      if (!step.unavailableReason) onModeChange(step.mode);
+    } else if (isShortcut("board.mode.cycle", combo)) {
+      event.preventDefault();
+      const available = steps.filter((item) => !item.unavailableReason);
+      const currentIndex = available.findIndex((item) => item.mode === mode);
+      onModeChange(available[(currentIndex + 1) % available.length].mode);
+    }
+  });
+
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (
-        event.defaultPrevented ||
-        (event.target instanceof Element &&
-          event.target.closest('[aria-modal="true"]'))
-      )
-        return;
-      const combo = keyComboFromEvent(event);
-      if (isShortcut("form.save", combo)) {
-        event.preventDefault();
-        if (mode === "prepare") onSavePrepare?.();
-        return;
-      }
-      if (isTypingInFormField(event.target)) return;
-
-      const step = steps.find((item) => isShortcut(item.shortcut, combo));
-      if (step) {
-        event.preventDefault();
-        if (!step.unavailableReason) onModeChange(step.mode);
-      } else if (isShortcut("board.mode.cycle", combo)) {
-        event.preventDefault();
-        const available = steps.filter((item) => !item.unavailableReason);
-        const currentIndex = available.findIndex((item) => item.mode === mode);
-        onModeChange(available[(currentIndex + 1) % available.length].mode);
-      }
-    };
-
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mode, onModeChange, onSavePrepare, steps]);
+  }, []);
 
   return (
     <Card className={classes.card} role="region" aria-label="Trip overview">

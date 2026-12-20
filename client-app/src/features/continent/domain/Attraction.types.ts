@@ -77,6 +77,16 @@ export enum AttractionType {
   STABLE = "STABLE"
 }
 
+export const toAttractionCategory = (
+  value?: string | number | null
+): CategoryType | undefined =>
+  Object.values(CategoryType).find((category) => category === value);
+
+export const toAttractionType = (
+  value?: string | number | null
+): AttractionType | undefined =>
+  Object.values(AttractionType).find((type) => type === value);
+
 export const isFoodOrDrink = (category: string): boolean =>
   category === CategoryType.FOOD || category === CategoryType.DRINK;
 

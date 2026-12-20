@@ -6,25 +6,6 @@ export const COLOR_YELLOW = "#FCE600";
 export const COLOR_GOLD = "#f4b400";
 export const COLOR_DEFAULT = "#FDEAD5";
 
-interface GeographyStyle {
-  default: CSSProperties;
-  hover: CSSProperties;
-  pressed: CSSProperties;
-}
-
-export const getGeographyStyle = (
-  fill: string,
-  isInteractive: boolean
-): GeographyStyle => ({
-  default: { outline: "none" },
-  hover: {
-    fill,
-    outline: "none",
-    cursor: isInteractive ? "pointer" : "default"
-  },
-  pressed: { fill, outline: "none" }
-});
-
 export const getTooltipPositionStyle = (
   x: number,
   y: number

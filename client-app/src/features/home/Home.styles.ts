@@ -125,8 +125,7 @@ export const useClasses = makeStyles({
         tokens.strokeWidthThick,
         "solid",
         tokens.colorBrandBackground
-      ),
-      outlineOffset: 2
+      )
     }
   },
   headerRow: {

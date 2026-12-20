@@ -262,6 +262,23 @@ class ItineraryTimingEditTest extends AbstractIntegrationTest {
         );
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            false | That timing conflicts with Market. Choose another clock or length.
+            true  | That timing conflicts with the fixed start of Market. Choose another clock or length.
+            """)
+    void anEarlierStartCannotPushAnEntryToMakeRoom(boolean fixed, String message) throws Exception {
+        seedTrip(DAY, DAY);
+        entry(1, "Market", DAY, 1, "08:00", 30, fixed, 30, 30);
+        entry(2, "Garden", DAY, 2, "11:00", 30, false, 30, 30);
+        var museum = entry(3, "Museum", DAY, 3, "14:00", 30, false, 30, 30);
+        var before = saved().andReturn().getResponse().getContentAsString();
+
+        rejected(putStart(museum, "07:45"), message);
+
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+    }
+
     @Test
     void endThatPushesNextVisitOntoAnotherDay_isRejected() throws Exception {
         seedTrip(DAY, TOMORROW);

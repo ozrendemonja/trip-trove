@@ -18,7 +18,7 @@ const EditAttractionCategory: React.FunctionComponent<
   EditAttractionCategoryProps
 > = (props) => {
   const classes = useEditAttractionCategoryStyles();
-  const { formFields, _isFormValid } = useAttractionCategoryFormField();
+  const { formFields, isFormValid } = useAttractionCategoryFormField();
 
   return (
     <EditProperty
@@ -31,13 +31,14 @@ const EditAttractionCategory: React.FunctionComponent<
           : "The attraction category wasn't saved. Review the category and try again."
       }
       onUpdateClick={async () => {
+        if (!formFields.category.value) return false;
         await changeAttractionCategory(
           String(props.attractionId),
-          formFields.category.value as unknown as string
+          formFields.category.value
         );
         props.onUpdateClick();
       }}
-      isFormValid={formFields.category.value != undefined}
+      isFormValid={isFormValid}
     >
       <SelectField
         {...formFields.category}

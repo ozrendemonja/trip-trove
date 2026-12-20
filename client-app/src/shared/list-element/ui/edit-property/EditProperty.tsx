@@ -61,9 +61,8 @@ const EditProperty: React.FunctionComponent<EditPropertyProps> = (props) => {
   const handleClose = (): void => {
     if (props.pending) return;
     setSubmitError(undefined);
-    if (isControlled) {
-      props.onDismiss?.();
-    } else {
+    props.onDismiss?.();
+    if (!isControlled) {
       toggleHideDialog();
       enableDiaglogButtons();
     }

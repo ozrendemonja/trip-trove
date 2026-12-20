@@ -171,7 +171,7 @@ const BucketList: React.FC = () => {
   const tripLookupId = useRef(0);
   const generation = useRef(0);
   const activeFilter = useRef<BucketListFilter>("all");
-  const cursor = useRef<BucketListCursor>();
+  const cursor = useRef<BucketListCursor>(undefined);
   const loadMoreInFlight = useRef(false);
   const countsRequest = useRef(0);
 

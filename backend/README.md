@@ -290,6 +290,15 @@ not to the last entry of a day. These conditions are derived by the same
 one-SELECT itinerary read. A manual check can accept them without fixing them: warnings
 remain visible, and correcting a condition is a new change to check.
 
+`PUT /trips/{tripId}/itinerary/entries/{entryId}/start` takes
+`{"startTime":"04:00"}`. An earlier start can reposition the entire entry
+on the same day and path without pushing neighbours. The clock is local to
+the new position, not necessarily the entry's old zone. If the response is
+`409` with `transfersToRemove`, confirm by repeating the PUT with the same
+`startTime` and the listed `transfer` objects in `transfersToRemove`. A
+zone-changing journey uses the zone review instead. After `204`, GET the
+itinerary to read the saved order and clocks.
+
 `PUT /trips/{tripId}/itinerary/entries/{entryId}/fixed-start` takes
 `{"fixedStart":true}` to lock or `{"fixedStart":false}` to unlock a start.
 It returns `204` with the itinerary `Location` and does not change the

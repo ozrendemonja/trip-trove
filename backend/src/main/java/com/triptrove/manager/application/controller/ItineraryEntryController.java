@@ -260,13 +260,15 @@ public class ItineraryEntryController {
     }
 
     @PutMapping("/entries/{entryId:\\d+}/start")
-    @Operation(summary = "Set an itinerary entry's local start clock, keeping its planned length")
+    @Operation(summary = "Set an entry's local start, keeping its length and moving it into an earlier gap if it fits")
     @TimingUpdateResponses
-    @ZoneReviewResponse
+    @ApiResponse(responseCode = "409", description = "Review disconnected transfers, zone changes or a proposed alternative",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Void> updateItineraryEntryStart(@PathVariable Long tripId, @PathVariable Long entryId,
             @RequestBody @Valid UpdateItineraryEntryStartRequest request,
             @RequestHeader(name = ItineraryZoneReview.HEADER, required = false) String zoneReview) {
-        entryEditor.updateItineraryEntryStart(tripId, entryId, LocalTime.parse(request.startTime()), ItineraryZoneReview.parse(zoneReview));
+        entryEditor.updateItineraryEntryStart(tripId, entryId, LocalTime.parse(request.startTime()),
+                ItineraryTransferDTO.toSummaries(request.transfersToRemove()), ItineraryZoneReview.parse(zoneReview));
         return itineraryUpdated(tripId);
     }
 

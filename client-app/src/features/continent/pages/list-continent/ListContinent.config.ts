@@ -4,7 +4,7 @@ export const onRenderWhenNoMoreItems = (_index: number): React.ReactNode => {
   return null;
 };
 
-export const listHeader: Partial<ListHeaderProps> = {
+export const listHeader = {
   text: "All continents",
   showSearchBar: true
-};
+} satisfies Partial<ListHeaderProps>;

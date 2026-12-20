@@ -24,9 +24,10 @@ const EditAttractionType: React.FunctionComponent<EditAttractionTypeProps> = (
       editIconAriaLabel={`Change attraction type from ${props.type}`}
       text={props.type}
       onUpdateClick={async () => {
+        if (!formFields.type.value) return false;
         await changeAttractionType(
           String(props.attractionId),
-          formFields.type.value as unknown as string
+          formFields.type.value
         );
         props.onUpdateClick();
       }}

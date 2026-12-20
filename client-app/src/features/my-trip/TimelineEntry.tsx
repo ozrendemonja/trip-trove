@@ -30,7 +30,12 @@ import {
   useState,
   type ReactElement
 } from "react";
+import type {
+  ItineraryTransferDto,
+  ItineraryTransferRemovalResponse
+} from "../../clients/manager";
 import { readableFactValue } from "./AttractionFactsDialog";
+import type { TimingEdit } from "./infra/ItinerarySchedulingApi";
 import { formatVisitDuration } from "../AI-table/utils/AttractionTimes";
 import { formatDatedWorkingHours } from "./itineraryWorkingHours";
 import {
@@ -122,7 +127,8 @@ export function TimelineEntry({
   onGrab,
   onRelease,
   onOpenFacts,
-  onOpenItem
+  onOpenItem,
+  onReviewStartTransfers
 }: {
   entry: ItineraryEntry;
   index: number;
@@ -138,6 +144,10 @@ export function TimelineEntry({
   onRelease: () => void;
   onOpenFacts: OpenAttractionFacts;
   onOpenItem: OpenTypedItem;
+  onReviewStartTransfers: (
+    transfers: ItineraryTransferRemovalResponse[],
+    confirm: (transfersToRemove: ItineraryTransferDto[]) => void
+  ) => void;
 }): ReactElement {
   const classes = useClasses();
   const errorId = useId();
@@ -336,11 +346,20 @@ export function TimelineEntry({
         return;
       }
       setError(undefined);
-      void editing.saveTiming(entry, edit).then((failure) => {
-        if (failure) {
+      const save = (change: TimingEdit): void => {
+        void editing.saveTiming(entry, change).then((failure) => {
+          if (!failure) return;
+          if ("startTime" in change && failure.transfersToRemove) {
+            onReviewStartTransfers(
+              failure.transfersToRemove,
+              (transfersToRemove) => save({ ...change, transfersToRemove })
+            );
+            return;
+          }
           setError({ input, field, message: failure.message });
-        }
-      });
+        });
+      };
+      save(edit);
     }
   });
 

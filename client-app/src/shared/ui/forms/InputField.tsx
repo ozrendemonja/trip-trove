@@ -1,35 +1,33 @@
-import { Field, Input, Textarea } from "@fluentui/react-components";
+import {
+  Field,
+  Input,
+  InputProps,
+  Textarea,
+  TextareaProps
+} from "@fluentui/react-components";
 import React, { useImperativeHandle, useRef, useState } from "react";
 
 export interface InputFieldHandle {
   focus(): void;
 }
 
-type InputNativeProps = Omit<
-  React.InputHTMLAttributes<HTMLInputElement>,
-  "onChange"
->;
-type TextareaNativeProps = Omit<
-  React.TextareaHTMLAttributes<HTMLTextAreaElement>,
-  "onChange"
->;
+type TextControl = HTMLInputElement | HTMLTextAreaElement;
 
-export type InputFieldProps = InputNativeProps &
-  TextareaNativeProps & {
-    label?: string;
-    errorMessage?: string;
-    validate?: (value: string) => string | undefined;
-    validateOnBlur?: boolean;
-    showRequiredIndicator?: boolean;
-    multiline?: boolean;
-    rows?: number;
-    onChange?: (
-      event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
-      value?: string
-    ) => void;
-    icon?: React.ReactNode;
-    prefix?: string;
-  };
+export type InputFieldProps = Omit<
+  InputProps & TextareaProps,
+  "onChange" | "onBlur"
+> & {
+  label?: string;
+  errorMessage?: string;
+  validate?: (value: string) => string | undefined;
+  validateOnBlur?: boolean;
+  showRequiredIndicator?: boolean;
+  multiline?: boolean;
+  onBlur?: React.FocusEventHandler<TextControl>;
+  onChange?: (event: React.FormEvent<TextControl>, value: string) => void;
+  icon?: InputProps["contentBefore"];
+  prefix?: string;
+};
 
 export type MaskedInputFieldProps = InputFieldProps;
 
@@ -57,7 +55,10 @@ export const InputField = React.forwardRef<InputFieldHandle, InputFieldProps>(
     },
     ref
   ) => {
-    const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+    const inputRef = useRef<TextControl>(null);
+    const setInputRef = (control: TextControl | null): void => {
+      inputRef.current = control;
+    };
     const generatedId = React.useId();
     const controlId = id ?? generatedId;
     const [hasBlurred, setHasBlurred] = useState(false);
@@ -70,13 +71,9 @@ export const InputField = React.forwardRef<InputFieldHandle, InputFieldProps>(
     const usesDefaultValue = value === undefined && defaultValue !== undefined;
     const validationMessage =
       errorMessage ??
-      (!validateOnBlur || hasBlurred
-        ? validate?.(String(currentValue))
-        : undefined);
+      (!validateOnBlur || hasBlurred ? validate?.(currentValue) : undefined);
 
-    const handleBlur: React.FocusEventHandler<
-      HTMLInputElement | HTMLTextAreaElement
-    > = (event) => {
+    const handleBlur: React.FocusEventHandler<TextControl> = (event) => {
       setHasBlurred(true);
       onBlur?.(event);
     };
@@ -88,9 +85,8 @@ export const InputField = React.forwardRef<InputFieldHandle, InputFieldProps>(
       value: usesDefaultValue ? undefined : (value ?? ""),
       defaultValue: usesDefaultValue ? defaultValue : undefined,
       onBlur: handleBlur,
-      onChange: (
-        event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
-      ) => onChange?.(event, event.currentTarget.value),
+      onChange: (event: React.ChangeEvent<TextControl>) =>
+        onChange?.(event, event.currentTarget.value),
       className,
       style,
       "aria-invalid": !!validationMessage
@@ -105,19 +101,16 @@ export const InputField = React.forwardRef<InputFieldHandle, InputFieldProps>(
       >
         {multiline ? (
           <Textarea
-            {...(commonProps as React.ComponentProps<typeof Textarea>)}
-            ref={inputRef as React.Ref<HTMLTextAreaElement>}
+            {...commonProps}
+            ref={setInputRef}
             rows={rows}
             resize="vertical"
           />
         ) : (
           <Input
-            {...(commonProps as React.ComponentProps<typeof Input>)}
-            ref={inputRef as React.Ref<HTMLInputElement>}
-            type={
-              (restProps.type as React.ComponentProps<typeof Input>["type"]) ??
-              "text"
-            }
+            {...commonProps}
+            ref={setInputRef}
+            type={restProps.type ?? "text"}
             contentBefore={prefix ?? icon}
           />
         )}

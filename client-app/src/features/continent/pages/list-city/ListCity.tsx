@@ -14,7 +14,7 @@ import { useListReload } from "../../../../shared/list-element/UseListReload";
 import { LoadingSpinner } from "../../../../shared/loading-spinner/LoadingSpinner";
 import Navigation from "../../../../shared/navigation/Navigation";
 import { deleteRows } from "../../domain/City";
-import { City, LastReadCity } from "../../domain/City.types";
+import { LastReadCity } from "../../domain/City.types";
 import { OrderOptions } from "../../domain/Continent.types";
 import { CityListCustomizerConfiguration } from "../../domain/ListCustomizerConfigurations";
 import { Suggestion } from "../../domain/Suggestion.types.";
@@ -33,7 +33,7 @@ const renderCellContent = (
   city: CityRow,
   _index: number,
   column: DataColumn
-): JSX.Element | string | number => {
+): React.ReactNode => {
   if (column.id === "name") {
     return (
       <Flex gap={15} direction="row">
@@ -43,7 +43,6 @@ const renderCellContent = (
           href={`https://www.google.com/search?q=${city?.name}`}
           target="_blank"
           rel="noopener"
-          underline
         >
           {city?.name}
         </Link>
@@ -67,7 +66,7 @@ const renderCellContent = (
     );
   }
 
-  return city[column.accessor as keyof CityRow] as string;
+  return null;
 };
 
 // Repeated
@@ -181,14 +180,9 @@ export const CityList: React.FunctionComponent = () => {
                 column
               )
             }
-            getSelectedItemName={(selection: DataSelection<City>) => {
-              const selectedRows = selection.selectedRows();
-              if (selectedRows.length > 0) {
-                return selectedRows[0].name;
-              }
-
-              return "";
-            }}
+            getSelectedItemName={(selection) =>
+              selection.selectedRows()[0]?.name ?? ""
+            }
           />
         )}
       </main>

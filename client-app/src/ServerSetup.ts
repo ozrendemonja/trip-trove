@@ -1,4 +1,9 @@
-import { createServer, Model, Response as MirageResponse } from "miragejs";
+import {
+  createServer,
+  Model,
+  Request as MirageRequest,
+  Response as MirageResponse
+} from "miragejs";
 import {
   GetAttractionResponse,
   GetAttractionVisitHistoryResponse,
@@ -6,8 +11,10 @@ import {
   GetContinentResponse,
   GetCountryResponse,
   GetRegionResponse,
+  GetSearchAttractionResponse,
   GetTripResponse,
   GetVisitHistoryRequest,
+  SaveTripRequest,
   TripRangeImpactResponse,
   UpdateAttractionCategoryRequest,
   UpdateAttractionDestinationRequest,
@@ -24,8 +31,9 @@ import {
   UpdateCityRegionRequest,
   UpdateContinentRequest,
   UpdateCountryContinentRequest,
+  UpdateCountryDetailsRequest,
+  UpdateCountryIsoCodeRequest,
   UpdateRegionCountryRequest,
-  UpdateRegionDetailResponse,
   UpdateRegionDetailsRequest,
   UpdateTripNameRequest,
   UpdateTripRangeRequest
@@ -39,12 +47,18 @@ import {
   UpdateBucketListItemName
 } from "./features/bucket-list/BucketList.types";
 
-const attractionVisitStatuses: Record<number, string> = {
+const attractionVisitStatuses: Record<
+  number,
+  GetSearchAttractionResponse["visitStatus"]
+> = {
   0: "VISITED_WANT_RETURN",
   2: "VISITED_DONE"
 };
 
-type AttractionResponseWithClosure = GetAttractionResponse & {
+type AttractionResponseWithClosure = Omit<
+  GetAttractionResponse,
+  "permanentlyClosedAt"
+> & {
   permanentlyClosedAt?: string | null;
 };
 
@@ -65,6 +79,28 @@ const compareAttractionLocations = (
   (first.regionName ?? "").localeCompare(second.regionName ?? "") ||
   compareAttractionsByCity(first, second);
 
+const afterAttraction = (
+  items: GetAttractionResponse[],
+  request: MirageRequest
+): GetAttractionResponse[] => {
+  const { attractionId } = request.queryParams;
+  if (!attractionId) return items;
+  const index = items.findIndex(
+    (item) => item.attractionId === Number(attractionId)
+  );
+  return items.slice(index + 1);
+};
+
+const withVisitStatus = (
+  item: GetAttractionResponse
+): GetSearchAttractionResponse => {
+  if (item.attractionId == null) throw new Error("Missing attraction ID");
+  return {
+    ...item,
+    visitStatus: attractionVisitStatuses[item.attractionId] ?? "NOT_VISITED"
+  };
+};
+
 export default function makeServer(options?: {
   saveTripStatus?: number;
   updateTripStatus?: number;
@@ -84,23 +120,25 @@ export default function makeServer(options?: {
   tripDateOverrides?: TripDateOverride[];
 }): ReturnType<typeof createServer> {
   const server = createServer({
+    // Without an explicit empty factory registry Mirage loses the model keys.
+    factories: {},
     models: {
       continent: Model.extend<GetContinentResponse>({}),
       country: Model.extend<GetCountryResponse>({}),
       region: Model.extend<GetRegionResponse>({}),
       city: Model.extend<GetCityResponse>({}),
       attraction: Model.extend<AttractionResponseWithClosure>({}),
-      bucketListItem: Model.extend({
+      bucketListItem: Model.extend<Omit<BucketListItem, "id">>({
         name: "",
-        completedOn: null as string | null,
-        wouldRepeat: null as boolean | null,
-        cityId: null as number | null,
-        cityName: null as string | null,
-        regionId: null as number | null,
-        regionName: null as string | null,
-        description: null as string | null,
-        tripId: null as number | null,
-        tripName: null as string | null,
+        completedOn: null,
+        wouldRepeat: null,
+        cityId: null,
+        cityName: null,
+        regionId: null,
+        regionName: null,
+        description: null,
+        tripId: null,
+        tripName: null,
         changedOn: ""
       }),
       trip: Model.extend<GetTripResponse>({}),
@@ -192,7 +230,7 @@ export default function makeServer(options?: {
       });
 
       server.create("bucketListItem", {
-        id: 1,
+        id: "1",
         name: "Paragliding",
         completedOn: null,
         wouldRepeat: null,
@@ -204,7 +242,7 @@ export default function makeServer(options?: {
         changedOn: "2026-08-20T10:00:00.0000000"
       });
       server.create("bucketListItem", {
-        id: 2,
+        id: "2",
         name: "Zorbing",
         completedOn: "2026-06-14",
         wouldRepeat: null,
@@ -348,14 +386,10 @@ export default function makeServer(options?: {
       });
 
       if (options?.permanentlyClosedAttractionId !== undefined) {
-        const attraction = server.db.attractions.findBy(
-          (item) => item.attractionId === options.permanentlyClosedAttractionId
-        );
-        if (attraction) {
-          server.db.attractions.update(attraction.id, {
-            permanentlyClosedAt: "2026-07-31T00:00:00.000Z"
-          });
-        }
+        const attraction = server.schema.findBy("attraction", {
+          attractionId: options.permanentlyClosedAttractionId
+        });
+        attraction?.update({ permanentlyClosedAt: "2026-07-31T00:00:00.000Z" });
       }
     },
 
@@ -663,9 +697,10 @@ export default function makeServer(options?: {
       this.get(
         "/trips/:id",
         (schema, request) => {
-          const id = Number(request.params.id);
-          const trip = schema.db.trips.findBy((t) => t.tripId === id);
-          return trip ?? new MirageResponse(404);
+          const trip = schema.findBy("trip", {
+            tripId: Number(request.params.id)
+          });
+          return trip?.attrs ?? new MirageResponse(404);
         },
         { timing: 400 }
       );
@@ -689,7 +724,7 @@ export default function makeServer(options?: {
             );
           }
 
-          const body = JSON.parse(request.requestBody);
+          const body: SaveTripRequest = JSON.parse(request.requestBody);
           const existingIds = (schema.db.trips as GetTripResponse[]).map(
             (t) => t.tripId ?? 0
           );
@@ -702,6 +737,7 @@ export default function makeServer(options?: {
             toDate: body.toDate,
             changedOn: new Date().toISOString()
           });
+          return new MirageResponse(201);
         },
         { timing: 400 }
       );
@@ -709,9 +745,11 @@ export default function makeServer(options?: {
       this.delete(
         "/trips/:id",
         (schema, request) => {
-          const id = Number(request.params.id);
-          const element = schema.db.trips.findBy((t) => t.tripId === id);
-          if (element) schema.db.trips.remove(element);
+          const trip = schema.findBy("trip", {
+            tripId: Number(request.params.id)
+          });
+          trip?.destroy();
+          return new MirageResponse(204);
         },
         { timing: 400 }
       );
@@ -735,14 +773,13 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = Number(request.params.id);
-          const body = JSON.parse(request.requestBody) as UpdateTripNameRequest;
-          const element = schema.db.trips.findBy((t) => t.tripId === id);
-          if (element) {
-            schema.db.trips.update(element.id, {
-              tripName: body.tripName
-            });
-          }
+          const body: UpdateTripNameRequest = JSON.parse(request.requestBody);
+          const trip = schema.findBy("trip", {
+            tripId: Number(request.params.id)
+          });
+          if (!trip) return new MirageResponse(404);
+          trip.update({ tripName: body.tripName });
+          return new MirageResponse(204);
         },
         { timing: 400 }
       );
@@ -799,18 +836,13 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = Number(request.params.id);
-          const body = JSON.parse(
-            request.requestBody
-          ) as UpdateTripRangeRequest;
-          const element = schema.db.trips.findBy((t) => t.tripId === id);
-          if (element) {
-            schema.db.trips.update(element.id, {
-              fromDate: body.fromDate,
-              toDate: body.toDate
-            });
-            return new MirageResponse(204);
-          }
+          const body: UpdateTripRangeRequest = JSON.parse(request.requestBody);
+          const trip = schema.findBy("trip", {
+            tripId: Number(request.params.id)
+          });
+          if (!trip) return new MirageResponse(404);
+          trip.update({ fromDate: body.fromDate, toDate: body.toDate });
+          return new MirageResponse(204);
         },
         { timing: 400 }
       );
@@ -918,12 +950,12 @@ export default function makeServer(options?: {
       this.delete(
         "/continents/:name",
         (schema, request) => {
-          const name = request.params.name;
-
-          const element = schema.db.continents.findBy(
-            (data) => data.continentName === name
-          );
-          schema.db.continents.remove(element);
+          const continent = schema.findBy("continent", {
+            continentName: request.params.name
+          });
+          if (!continent) return new MirageResponse(404);
+          continent.destroy();
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -947,15 +979,15 @@ export default function makeServer(options?: {
             );
           }
 
-          const oldName = request.params.name;
-          const newName = (
-            JSON.parse(request.requestBody) as UpdateContinentRequest
-          ).continentName;
-
-          const element = schema.db.continents.findBy(
-            (data) => data.continentName === oldName
+          const { continentName }: UpdateContinentRequest = JSON.parse(
+            request.requestBody
           );
-          schema.db.continents.update(element.id, { continentName: newName });
+          const continent = schema.findBy("continent", {
+            continentName: request.params.name
+          });
+          if (!continent) return new MirageResponse(404);
+          continent.update({ continentName });
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -973,8 +1005,7 @@ export default function makeServer(options?: {
           if (countryId) {
             result = result.slice(
               result.findIndex(
-                (country) =>
-                  country.countryId == (countryId as unknown as number)
+                (country) => country.countryId === Number(countryId)
               ) + 1
             );
           }
@@ -1013,9 +1044,10 @@ export default function makeServer(options?: {
       this.get(
         "/countries/:id",
         (schema, request) => {
-          const id = request.params.id;
-
-          return schema.db.countries.findBy((data) => data.countryId == id);
+          const country = schema.findBy("country", {
+            countryId: Number(request.params.id)
+          });
+          return country?.attrs ?? new MirageResponse(404);
         },
         { timing: 400 }
       );
@@ -1023,13 +1055,12 @@ export default function makeServer(options?: {
       this.delete(
         "/countries/:id",
         (schema, request) => {
-          const id = request.params.id;
-
-          const element = schema.db.countries.findBy(
-            (data) => data.countryId == id
-          );
-
-          schema.db.countries.remove(element);
+          const country = schema.findBy("country", {
+            countryId: Number(request.params.id)
+          });
+          if (!country) return new MirageResponse(404);
+          country.destroy();
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1053,15 +1084,15 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = request.params.id;
-          const newName = (
-            JSON.parse(request.requestBody) as UpdateRegionDetailResponse
-          ).countryName;
-
-          const element = schema.db.countries.findBy((data) => {
-            return data.countryId == id;
+          const { countryName }: UpdateCountryDetailsRequest = JSON.parse(
+            request.requestBody
+          );
+          const country = schema.findBy("country", {
+            countryId: Number(request.params.id)
           });
-          schema.db.countries.update(element.id, { countryName: newName });
+          if (!country) return new MirageResponse(404);
+          country.update({ countryName });
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1085,15 +1116,15 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = request.params.id;
-          const newName = (
-            JSON.parse(request.requestBody) as UpdateCountryContinentRequest
-          ).continentName;
-
-          const element = schema.db.countries.findBy((data) => {
-            return data.countryId == id;
+          const { continentName }: UpdateCountryContinentRequest = JSON.parse(
+            request.requestBody
+          );
+          const country = schema.findBy("country", {
+            countryId: Number(request.params.id)
           });
-          schema.db.countries.update(element.id, { continentName: newName });
+          if (!country) return new MirageResponse(404);
+          country.update({ continentName });
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1119,17 +1150,15 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = request.params.id;
-          const newIsoCode = (
-            JSON.parse(request.requestBody) as { isoCode: string }
-          ).isoCode;
-
-          const element = schema.db.countries.findBy((data) => {
-            return data.countryId == id;
+          const { isoCode }: UpdateCountryIsoCodeRequest = JSON.parse(
+            request.requestBody
+          );
+          const country = schema.findBy("country", {
+            countryId: Number(request.params.id)
           });
-          if (element) {
-            schema.db.countries.update(element.id, { isoCode: newIsoCode });
-          }
+          if (!country) return new MirageResponse(404);
+          country.update({ isoCode });
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1138,9 +1167,11 @@ export default function makeServer(options?: {
         const query = request.queryParams.q;
         const inElement = request.queryParams.i;
         const countryId = request.queryParams.cid;
-        const underCountry = schema.db.countries.findBy((data) => {
-          return data.countryId == countryId;
-        });
+        if (typeof query !== "string") return new MirageResponse(400);
+        const underCountry =
+          typeof countryId === "string"
+            ? schema.findBy("country", { countryId: Number(countryId) })
+            : null;
 
         if (inElement == "CONTINENT") {
           const result = schema.db.continents
@@ -1169,7 +1200,7 @@ export default function makeServer(options?: {
 
           return { prefix: query, suggestions: result };
         } else if (inElement == "REGION") {
-          const terms = String(query ?? "")
+          const terms = query
             .toLowerCase()
             .split(/[\s,]+/)
             .filter(Boolean);
@@ -1269,9 +1300,9 @@ export default function makeServer(options?: {
             .sort()
             .filter((attraction) => attraction.attractionName.includes(query))
             .filter((attraction) =>
-              schema.db.attractions.findBy(
-                (child) => child.mainAttractionName == attraction.attractionName
-              )
+              schema.findBy("attraction", {
+                mainAttractionName: attraction.attractionName
+              })
             )
             .map((attraction) => {
               return {
@@ -1283,6 +1314,7 @@ export default function makeServer(options?: {
 
           return { prefix: query, suggestions: result };
         }
+        return new MirageResponse(400);
       });
 
       this.get(
@@ -1298,7 +1330,7 @@ export default function makeServer(options?: {
           if (regionId) {
             result = result.slice(
               result.findIndex(
-                (region) => region.regionId == (regionId as unknown as number)
+                (region) => region.regionId === Number(regionId)
               ) + 1
             );
           }
@@ -1333,13 +1365,12 @@ export default function makeServer(options?: {
       this.delete(
         "/regions/:id",
         (schema, request) => {
-          const id = request.params.id;
-
-          const element = schema.db.regions.findBy(
-            (data) => data.regionId == id
-          );
-
-          schema.db.regions.remove(element);
+          const region = schema.findBy("region", {
+            regionId: Number(request.params.id)
+          });
+          if (!region) return new MirageResponse(404);
+          region.destroy();
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1363,15 +1394,15 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = request.params.id;
-          const newName = (
-            JSON.parse(request.requestBody) as UpdateRegionDetailsRequest
-          ).regionName;
-
-          const element = schema.db.regions.findBy((data) => {
-            return data.regionId == id;
+          const { regionName }: UpdateRegionDetailsRequest = JSON.parse(
+            request.requestBody
+          );
+          const region = schema.findBy("region", {
+            regionId: Number(request.params.id)
           });
-          schema.db.regions.update(element.id, { regionName: newName });
+          if (!region) return new MirageResponse(404);
+          region.update({ regionName });
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1395,18 +1426,16 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = request.params.id;
-          const countryId = (
-            JSON.parse(request.requestBody) as UpdateRegionCountryRequest
-          ).countryId;
-          const newName = schema.db.countries.findBy(
-            (data) => data.countryId == countryId
-          ).countryName;
-
-          const element = schema.db.regions.findBy((data) => {
-            return data.regionId == id;
+          const { countryId }: UpdateRegionCountryRequest = JSON.parse(
+            request.requestBody
+          );
+          const country = schema.findBy("country", { countryId });
+          const region = schema.findBy("region", {
+            regionId: Number(request.params.id)
           });
-          schema.db.regions.update(element.id, { countryName: newName });
+          if (!country || !region) return new MirageResponse(404);
+          region.update({ countryName: country.countryName });
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1414,9 +1443,10 @@ export default function makeServer(options?: {
       this.get(
         "/regions/:id",
         (schema, request) => {
-          const id = request.params.id;
-
-          return schema.db.regions.findBy((data) => data.regionId == id);
+          const region = schema.findBy("region", {
+            regionId: Number(request.params.id)
+          });
+          return region?.attrs ?? new MirageResponse(404);
         },
         { timing: 400 }
       );
@@ -1433,9 +1463,7 @@ export default function makeServer(options?: {
 
           if (cityId) {
             result = result.slice(
-              result.findIndex(
-                (city) => city.cityId == (cityId as unknown as number)
-              ) + 1
+              result.findIndex((city) => city.cityId === Number(cityId)) + 1
             );
           }
           return result.slice(0, 2);
@@ -1469,10 +1497,12 @@ export default function makeServer(options?: {
       this.delete(
         "/cities/:id",
         (schema, request) => {
-          const id = request.params.id;
-
-          const element = schema.db.cities.findBy((data) => data.cityId == id);
-          schema.db.cities.remove(element);
+          const city = schema.findBy("city", {
+            cityId: Number(request.params.id)
+          });
+          if (!city) return new MirageResponse(404);
+          city.destroy();
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1480,9 +1510,10 @@ export default function makeServer(options?: {
       this.get(
         "/cities/:id",
         (schema, request) => {
-          const id = request.params.id;
-
-          return schema.db.cities.findBy((data) => data.cityId == id);
+          const city = schema.findBy("city", {
+            cityId: Number(request.params.id)
+          });
+          return city?.attrs ?? new MirageResponse(404);
         },
         { timing: 400 }
       );
@@ -1506,13 +1537,15 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = request.params.id;
-          const newName = (
-            JSON.parse(request.requestBody) as UpdateCityDetailsRequest
-          ).cityName;
-
-          const element = schema.db.cities.findBy((data) => data.cityId == id);
-          schema.db.cities.update(element.id, { cityName: newName });
+          const { cityName }: UpdateCityDetailsRequest = JSON.parse(
+            request.requestBody
+          );
+          const city = schema.findBy("city", {
+            cityId: Number(request.params.id)
+          });
+          if (!city) return new MirageResponse(404);
+          city.update({ cityName });
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1536,18 +1569,16 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = request.params.id;
-          const regionId = (
-            JSON.parse(request.requestBody) as UpdateCityRegionRequest
-          ).regionId;
-          const newName = schema.db.regions.findBy(
-            (data) => data.regionId == regionId
-          ).regionName;
-
-          const element = schema.db.cities.findBy((data) => {
-            return data.cityId == id;
+          const { regionId }: UpdateCityRegionRequest = JSON.parse(
+            request.requestBody
+          );
+          const region = schema.findBy("region", { regionId });
+          const city = schema.findBy("city", {
+            cityId: Number(request.params.id)
           });
-          schema.db.cities.update(element.id, { regionName: newName });
+          if (!city || !region) return new MirageResponse(404);
+          city.update({ regionName: region.regionName });
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1556,21 +1587,11 @@ export default function makeServer(options?: {
         "/attractions",
         (schema, request) => {
           const sortDirection = request.queryParams.sd;
-          const attractionId = request.queryParams.attractionId;
-          let result = schema.db.attractions.sort() as GetAttractionResponse[];
+          let result: GetAttractionResponse[] = schema.db.attractions.sort();
           if (sortDirection != "ASC") {
             result = result.toReversed();
           }
-
-          if (attractionId) {
-            result = result.slice(
-              result.findIndex(
-                (attraction) =>
-                  attraction.attractionId == (attractionId as unknown as number)
-              ) + 1
-            );
-          }
-          return result.slice(0, 2);
+          return afterAttraction(result, request).slice(0, 2);
         },
         { timing: options?.listAttractionTiming ?? 600 }
       );
@@ -1602,12 +1623,12 @@ export default function makeServer(options?: {
       this.delete(
         "/attractions/:id",
         (schema, request) => {
-          const id = request.params.id;
-
-          const element = schema.db.attractions.findBy(
-            (attraction) => attraction.attractionId == id
-          );
-          schema.db.attractions.remove(element);
+          const attraction = schema.findBy("attraction", {
+            attractionId: Number(request.params.id)
+          });
+          if (!attraction) return new MirageResponse(404);
+          attraction.destroy();
+          return new MirageResponse(204);
         },
         { timing: 600 }
       );
@@ -1615,11 +1636,10 @@ export default function makeServer(options?: {
       this.get(
         "/attractions/:id",
         (schema, request) => {
-          const id = request.params.id;
-
-          return schema.db.attractions.findBy(
-            (data) => data.attractionId == id
-          );
+          const attraction = schema.findBy("attraction", {
+            attractionId: Number(request.params.id)
+          });
+          return attraction?.attrs ?? new MirageResponse(404);
         },
         { timing: 400 }
       );
@@ -1627,10 +1647,9 @@ export default function makeServer(options?: {
       this.put(
         "/attractions/:id/permanently-closed",
         (schema, request) => {
-          const id = request.params.id;
-          const attraction = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
-          );
+          const attraction = schema.findBy("attraction", {
+            attractionId: Number(request.params.id)
+          });
 
           if (!attraction) {
             return new MirageResponse(
@@ -1650,14 +1669,24 @@ export default function makeServer(options?: {
             ? (attraction.permanentlyClosedAt ?? new Date().toISOString())
             : null;
 
-          schema.db.attractions.update(attraction.id, {
-            permanentlyClosedAt
-          });
+          attraction.update({ permanentlyClosedAt });
 
           return new MirageResponse(204);
         },
         { timing: 100 }
       );
+
+      const updateAttraction = (
+        id: string,
+        changes: Partial<GetAttractionResponse>
+      ): MirageResponse => {
+        const attraction = this.schema.findBy("attraction", {
+          attractionId: Number(id)
+        });
+        if (!attraction) return new MirageResponse(404);
+        attraction.update(changes);
+        return new MirageResponse(204);
+      };
 
       this.put(
         "/attractions/:id/detail",
@@ -1678,27 +1707,20 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = request.params.id;
-          const newName = (
-            JSON.parse(request.requestBody) as UpdateAttractionDetailRequest
-          ).attractionName;
-          const newMainAttractionId = (
-            JSON.parse(request.requestBody) as UpdateAttractionDetailRequest
-          ).mainAttractionId;
+          const {
+            attractionName,
+            mainAttractionId
+          }: UpdateAttractionDetailRequest = JSON.parse(request.requestBody);
+          const mainAttraction =
+            mainAttractionId == null
+              ? null
+              : schema.findBy("attraction", { attractionId: mainAttractionId });
+          if (mainAttractionId != null && !mainAttraction)
+            return new MirageResponse(404);
 
-          const newMainAttraction =
-            newMainAttractionId != undefined
-              ? schema.db.attractions.findBy(
-                  (data) => data.attractionId == newMainAttractionId
-                ).attractionName
-              : undefined;
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
-          );
-          schema.db.attractions.update(element.id, {
-            attractionName: newName,
-            mainAttractionName: newMainAttraction
+          return updateAttraction(request.params.id, {
+            attractionName,
+            mainAttractionName: mainAttraction?.attractionName
           });
         },
         { timing: 600 }
@@ -1723,42 +1745,25 @@ export default function makeServer(options?: {
             );
           }
 
-          const id = request.params.id;
-          const isCountrywide = (
-            JSON.parse(
-              request.requestBody
-            ) as UpdateAttractionDestinationRequest
-          ).isCountrywide;
-          const newRegionId = (
-            JSON.parse(
-              request.requestBody
-            ) as UpdateAttractionDestinationRequest
-          ).regionId;
-          const newCityId = (
-            JSON.parse(
-              request.requestBody
-            ) as UpdateAttractionDestinationRequest
-          ).cityId;
-
-          let city;
-          let region;
-          if (newRegionId != undefined) {
-            region = schema.db.regions.findBy((data) => {
-              return data.regionId == newRegionId;
-            });
-          } else {
-            city = schema.db.cities.findBy((data) => {
-              return data.cityId == newCityId;
-            });
-          }
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
+          const {
+            isCountrywide,
+            regionId,
+            cityId
+          }: UpdateAttractionDestinationRequest = JSON.parse(
+            request.requestBody
           );
-          schema.db.attractions.update(element.id, {
-            isCountrywide: isCountrywide,
-            countryName: region?.countryName ?? city.countryName,
-            regionName: region?.regionName ?? city.regionName,
+          const city =
+            regionId == null && cityId != null
+              ? schema.findBy("city", { cityId })
+              : null;
+          const destination =
+            regionId == null ? city : schema.findBy("region", { regionId });
+          if (!destination) return new MirageResponse(404);
+
+          return updateAttraction(request.params.id, {
+            isCountrywide,
+            countryName: destination.countryName,
+            regionName: destination.regionName,
             cityName: city?.cityName ?? ""
           });
         },
@@ -1767,21 +1772,14 @@ export default function makeServer(options?: {
 
       this.put(
         "/attractions/:id/location",
-        (schema, request) => {
-          const id = request.params.id;
-          const newAddress = (
-            JSON.parse(request.requestBody) as UpdateAttractionLocationRequest
-          ).attractionAddress;
-          const newLocation = (
-            JSON.parse(request.requestBody) as UpdateAttractionLocationRequest
-          ).attractionLocation;
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
-          );
-          schema.db.attractions.update(element.id, {
-            attractionAddress: newAddress,
-            attractionLocation: newLocation
+        (_schema, request) => {
+          const {
+            attractionAddress,
+            attractionLocation
+          }: UpdateAttractionLocationRequest = JSON.parse(request.requestBody);
+          return updateAttraction(request.params.id, {
+            attractionAddress,
+            attractionLocation
           });
         },
         { timing: 600 }
@@ -1789,56 +1787,37 @@ export default function makeServer(options?: {
 
       this.put(
         "/attractions/:id/visit",
-        (schema, request) => {
-          const id = request.params.id;
-          const newMustVisit = (
-            JSON.parse(request.requestBody) as UpdateAttractionVisitRequest
-          ).mustVisit;
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
+        (_schema, request) => {
+          const { mustVisit }: UpdateAttractionVisitRequest = JSON.parse(
+            request.requestBody
           );
-          schema.db.attractions.update(element.id, {
-            mustVisit: newMustVisit
-          });
+          return updateAttraction(request.params.id, { mustVisit });
         },
         { timing: 600 }
       );
 
       this.put(
         "/attractions/:id/traditional",
-        (schema, request) => {
-          const id = request.params.id;
-          const isTraditional = (
-            JSON.parse(
-              request.requestBody
-            ) as UpdateAttractionTraditionalRequest
-          ).isTraditional;
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
-          );
-          schema.db.attractions.update(element.id, {
-            isTraditional: isTraditional
-          });
+        (_schema, request) => {
+          const { isTraditional }: UpdateAttractionTraditionalRequest =
+            JSON.parse(request.requestBody);
+          return updateAttraction(request.params.id, { isTraditional });
         },
         { timing: 600 }
       );
 
       this.put(
         "/attractions/:id/informationProvider",
-        (schema, request) => {
-          const id = request.params.id;
-          const info = JSON.parse(
+        (_schema, request) => {
+          const {
+            infoFrom,
+            infoRecorded
+          }: UpdateAttractionInformationProviderRequest = JSON.parse(
             request.requestBody
-          ) as UpdateAttractionInformationProviderRequest;
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
           );
-          schema.db.attractions.update(element.id, {
-            infoFrom: info.infoFrom,
-            infoRecorded: info.infoRecorded.substring(0, 10)
+          return updateAttraction(request.params.id, {
+            infoFrom,
+            infoRecorded: infoRecorded.substring(0, 10)
           });
         },
         { timing: 600 }
@@ -1846,74 +1825,42 @@ export default function makeServer(options?: {
 
       this.put(
         "/attractions/:id/visitPeriod",
-        (schema, request) => {
-          const id = request.params.id;
-          const visitPeriod = (
-            JSON.parse(
-              request.requestBody
-            ) as UpdateAttractionVisitPeriodRequest
-          ).optimalVisitPeriod;
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
-          );
-          schema.db.attractions.update(element.id, {
-            optimalVisitPeriod: visitPeriod
-          });
+        (_schema, request) => {
+          const { optimalVisitPeriod }: UpdateAttractionVisitPeriodRequest =
+            JSON.parse(request.requestBody);
+          return updateAttraction(request.params.id, { optimalVisitPeriod });
         },
         { timing: 600 }
       );
 
       this.put(
         "/attractions/:id/category",
-        (schema, request) => {
-          const id = request.params.id;
-          const category = (
-            JSON.parse(request.requestBody) as UpdateAttractionCategoryRequest
-          ).attractionCategory;
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
-          );
-          schema.db.attractions.update(element.id, {
-            attractionCategory: category
-          });
+        (_schema, request) => {
+          const { attractionCategory }: UpdateAttractionCategoryRequest =
+            JSON.parse(request.requestBody);
+          return updateAttraction(request.params.id, { attractionCategory });
         },
         { timing: 600 }
       );
 
       this.put(
         "/attractions/:id/type",
-        (schema, request) => {
-          const id = request.params.id;
-          const type = (
-            JSON.parse(request.requestBody) as UpdateAttractionTypeRequest
-          ).attractionType;
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
+        (_schema, request) => {
+          const { attractionType }: UpdateAttractionTypeRequest = JSON.parse(
+            request.requestBody
           );
-          schema.db.attractions.update(element.id, {
-            attractionType: type
-          });
+          return updateAttraction(request.params.id, { attractionType });
         },
         { timing: 600 }
       );
 
       this.put(
         "/attractions/:id/tip",
-        (schema, request) => {
-          const id = request.params.id;
-          const tip = (
-            JSON.parse(request.requestBody) as UpdateAttractionTipRequest
-          ).tip;
-
-          const element = schema.db.attractions.findBy(
-            (data) => data.attractionId == id
+        (_schema, request) => {
+          const { tip }: UpdateAttractionTipRequest = JSON.parse(
+            request.requestBody
           );
-          schema.db.attractions.update(element.id, {
-            tip: tip
-          });
+          return updateAttraction(request.params.id, { tip });
         },
         { timing: 600 }
       );
@@ -1922,30 +1869,18 @@ export default function makeServer(options?: {
         "/search/continent/:continentName/attractions",
         (schema, request) => {
           const continentName = request.params.continentName;
-          const attractionId = request.queryParams.attractionId;
-
           const countryNames = schema.db.countries
             .filter((data) => data.continentName == continentName)
             .map((data) => data.countryName);
 
-          let result = schema.db.attractions
+          const result = schema.db.attractions
             .filter((attraction) =>
               countryNames.includes(attraction.countryName)
             )
-            .sort() as GetAttractionResponse[];
-          if (attractionId) {
-            result = result.slice(
-              result.findIndex(
-                (attraction) =>
-                  attraction.attractionId == (attractionId as unknown as number)
-              ) + 1
-            );
-          }
-          return result.slice(0, 2).map((attraction) => ({
-            ...attraction,
-            visitStatus:
-              attractionVisitStatuses[attraction.attractionId!] ?? "NOT_VISITED"
-          })) as GetAttractionResponse[];
+            .sort();
+          return afterAttraction(result, request)
+            .slice(0, 2)
+            .map(withVisitStatus);
         },
         { timing: 400 }
       );
@@ -1954,25 +1889,11 @@ export default function makeServer(options?: {
         "/search/country/:countryId/attractions",
         (schema, request) => {
           const countryId = Number(request.params.countryId);
-          const country = schema.db.countries.findBy(
-            (c) => c.countryId === countryId
-          );
-          const attractionId = request.queryParams.attractionId;
-          let result = schema.db.attractions
+          const country = schema.findBy("country", { countryId });
+          const result = schema.db.attractions
             .filter((a) => !!country && a.countryName === country.countryName)
-            .sort(compareAttractionLocations) as GetAttractionResponse[];
-          if (attractionId) {
-            result = result.slice(
-              result.findIndex(
-                (a) => a.attractionId == (attractionId as unknown as number)
-              ) + 1
-            );
-          }
-          return result.map((attraction) => ({
-            ...attraction,
-            visitStatus:
-              attractionVisitStatuses[attraction.attractionId!] ?? "NOT_VISITED"
-          })) as GetAttractionResponse[];
+            .sort(compareAttractionLocations);
+          return afterAttraction(result, request).map(withVisitStatus);
         },
         { timing: 100 }
       );
@@ -1981,25 +1902,11 @@ export default function makeServer(options?: {
         "/search/region/:regionId/attractions",
         (schema, request) => {
           const regionId = Number(request.params.regionId);
-          const region = schema.db.regions.findBy(
-            (r) => r.regionId === regionId
-          );
-          const attractionId = request.queryParams.attractionId;
-          let result = schema.db.attractions
+          const region = schema.findBy("region", { regionId });
+          const result = schema.db.attractions
             .filter((a) => !!region && a.regionName === region.regionName)
-            .sort(compareAttractionsByCity) as GetAttractionResponse[];
-          if (attractionId) {
-            result = result.slice(
-              result.findIndex(
-                (a) => a.attractionId == (attractionId as unknown as number)
-              ) + 1
-            );
-          }
-          return result.map((attraction) => ({
-            ...attraction,
-            visitStatus:
-              attractionVisitStatuses[attraction.attractionId!] ?? "NOT_VISITED"
-          })) as GetAttractionResponse[];
+            .sort(compareAttractionsByCity);
+          return afterAttraction(result, request).map(withVisitStatus);
         },
         { timing: 100 }
       );
@@ -2008,23 +1915,11 @@ export default function makeServer(options?: {
         "/search/city/:cityId/attractions",
         (schema, request) => {
           const cityId = Number(request.params.cityId);
-          const city = schema.db.cities.findBy((c) => c.cityId === cityId);
-          const attractionId = request.queryParams.attractionId;
-          let result = schema.db.attractions
+          const city = schema.findBy("city", { cityId });
+          const result = schema.db.attractions
             .filter((a) => !!city && a.cityName === city.cityName)
-            .sort() as GetAttractionResponse[];
-          if (attractionId) {
-            result = result.slice(
-              result.findIndex(
-                (a) => a.attractionId == (attractionId as unknown as number)
-              ) + 1
-            );
-          }
-          return result.map((attraction) => ({
-            ...attraction,
-            visitStatus:
-              attractionVisitStatuses[attraction.attractionId!] ?? "NOT_VISITED"
-          })) as GetAttractionResponse[];
+            .sort();
+          return afterAttraction(result, request).map(withVisitStatus);
         },
         { timing: 100 }
       );

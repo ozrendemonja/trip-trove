@@ -1,4 +1,4 @@
-import { Text } from "@fluentui/react-components";
+import { Label } from "@fluentui/react-components";
 import DateRangePicker from "../../../../shared/list-element/ui/date-picker/DateRangePicker";
 import EditProperty from "../../../../shared/list-element/ui/edit-property/EditProperty";
 import { changeAttractionVisitPeriod } from "../../infra/ManagerApi";
@@ -30,7 +30,7 @@ const EditAttractionVisitPeriod: React.FunctionComponent<
       isFormValid={isFormValid}
     >
       <Flex>
-        <Text as="label">Where to visit</Text>
+        <Label>Where to visit</Label>
         <DateRangePicker {...formFields.optimalVisitPeriod} />
       </Flex>
     </EditProperty>

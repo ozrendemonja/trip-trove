@@ -92,7 +92,6 @@ const renderCellContent = (
             href={`https://www.google.com/search?q=${atraction?.name.name}`}
             target="_blank"
             rel="noopener"
-            underline
           >
             <div
               className={
@@ -249,11 +248,7 @@ const renderCellContent = (
     );
   }
 
-  if (!column.accessor) {
-    return "";
-  }
-
-  return atraction[column.accessor as keyof AttractionRow] as string;
+  return null;
 };
 
 // Repeated

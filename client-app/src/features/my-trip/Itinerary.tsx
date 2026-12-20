@@ -35,6 +35,7 @@ import {
 import type {
   GetItineraryResponse,
   ItineraryBoundaryRemovalResponse,
+  ItineraryTransferDto,
   ItineraryTransferRemovalResponse,
   LocationResponse,
   MoveItineraryEntryRequest,
@@ -181,6 +182,7 @@ type TransferRemovalChoice = {
 } & (
   | { action: "move"; position: MoveItineraryEntryRequest }
   | { action: "remove"; removal?: RemoveItineraryEntryRequest }
+  | { action: "start"; confirm: (transfers: ItineraryTransferDto[]) => void }
 );
 
 const dayTargetId = (date: string): string => `itinerary-day-${date}`;
@@ -1318,7 +1320,9 @@ export const ItineraryContent = ({
               })
             };
             setTransferRemoval(undefined);
-            if (transferRemoval.action === "move") {
+            if (transferRemoval.action === "start") {
+              transferRemoval.confirm(approvals.transfersToRemove);
+            } else if (transferRemoval.action === "move") {
               move(entry, {
                 ...transferRemoval.position,
                 ...approvals
@@ -1867,6 +1871,18 @@ export const ItineraryContent = ({
                                   onGrab={setDragged}
                                   onRelease={endDrag}
                                   onOpenFacts={openFacts}
+                                  onReviewStartTransfers={(
+                                    transfers,
+                                    confirm
+                                  ) =>
+                                    setTransferRemoval({
+                                      action: "start",
+                                      entry,
+                                      day,
+                                      transfers,
+                                      confirm
+                                    })
+                                  }
                                   onOpenItem={(item, trigger) => {
                                     if (isStayEndpoint(item)) {
                                       const endpoints = stayEndpoints(

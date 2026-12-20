@@ -6,7 +6,7 @@ import com.triptrove.manager.domain.model.*;
 import com.triptrove.manager.domain.repo.ContinentRepo;
 import com.triptrove.manager.domain.repo.CountryRepo;
 import com.triptrove.manager.infra.ManagerProperties;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -17,7 +17,7 @@ import java.util.Locale;
 import static com.triptrove.manager.domain.model.BaseApiException.ErrorCode;
 
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 @Log4j2
 public class CountryServiceImpl implements CountryService {
     private final CountryRepo countryRepo;

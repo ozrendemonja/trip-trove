@@ -1,7 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.triptrove.manager.application.dto.AttractionCategoryDTO;
 import com.triptrove.manager.application.dto.AttractionTypeDTO;
 import com.triptrove.manager.application.dto.SaveAttractionRequest;
@@ -16,15 +14,12 @@ import com.triptrove.manager.domain.model.InformationProvider;
 import com.triptrove.manager.domain.repo.AttractionRepo;
 import com.triptrove.manager.domain.repo.InformationProviderRepo;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.jdbc.Sql;
-import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -55,24 +50,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * ({@code manager.request.suggestion-limit=3}).
  */
 @Transactional
-@AutoConfigureMockMvc
 @Sql(value = "/db/attractions-test-data.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class InformationProviderTest extends AbstractIntegrationTest {
-    private static final ObjectMapper mapper = new ObjectMapper();
-
-    @Autowired
-    private MockMvc mockMvc;
-
     @Autowired
     private InformationProviderRepo informationProviderRepo;
 
     @Autowired
     private AttractionRepo attractionRepo;
-
-    @BeforeAll
-    static void setupAll() {
-        mapper.registerModule(new JavaTimeModule());
-    }
 
     // ---------------------------------------------------------------------
     // Suggestion endpoint

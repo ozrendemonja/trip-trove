@@ -19,6 +19,7 @@ import com.triptrove.manager.domain.model.ItineraryTiming;
 import com.triptrove.manager.domain.model.TripAttractionGroup;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
@@ -46,12 +47,12 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     int changeInitialZone(long tripId, String timeZone);
 
     @Modifying(flushAutomatically = true)
-    @Query(value = """
+    @NativeQuery("""
             UPDATE itinerary SET last_checked_at = :checkedAt, dates_changed_since_check = FALSE, day_moves_since_check = 0
             WHERE trip_id = :tripId
               AND itinerary_day_move_check_context(trip_id, time_zone, last_checked_at,
                   dates_changed_since_check, day_moves_since_check) = :checkContext
-            """, nativeQuery = true)
+            """)
     int recordCheck(Long tripId, Instant checkedAt, String checkContext);
 
     @Modifying

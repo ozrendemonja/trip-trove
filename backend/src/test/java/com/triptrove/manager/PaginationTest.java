@@ -1,6 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.triptrove.manager.KeysetTestFixtures.Workflow;
 import jakarta.transaction.Transactional;
 import org.junit.jupiter.api.Test;
@@ -10,12 +9,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,18 +25,13 @@ import java.util.stream.Stream;
 
 import static com.triptrove.manager.KeysetTestFixtures.filteredSearchRequest;
 import static com.triptrove.manager.KeysetTestFixtures.nextPageRequest;
-import static com.triptrove.manager.KeysetTestFixtures.readPage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 @Transactional
-@AutoConfigureMockMvc
 @Sql("/db/attractions-test-data.sql")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class PaginationTest extends AbstractIntegrationTest {
-    @Autowired
-    private MockMvc mockMvc;
-
     @Autowired
     private WebApplicationContext context;
 
@@ -88,7 +82,7 @@ class PaginationTest extends AbstractIntegrationTest {
 
         assertTraversal(pages, "tripId", 2, expected);
         pages.stream().flatMap(JsonNode::valueStream).forEach(trip ->
-                assertThat(trip.get("changedOn").asText())
+                assertThat(trip.get("changedOn").stringValue())
                         .isEqualTo(creationTimes.get(trip.get("tripId").longValue())));
     }
 
@@ -129,9 +123,9 @@ class PaginationTest extends AbstractIntegrationTest {
                 "attractionId", "attractionId", 2, 5);
 
         assertTraversal(pages, "attractionId", 2, List.of(3L, 1L, 2L, 4L, 5L));
-        assertThat(pages.getFirst().get(0).get("changedOn").asText()).isEqualTo("2026-09-28T12:00:06.000006");
+        assertThat(pages.getFirst().get(0).get("changedOn").stringValue()).isEqualTo("2026-09-28T12:00:06.000006");
         pages.stream().flatMap(JsonNode::valueStream).forEach(attraction ->
-                assertThat(attraction.get("visitStatus").asText()).isNotBlank());
+                assertThat(attraction.get("visitStatus").stringValue()).isNotBlank());
     }
 
     private void prepareSearchOrdering() {
@@ -177,8 +171,8 @@ class PaginationTest extends AbstractIntegrationTest {
         var expected = Arrays.stream(remainingIdentifiers.split(";")).map(Long::valueOf).toList();
         var pages = new ArrayList<JsonNode>();
         var request = get("/trips").param("sd", direction)
-                .param("tripId", anchor.get("tripId").asText())
-                .param("updatedOn", anchor.get("changedOn").asText());
+                .param("tripId", anchor.get("tripId").asString())
+                .param("updatedOn", anchor.get("changedOn").stringValue());
 
         for (int pageNumber = 0; pageNumber < Math.ceilDiv(expected.size(), 2); pageNumber++) {
             var page = readPage(mockMvc, request);
@@ -186,8 +180,8 @@ class PaginationTest extends AbstractIntegrationTest {
             pages.add(page);
             var last = page.get(page.size() - 1);
             request = get("/trips").param("sd", direction)
-                    .param("tripId", last.get("tripId").asText())
-                    .param("updatedOn", last.get("changedOn").asText());
+                    .param("tripId", last.get("tripId").asString())
+                    .param("updatedOn", last.get("changedOn").stringValue());
         }
         pages.add(readPage(mockMvc, request));
 
@@ -209,7 +203,7 @@ class PaginationTest extends AbstractIntegrationTest {
 
         assertTraversal(pages, workflow.responseField(), pageSize, workflow.identifiers().apply(matchingSize));
         pages.stream().flatMap(JsonNode::valueStream).forEach(item ->
-                assertThat(item.path("changedOn").asText()).isEqualTo(KeysetTestFixtures.CHANGED_ON));
+                assertThat(item.path("changedOn").stringValue()).isEqualTo(KeysetTestFixtures.CHANGED_ON));
     }
 
     private static Stream<Arguments> pageBoundaries() {
@@ -264,7 +258,7 @@ class PaginationTest extends AbstractIntegrationTest {
 
         assertTraversal(pages, workflow.responseField(), 2, expected);
         pages.stream().flatMap(JsonNode::valueStream).forEach(item ->
-                assertThat(item.path("changedOn").asText())
+                assertThat(item.path("changedOn").stringValue())
                         .isEqualTo(changedOn.get(item.path(workflow.responseField()).longValue())));
     }
 
@@ -322,7 +316,7 @@ class PaginationTest extends AbstractIntegrationTest {
         assertTraversal(pages, "attractionId", 2, expected);
         var statuses = Map.of(1L, "NOT_VISITED", 3L, "VISITED_WANT_RETURN", 5L, "VISITED_DONE");
         pages.stream().flatMap(JsonNode::valueStream).forEach(item ->
-                assertThat(item.path("visitStatus").asText()).isEqualTo(statuses.get(item.path("attractionId").longValue())));
+                assertThat(item.path("visitStatus").stringValue()).isEqualTo(statuses.get(item.path("attractionId").longValue())));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -366,7 +360,7 @@ class PaginationTest extends AbstractIntegrationTest {
         assertThat(defaultPage).isEqualTo(ascendingPage).isEqualTo(blankDirectionPage);
     }
 
-    private static List<JsonNode> readPages(
+    private List<JsonNode> readPages(
             MockMvc mockMvc, Supplier<MockHttpServletRequestBuilder> requests,
             String cursorField, String responseField, int pageSize, int matchingSize) throws Exception {
         var pages = new ArrayList<JsonNode>();
@@ -378,10 +372,10 @@ class PaginationTest extends AbstractIntegrationTest {
             pages.add(page);
             var anchor = page.get(page.size() - 1);
             request = requests.get()
-                    .param(cursorField, anchor.get(responseField).asText())
-                    .param("updatedOn", anchor.get("changedOn").asText())
-                    .param("regionName", anchor.path("regionName").asText(""))
-                    .param("cityName", anchor.path("cityName").asText(""));
+                    .param(cursorField, anchor.get(responseField).asString())
+                    .param("updatedOn", anchor.get("changedOn").stringValue())
+                    .param("regionName", anchor.path("regionName").stringValue(""))
+                    .param("cityName", anchor.path("cityName").stringValue(""));
         }
         pages.add(readPage(mockMvc, request));
         return pages;

@@ -14,13 +14,11 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 final class WorkingHoursChangeLabel {
-    private static final JsonMapper MAPPER = JsonMapper.builder().build();
-
     private WorkingHoursChangeLabel() {}
 
     static String fromWatchedValue(WatchedValue value) {
         if (value.canonical() == null) return value.historicalWording();
-        var calendar = MAPPER.readValue(value.canonical(), WorkingHours.class);
+        var calendar = JsonMapper.shared().readValue(value.canonical(), WorkingHours.class);
         var parts = new ArrayList<String>();
         var monday = calendar.week().get(DayOfWeek.MONDAY);
         parts.add(calendar.week().values().stream().allMatch(monday::equals) ? day(monday) : weekdays(calendar.week()));

@@ -4,7 +4,7 @@ import com.triptrove.manager.domain.model.*;
 import com.triptrove.manager.domain.repo.*;
 import com.triptrove.manager.domain.search.SearchTextNormalizer;
 import com.triptrove.manager.infra.ManagerProperties;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.domain.Specification;
@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 import static com.triptrove.manager.domain.repo.AttractionSpecifications.*;
 
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 @Log4j2
 public class SearchServiceImpl implements SearchService {
     private final ManagerProperties managerProperties;
@@ -87,64 +87,34 @@ public class SearchServiceImpl implements SearchService {
     @Override
     public List<AttractionOverview> getAllAttractionsUnderContinent(String name, ScrollPosition beforeAttraction, AttractionFilter attractionFilter) {
         log.atInfo().log("Search for attractions under continent");
-        Specification<Attraction> filterCriteria = newestAttractionsUnderContinent(name).and(applyFilters(attractionFilter));
-
-        return withVisitStatuses(getFilteredAttractions(filterCriteria, beforeAttraction));
+        return search(newestFirst(beforeAttraction).and(attractionsUnderContinent(name)), attractionFilter);
     }
 
     @Override
     public List<AttractionOverview> getAllAttractionsUnderCountry(Integer countryId, LocationScrollPosition afterAttraction, AttractionFilter attractionFilter) {
-        var criteria = attractionsUnderCountry(countryId).and(applyFilters(attractionFilter));
-        return withVisitStatuses(getLocationGroupedAttractions(criteria, afterAttraction));
+        log.atInfo().log("Search for attractions grouped by region and city");
+        return search(groupedByLocation(afterAttraction).and(attractionsUnderCountry(countryId)), attractionFilter);
     }
 
     @Override
     public List<AttractionOverview> getAllAttractionsUnderRegion(Integer regionId, CityScrollPosition afterAttraction, AttractionFilter attractionFilter) {
         log.atInfo().log("Search for attractions under region grouped by city");
-        var criteria = attractionsUnderRegion(regionId).and(applyFilters(attractionFilter)).and(groupedByCity());
-        if (afterAttraction != null) {
-            criteria = criteria.and(isAfterCity(afterAttraction));
-        }
-        return withVisitStatuses(attractionRepo.findMatchingAttractions(criteria, Limit.of(managerProperties.pageSize())));
+        return search(groupedByCity(afterAttraction).and(attractionsUnderRegion(regionId)), attractionFilter);
     }
 
     @Override
     public List<AttractionOverview> getAllAttractionsUnderCity(Integer cityId, ScrollPosition beforeAttraction, AttractionFilter attractionFilter) {
-        Specification<Attraction> filterCriteria = newestAttractionsUnderCity(cityId).and(applyFilters(attractionFilter));
-
-        return withVisitStatuses(getFilteredAttractions(filterCriteria, beforeAttraction));
+        return search(newestFirst(beforeAttraction).and(attractionsUnderCity(cityId)), attractionFilter);
     }
 
     @Override
     public List<AttractionOverview> getAllAttractionsUnderMainAttraction(Long attractionId, ScrollPosition beforeAttraction, AttractionFilter attractionFilter) {
-        Specification<Attraction> filterCriteria = newestAttractionsUnderMainAttraction(attractionId).and(applyFilters(attractionFilter));
-
-        return withVisitStatuses(getFilteredAttractions(filterCriteria, beforeAttraction));
+        return search(newestFirst(beforeAttraction).and(attractionsUnderMainAttraction(attractionId)), attractionFilter);
     }
 
-    private List<AttractionDetails> getFilteredAttractions(Specification<Attraction> attractions, ScrollPosition beforeAttraction) {
-
-        if (beforeAttraction != null) {
-            log.atInfo().log("Getting a list of newest attractions, updated before {} which meets criteria", beforeAttraction.updatedOn());
-            List<AttractionDetails> result = attractionRepo.findMatchingAttractions(attractions.and(isBefore(beforeAttraction)), Limit.of(managerProperties.pageSize()));
-            log.atInfo().log("Found {} attractions which meets criteria", result.size());
-            return result;
-        }
-        log.atInfo().log("Getting a list of first {} newest attractions which meets criteria", managerProperties.pageSize());
-        List<AttractionDetails> result = attractionRepo.findMatchingAttractions(attractions, Limit.of(managerProperties.pageSize()));
-        log.atInfo().log("Found {} attractions which meets criteria", result.size());
-        return result;
-    }
-
-    private List<AttractionDetails> getLocationGroupedAttractions(Specification<Attraction> criteria, LocationScrollPosition afterAttraction) {
-        log.atInfo().log("Search for attractions grouped by region and city");
-        if (afterAttraction != null) {
-            criteria = criteria.and(isAfterLocation(afterAttraction));
-        }
-        return attractionRepo.findMatchingAttractions(criteria.and(groupedByLocation()), Limit.of(managerProperties.pageSize()));
-    }
-
-    private List<AttractionOverview> withVisitStatuses(List<AttractionDetails> attractions) {
+    private List<AttractionOverview> search(Specification<Attraction> criteria, AttractionFilter filters) {
+        var attractions = attractionRepo.findMatchingAttractions(criteria.and(applyFilters(filters)), Limit.of(managerProperties.pageSize()));
+        log.atInfo().log("Found {} matching attractions", attractions.size());
         if (attractions.isEmpty()) {
             return List.of();
         }
@@ -156,9 +126,6 @@ public class SearchServiceImpl implements SearchService {
     }
 
     private Map<Long, AttractionVisitStatus> computeVisitStatuses(List<Long> attractionIds) {
-        if (attractionIds.isEmpty()) {
-            return Map.of();
-        }
         log.atInfo().log("Computing visit status for {} attractions", attractionIds.size());
 
         Map<Long, AttractionVisitStatus> statuses = attractionIds.stream()

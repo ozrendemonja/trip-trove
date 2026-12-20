@@ -18,8 +18,6 @@ import java.util.Map;
 import static java.time.DayOfWeek.*;
 
 final class WorkingHoursFixtures {
-    private static final JsonMapper MAPPER = JsonMapper.builder().build();
-
     private WorkingHoursFixtures() {}
 
     static WorkingHours daily(String opens, String closes) {
@@ -52,7 +50,7 @@ final class WorkingHoursFixtures {
     }
 
     static String json(WorkingHours calendar) {
-        return MAPPER.writeValueAsString(calendar);
+        return JsonMapper.shared().writeValueAsString(calendar);
     }
 
     private static WorkingDayDTO open(OpeningPeriodDTO... periods) {

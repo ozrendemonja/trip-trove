@@ -6,6 +6,7 @@ import com.triptrove.manager.domain.model.TripBoardItem;
 import com.triptrove.manager.domain.model.ItineraryRemoval;
 import com.triptrove.manager.domain.model.ItineraryZoneReview;
 import com.triptrove.manager.domain.service.TripService;
+import com.triptrove.manager.infra.WebConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -15,7 +16,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,11 +29,11 @@ import java.time.LocalDate;
 import java.util.List;
 
 @RestController
-@RequestMapping(path = "/trips", headers = "x-api-version=1")
-@AllArgsConstructor
+@RequestMapping(path = "/trips", version = WebConfig.V1)
+@RequiredArgsConstructor
 @Tag(name = "Trips")
 public class TripController {
-    private TripService tripService;
+    private final TripService tripService;
 
     @PostMapping()
     @Operation(summary = "Save new trip", responses = {

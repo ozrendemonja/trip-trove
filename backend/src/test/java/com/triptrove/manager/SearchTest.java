@@ -1,6 +1,5 @@
 package com.triptrove.manager;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triptrove.manager.application.dto.error.ErrorCodeResponse;
 import com.triptrove.manager.application.dto.error.ErrorResponse;
 import com.triptrove.manager.application.dto.search.GetSearchResponse;
@@ -18,10 +17,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.jdbc.Sql;
-import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -33,19 +30,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Transactional
-@AutoConfigureMockMvc
 @Sql(value = "/db/attractions-test-data.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 public class SearchTest extends AbstractIntegrationTest {
-    private final static ObjectMapper mapper = new ObjectMapper();
     public static final String REGION_NAME_2 = "Test region 2";
     public static final String REGION_NAME_3 = "Test region 3";
     public static final String REGION_NAME_4 = "Test region 4";
     public static final String CITY_NAME_4_3 = "Test city 4";
     public static final String CITY_NAME_4_2 = "Test city 4";
     public static final String CITY_NAME_3 = "Test city 3";
-
-    @Autowired
-    private MockMvc mockMvc;
 
     @Autowired
     private CountryRepo countryRepo;

@@ -65,12 +65,20 @@ On the **Edit** board, use **+ hours**, **+ visit** or the pencil. Pick a
 suggestion to save it in one step. Working-hours suggestions are shortcuts
 from the trip and typical closing times, not verified opening hours. You
 can also enter a range such as `8 am-6:30 pm` or a duration such as `90 min`
-and use **Save** or Enter once the interpretation appears on **Save**.
+and use **Save** or Enter once the preview matches what you meant.
 Typing, leaving the field and opening **Details** do not save. Use Escape
 or **Cancel** to discard the draft. Clear the input to see suggestions
 again; use **Remove working hours** or **Remove visit duration** to delete
-a saved value. Weekday wording such as `09:00-17:00 except Mondays` can
-still be saved as written; it is not expanded into a calendar.
+a saved value.
+
+For working hours, open **Details** to start with a blank week or check a
+line such as `Mon-Sat 09-17`. Select a day to change only that day, or the
+hours on the right to edit all matching days together. **Closed** means
+no opening starts that day; **Unknown** means no hours were supplied.
+Use **Same as Sat** to copy Saturday's openings and last admissions, or
+**+ Hours** to start when no day has hours yet. Choose **More options**
+then **Show all fields** to edit all seven days. **Undo day edits** restores
+the original line. **Save** applies the whole week.
 
 A line containing both facts, such as `45 min · 09-17`, does not save.
 Keep only the active fact in the draft, then confirm it. You can restore

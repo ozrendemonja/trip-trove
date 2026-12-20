@@ -3,6 +3,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type KeyboardEvent,
   type ReactElement
 } from "react";
@@ -13,7 +14,15 @@ import {
   Text,
   Textarea
 } from "@fluentui/react-components";
-import { Dismiss16Regular } from "@fluentui/react-icons";
+import {
+  ArrowUndo16Regular,
+  Checkmark16Regular,
+  ChevronDown16Regular,
+  ChevronUp16Regular,
+  Clock16Regular,
+  Dismiss16Regular,
+  MoreHorizontal16Regular
+} from "@fluentui/react-icons";
 import type { WorkingHoursDto } from "../../../clients/manager";
 import type { TripDates } from "../../my-trip/domain/Trip.types";
 import {
@@ -23,9 +32,11 @@ import {
 } from "../utils/AttractionTimes";
 import {
   describeDatedRules,
+  formatWeekGroups,
   formatWorkingWeek,
   resolveDatedHoursDraft,
   resolveWorkingWeekDraft,
+  unknownWeek,
   weekdayName,
   type DatedHours,
   type WorkingWeek
@@ -33,7 +44,8 @@ import {
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
 import {
   WorkingWeekDetails,
-  workingHoursIssueCopy
+  workingHoursIssueCopy,
+  type WeekView
 } from "./WorkingWeekDetails";
 import { WorkingHoursOptions } from "./WorkingHoursOptions";
 
@@ -85,6 +97,7 @@ export function AttractionTimeEditor({
   const [original, setOriginal] = useState<string>();
   const [copyFeedback, setCopyFeedback] = useState<string>();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [weekView, setWeekView] = useState<WeekView>([]);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [weekDraft, setWeekDraft] = useState<WorkingWeek>();
   const [datedHours, setDatedHours] = useState<DatedHours>(() => ({
@@ -93,15 +106,22 @@ export function AttractionTimeEditor({
   }));
   const [noteAddition, setNoteAddition] = useState<string>();
   const reviewingNote = noteAddition !== undefined;
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+  const detailsButton = useRef<HTMLButtonElement>(null);
   const additionRef = useRef<HTMLTextAreaElement>(null);
   const detailsId = useId();
   const optionsId = useId();
   const removalId = useId();
   const copy = attractionTimeCopy[field];
+  const isHours = field === "working-hours";
+  const emptyLine = !draft.trim() && !weekDraft;
   const interpretation = interpretAttractionTime(field, draft, rankedHours);
   const suggestions =
-    interpretation.kind === "suggestions" ? interpretation.suggestions : [];
+    interpretation.kind === "suggestions" &&
+    !weekDraft &&
+    !(detailsOpen && emptyLine)
+      ? interpretation.suggestions
+      : [];
   const ready = interpretation.kind === "ready" ? interpretation : undefined;
   const storedWeek = initialHours?.week;
   const baseWeek =
@@ -111,19 +131,28 @@ export function AttractionTimeEditor({
         : ready.edit.week
       : undefined;
   const week = weekDraft ?? baseWeek;
-  const checkedWeek = week ? resolveWorkingWeekDraft(week) : undefined;
+  const detailsWeek = week ?? (isHours && emptyLine ? unknownWeek : undefined);
+  const showingWeek = detailsOpen && !!detailsWeek;
+  const checkedWeek = detailsWeek
+    ? resolveWorkingWeekDraft(detailsWeek)
+    : undefined;
   const weekIssue = checkedWeek?.issues[0];
   const checkedDatedHours = resolveDatedHoursDraft(datedHours);
-  const edit: AttractionTimeEdit | undefined =
-    field === "working-hours"
-      ? checkedWeek?.week && checkedDatedHours && {
-          field,
-          workingHours: { week: checkedWeek.week, ...checkedDatedHours }
-        }
-      : ready?.edit.field === "visit-time" ? ready.edit : undefined;
+  const edit: AttractionTimeEdit | undefined = isHours
+    ? week &&
+      checkedWeek?.week &&
+      checkedDatedHours && {
+        field,
+        workingHours: { week: checkedWeek.week, ...checkedDatedHours }
+      }
+    : ready?.edit.field === "visit-time"
+      ? ready.edit
+      : undefined;
+  const weekValue = checkedWeek && formatWeekGroups(checkedWeek.groups);
+  const inputValue = weekDraft && weekValue ? weekValue : draft;
   const value =
     edit?.field === "working-hours" && edit.workingHours
-      ? formatWorkingWeek(edit.workingHours.week)
+      ? weekValue
       : edit && ready?.value;
   const retainedRules = describeDatedRules(datedHours);
   const savedRules = savedHours && describeDatedRules(savedHours);
@@ -138,9 +167,10 @@ export function AttractionTimeEditor({
         : hasAccessCondition
           ? "This line describes an access condition, not opening hours."
           : undefined;
-  const hint = interpretation.kind === "suggestions" && draft.trim()
-    ? "Choose a suggestion or finish the range."
-    : undefined;
+  const hint =
+    interpretation.kind === "suggestions" && draft.trim()
+      ? "Choose a suggestion or finish the range."
+      : undefined;
 
   useLayoutEffect(() => {
     if (reviewingNote) {
@@ -168,6 +198,8 @@ export function AttractionTimeEditor({
   const changeLine = (text: string): void => {
     setDraft(text);
     setWeekDraft(undefined);
+    setWeekView([]);
+    if (!text.trim()) setDetailsOpen(false);
   };
   const replaceDraft = (text: string): void => {
     changeLine(text);
@@ -293,9 +325,30 @@ export function AttractionTimeEditor({
     </div>
   );
 
+  const inputProps = {
+    ref: (element: HTMLInputElement | HTMLTextAreaElement | null) => {
+      inputRef.current = element;
+    },
+    className: "attraction-time-input",
+    "aria-label": copy.label,
+    value: inputValue,
+    disabled,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      changeLine(event.currentTarget.value),
+    onKeyDown: (
+      event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
+    ) => {
+      if (event.nativeEvent.isComposing) return;
+      if (isShortcut("form.submit", keyComboFromEvent(event))) {
+        event.preventDefault();
+        if (!disabled && edit) onSave(edit);
+      }
+    }
+  };
+
   return (
     <div
-      className="attraction-time-editor"
+      className={`attraction-time-editor${isHours ? " working-hours-editor" : ""}`}
       role="group"
       aria-label={`${copy.label} draft`}
       onKeyDownCapture={cancelOnEscape}
@@ -307,24 +360,20 @@ export function AttractionTimeEditor({
         validationMessage={validationMessage}
       >
         <div className="attraction-time-input-row">
-          <Input
-            ref={inputRef}
-            size="small"
-            className="attraction-time-input"
-            aria-label={copy.label}
-            placeholder={copy.label}
-            disabled={disabled}
-            value={draft}
-            onChange={(_, data) => changeLine(data.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (isShortcut("form.submit", keyComboFromEvent(event))) {
-                event.preventDefault();
-                if (!disabled && edit) onSave(edit);
-              }
-            }}
-          />
-          {draft && (
+          {isHours ? (
+            <>
+              <Clock16Regular className="working-hours-icon" />
+              <Textarea
+                {...inputProps}
+                size="medium"
+                rows={1}
+                placeholder="Type or paste working hours"
+              />
+            </>
+          ) : (
+            <Input {...inputProps} size="small" placeholder={copy.label} />
+          )}
+          {inputValue && (
             <Button
               type="button"
               size="small"
@@ -339,10 +388,14 @@ export function AttractionTimeEditor({
         </div>
       </Field>
       {retainedRules && (
-        <Text block size={200}>Saving the week keeps {retainedRules}.</Text>
+        <Text block size={200}>
+          Saving the week keeps {retainedRules}.
+        </Text>
       )}
       {savedRules && !retainedRules && (value || suggestions.length > 0) && (
-        <Text block size={200}>Saving keeps only the usual week and removes {savedRules}.</Text>
+        <Text block size={200}>
+          Saving keeps only the usual week and removes {savedRules}.
+        </Text>
       )}
       {!checkedDatedHours && (
         <Text block size={200} role="status" className="attraction-time-error">
@@ -406,6 +459,24 @@ export function AttractionTimeEditor({
           {workingHoursIssueCopy[weekIssue.code]}
         </Text>
       )}
+      {detailsWeek && checkedWeek && (
+        <div
+          id={detailsId}
+          role="group"
+          aria-label="Working hours details"
+          hidden={!detailsOpen}
+        >
+          <WorkingWeekDetails
+            week={detailsWeek}
+            groups={checkedWeek.groups}
+            issues={checkedWeek.issues}
+            view={weekView}
+            onSelect={setWeekView}
+            disabled={disabled}
+            onChange={setWeekDraft}
+          />
+        </div>
+      )}
       <div className="attraction-time-actions">
         {suggestions.length === 1 && choices}
         {hasAccessCondition && onSaveNote && (
@@ -422,12 +493,18 @@ export function AttractionTimeEditor({
           type="button"
           size="small"
           className="attraction-time-confirm"
+          icon={isHours ? <Checkmark16Regular /> : undefined}
+          aria-label={showingWeek && value ? `Save ${value}` : undefined}
           disabled={disabled || !value}
           onClick={() => edit && onSave(edit)}
         >
           Save{" "}
-          {value && (
-            <Text weight="semibold" className="attraction-time-preview">
+          {value && !showingWeek && (
+            <Text
+              size={isHours ? 200 : undefined}
+              weight={isHours ? "regular" : "semibold"}
+              className="attraction-time-preview"
+            >
               {value}
             </Text>
           )}
@@ -435,11 +512,33 @@ export function AttractionTimeEditor({
         <Button type="button" size="small" onClick={onCancel}>
           Cancel
         </Button>
-        {week && (
+        {showingWeek && weekDraft && (
           <Button
             type="button"
             size="small"
             appearance="subtle"
+            icon={<ArrowUndo16Regular />}
+            aria-label="Undo day edits"
+            title="Undo day edits"
+            disabled={disabled}
+            onClick={() => {
+              detailsButton.current?.focus();
+              setWeekDraft(undefined);
+              setWeekView([]);
+            }}
+          />
+        )}
+        {detailsWeek && (
+          <Button
+            ref={detailsButton}
+            type="button"
+            size="small"
+            appearance="subtle"
+            className="working-hours-toggle"
+            iconPosition="after"
+            icon={
+              detailsOpen ? <ChevronUp16Regular /> : <ChevronDown16Regular />
+            }
             aria-expanded={detailsOpen}
             aria-controls={detailsId}
             onClick={() => setDetailsOpen(!detailsOpen)}
@@ -447,63 +546,70 @@ export function AttractionTimeEditor({
             Details
           </Button>
         )}
-        {canEditDatedHours && (
+        {(showingWeek || canEditDatedHours) && (
           <Button
             type="button"
             size="small"
             appearance="subtle"
+            icon={<MoreHorizontal16Regular />}
+            aria-label="More options"
+            title="More options"
             aria-expanded={optionsOpen}
             aria-controls={optionsId}
             onClick={() => setOptionsOpen(!optionsOpen)}
-          >
-            More options
-          </Button>
+          />
         )}
-        {hasSavedValue && !draft.trim() && (
+        {hasSavedValue && emptyLine && (
           <Button
             type="button"
             size="small"
             appearance="subtle"
             disabled={disabled}
             aria-describedby={savedRules ? removalId : undefined}
-            onClick={() => onSave(field === "working-hours" ? { field, workingHours: null } : { field, visitDuration: null })}
+            onClick={() =>
+              onSave(
+                field === "working-hours"
+                  ? { field, workingHours: null }
+                  : { field, visitDuration: null }
+              )
+            }
           >
             {copy.remove}
           </Button>
         )}
       </div>
-      {savedRules && !draft.trim() && (
+      {savedRules && emptyLine && (
         <Text block size={200} id={removalId}>
           Remove working hours also deletes {savedRules}.
         </Text>
       )}
-      {week && checkedWeek && (
-        <div
-          id={detailsId}
-          role="group"
-          aria-label="Working hours details"
-          hidden={!detailsOpen}
-        >
-          <WorkingWeekDetails
-            key={draft}
-            week={week}
-            groups={checkedWeek.groups}
-            issues={checkedWeek.issues}
-            disabled={disabled}
-            onChange={setWeekDraft}
-            onUndo={weekDraft ? () => setWeekDraft(undefined) : undefined}
-          />
-        </div>
-      )}
-      {canEditDatedHours && (
+      {(showingWeek || canEditDatedHours) && (
         <div id={optionsId} hidden={!optionsOpen}>
-          <WorkingHoursOptions
-            week={week ?? storedWeek}
-            datedHours={datedHours}
-            tripDates={tripDates}
-            disabled={disabled}
-            onChange={setDatedHours}
-          />
+          {showingWeek && (
+            <Button
+              type="button"
+              size="small"
+              appearance="subtle"
+              onClick={() => {
+                setWeekView(weekView === "all-fields" ? [] : "all-fields");
+                setOptionsOpen(false);
+                detailsButton.current?.focus();
+              }}
+            >
+              {weekView === "all-fields"
+                ? "Group matching days"
+                : "Show all fields"}
+            </Button>
+          )}
+          {canEditDatedHours && (
+            <WorkingHoursOptions
+              week={week ?? storedWeek}
+              datedHours={datedHours}
+              tripDates={tripDates}
+              disabled={disabled}
+              onChange={setDatedHours}
+            />
+          )}
         </div>
       )}
     </div>

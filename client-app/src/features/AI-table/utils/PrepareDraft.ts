@@ -1,4 +1,8 @@
-import type { Column, TouristDestination } from "../components/Board.types";
+import {
+  destinationKey,
+  type Column,
+  type TouristDestination
+} from "../components/Board.types";
 import type { Attraction } from "../components/AttractionList.types";
 import type {
   TripPlanningChange,
@@ -39,7 +43,7 @@ export function sameColumn(
   second: BoardPlacement
 ): boolean {
   return (
-    first.city.name === second.city.name &&
+    destinationKey(first.city) === destinationKey(second.city) &&
     first.column.title === second.column.title
   );
 }
@@ -67,7 +71,8 @@ function targetColumn(
   board: WorkingBoard,
   placement: BoardPlacement
 ): Pick<BoardPlacement, "city" | "column"> {
-  let city = board.cities.find((item) => item.name === placement.city.name);
+  const key = destinationKey(placement.city);
+  let city = board.cities.find((item) => destinationKey(item) === key);
   if (!city) {
     city = {
       ...placement.city,

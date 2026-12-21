@@ -1,5 +1,7 @@
 import type { Attraction } from "../../components/AttractionList.types";
 import type { TouristDestination } from "../../components/Board.types";
+import type { TripAttractionFromServer } from "../../../my-trip/infra/TripApi";
+import { mapSavedTripAttractionsToBoard } from "../Mapper";
 import {
   applyPrepareChanges,
   buildPrepareChanges,
@@ -39,6 +41,68 @@ const board = (
     ]
   }
 ];
+
+const castle = {
+  attractionId: 3259,
+  attractionName: "Hohenwerfen Castle",
+  regionName: "Salzburg",
+  countryName: "Austria",
+  isCountrywide: false,
+  attractionCategory: "HISTORIC_SITE",
+  attractionType: "STABLE",
+  mustVisit: true,
+  isTraditional: false,
+  infoFrom: "Guide",
+  attractionGroup: "PRIMARY",
+  status: "PLANNED"
+} satisfies TripAttractionFromServer;
+
+const excluded = { ...castle, attractionGroup: "EXCLUDED" } as const;
+const museum = {
+  ...excluded,
+  cityName: "Salzburg",
+  attractionId: 6329,
+  attractionName: "Toy Museum"
+};
+const previous = { ...excluded, attractionId: 21 };
+const next = { ...excluded, attractionId: 22 };
+
+test.each([
+  {
+    target: "empty",
+    before: [museum, castle],
+    after: [museum, excluded],
+    previousAttractionId: null,
+    nextAttractionId: null
+  },
+  {
+    target: "nonempty",
+    before: [previous, museum, next, castle],
+    after: [previous, museum, excluded, next],
+    previousAttractionId: 21,
+    nextAttractionId: 22
+  }
+])(
+  "moves into the region's $target Excluded column ignore the same-named city's card",
+  ({ before, after, previousAttractionId, nextAttractionId }) => {
+    const saved = mapSavedTripAttractionsToBoard(before);
+    const draft = mapSavedTripAttractionsToBoard(after);
+    const savedIds = new Set(before.map(({ attractionId }) => attractionId));
+
+    const changes = buildPrepareChanges(saved, draft, savedIds, [3259]);
+
+    expect(changes).toEqual([
+      {
+        type: "move",
+        attractionId: 3259,
+        targetGroup: "EXCLUDED",
+        previousAttractionId,
+        nextAttractionId
+      }
+    ]);
+    expect(applyPrepareChanges(saved, draft, savedIds, changes)).toEqual(draft);
+  }
+);
 
 test("separate removals, additions and moves preserve untouched attractions", () => {
   const saved = board([1, 2, 3]);

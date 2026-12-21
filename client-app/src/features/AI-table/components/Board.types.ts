@@ -15,8 +15,16 @@ export interface Column {
   tasks: Attraction[];
 }
 
-export interface TouristDestination {
+export interface BoardPlace {
   name: string;
+  kind?: "CITY" | "REGION";
+}
+
+export function destinationKey({ name, kind = "CITY" }: BoardPlace): string {
+  return `${kind}:${name}`;
+}
+
+export interface TouristDestination extends BoardPlace {
   columns: Column[];
 }
 

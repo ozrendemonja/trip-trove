@@ -51,13 +51,18 @@ import {
   usePlanningReads
 } from "../../my-trip/useTripPlanningWorkspace";
 import { MarkedPlanningChange } from "../../my-trip/MarkedPlanningChange";
-import type { TouristDestination, BoardProps } from "./Board.types";
+import {
+  destinationKey,
+  type TouristDestination,
+  type BoardProps
+} from "./Board.types";
 import {
   mapSavedTripAttractionsToBoard,
   setPermanentClosureInCities
 } from "../utils/Mapper";
 import { setAttractionPermanentlyClosed } from "../../continent/infra/ManagerApi";
 import { BoardColumnHeader } from "./BoardColumnHeader";
+import { DestinationBadge, labelDestinations } from "./DestinationBadge";
 import { BoardRemovalDialog } from "./BoardRemovalDialog";
 import { BoardEditButton, type BoardEditControlMode } from "./BoardEditButton";
 import { useBoardReviews } from "./useBoardReviews";
@@ -281,9 +286,7 @@ const Board: React.FC<BoardProps> = ({
   // Later re-adds may need neighbours from an earlier removal snapshot.
   const removedPlacementsRef = useRef(new Map<number, BoardPlacement>());
   const preparedRemovalsRef = useRef(new Map<number, BoardRemovalChange>());
-  const prepareCityOrderRef = useRef(
-    (initialCities ?? []).map((city) => city.name)
-  );
+  const prepareOrderRef = useRef((initialCities ?? []).map(destinationKey));
   const boardElementRef = useRef<HTMLDivElement>(null);
   const [highlightedAttractionIds, setHighlightedAttractionIds] = useState(
     new Set<number>()
@@ -291,14 +294,16 @@ const Board: React.FC<BoardProps> = ({
   const [collapsedByCity, setCollapsedByCity] = useState<
     Record<string, boolean>
   >({});
-  const revealPlace =
+  const revealedDestination =
     revealedAttractionId === undefined
       ? undefined
       : cities.find((city) =>
           city.columns.some((column) =>
             column.tasks.some((task) => task.id === revealedAttractionId)
           )
-        )?.name;
+        );
+  const revealPlace =
+    revealedDestination && destinationKey(revealedDestination);
   useLayoutEffect(() => {
     if (revealPlace === undefined) return;
     setCollapsedByCity((current) =>
@@ -329,7 +334,7 @@ const Board: React.FC<BoardProps> = ({
   const acceptSavedBoard = useCallback(
     (board: TripAttractionFromServer[], next: TouristDestination[]): void => {
       replaceSavedCities(next);
-      prepareCityOrderRef.current = next.map((city) => city.name);
+      prepareOrderRef.current = next.map(destinationKey);
       savedAttractionIdsRef.current = new Set(
         board.map((item) => item.attractionId)
       );
@@ -1000,23 +1005,15 @@ const Board: React.FC<BoardProps> = ({
     const next = initialCities ?? [];
     setCities(next);
     savedCitiesRef.current = next;
-    prepareCityOrderRef.current = next.map((city) => city.name);
+    prepareOrderRef.current = next.map(destinationKey);
     setDragState(null);
     setDragUI({ overColumnId: null, insertionIndex: -1 });
-    // Preserve existing collapse states; initialize new city keys to false
-    setCollapsedByCity((prev) => {
-      const merged: Record<string, boolean> = { ...prev };
-      for (const c of next) {
-        if (!(c.name in merged)) merged[c.name] = false;
-      }
-      return merged;
-    });
   }, [initialCities, isPlanningBlocked]);
 
   useEffect(() => {
     if (previousModeRef.current !== "prepare" && isPrepare) {
       savedCitiesRef.current = cities;
-      prepareCityOrderRef.current = cities.map((city) => city.name);
+      prepareOrderRef.current = cities.map(destinationKey);
       pendingBoardMovesRef.current = [];
       removedPlacementsRef.current.clear();
       preparedRemovalsRef.current.clear();
@@ -1150,7 +1147,7 @@ const Board: React.FC<BoardProps> = ({
         savedIds.add(change.attractionId);
         if (committedCount === changes.length) {
           savedCitiesRef.current = cities;
-          prepareCityOrderRef.current = cities.map((city) => city.name);
+          prepareOrderRef.current = cities.map(destinationKey);
           pendingBoardMovesRef.current = [];
         }
         for (const id of removedPlacementsRef.current.keys()) {
@@ -1210,7 +1207,8 @@ const Board: React.FC<BoardProps> = ({
                   visitDuration: removed.task.visitDuration
                 }
               : incomingTask;
-            let city = next.find((item) => item.name === sourceCity.name);
+            const key = destinationKey(sourceCity);
+            let city = next.find((item) => destinationKey(item) === key);
             if (!city) {
               city = {
                 ...sourceCity,
@@ -1219,12 +1217,13 @@ const Board: React.FC<BoardProps> = ({
                   tasks: []
                 }))
               };
-              if (!prepareCityOrderRef.current.includes(city.name)) {
-                prepareCityOrderRef.current.push(city.name);
+              if (!prepareOrderRef.current.includes(key)) {
+                prepareOrderRef.current.push(key);
               }
-              const rank = prepareCityOrderRef.current.indexOf(city.name);
+              const rank = prepareOrderRef.current.indexOf(key);
               const index = next.findIndex(
-                (item) => prepareCityOrderRef.current.indexOf(item.name) > rank
+                (item) =>
+                  prepareOrderRef.current.indexOf(destinationKey(item)) > rank
               );
               next.splice(index < 0 ? next.length : index, 0, city);
             }
@@ -1267,7 +1266,7 @@ const Board: React.FC<BoardProps> = ({
               column.tasks.some((task) => added.has(task.id))
             )
           ) {
-            expanded[city.name] = false;
+            expanded[destinationKey(city)] = false;
           }
         }
         return expanded;
@@ -1321,9 +1320,7 @@ const Board: React.FC<BoardProps> = ({
     pendingBoardMovesRef.current = [];
     removedPlacementsRef.current.clear();
     preparedRemovalsRef.current.clear();
-    prepareCityOrderRef.current = savedCitiesRef.current.map(
-      (city) => city.name
-    );
+    prepareOrderRef.current = savedCitiesRef.current.map(destinationKey);
     setSaveNotice(undefined);
     clearSaveError();
   }, [
@@ -1385,13 +1382,13 @@ const Board: React.FC<BoardProps> = ({
       pendingBoardMovesRef.current = [];
       removedPlacementsRef.current.clear();
       preparedRemovalsRef.current.clear();
-      prepareCityOrderRef.current = inspectedCities.map((city) => city.name);
+      prepareOrderRef.current = inspectedCities.map(destinationKey);
     } else {
       const relevantCities = new Set(
-        [...inspectedCities, ...cities].map((city) => city.name)
+        [...inspectedCities, ...cities].map(destinationKey)
       );
-      prepareCityOrderRef.current = prepareCityOrderRef.current.filter((name) =>
-        relevantCities.has(name)
+      prepareOrderRef.current = prepareOrderRef.current.filter((key) =>
+        relevantCities.has(key)
       );
     }
     setCommitVersion((version) => version + 1);
@@ -1508,8 +1505,8 @@ const Board: React.FC<BoardProps> = ({
     return () => window.clearTimeout(timer);
   }, [saveNotice]);
 
-  const toggleCityCollapse = useCallback((cityName: string) => {
-    setCollapsedByCity((prev) => ({ ...prev, [cityName]: !prev[cityName] }));
+  const toggleCityCollapse = useCallback((key: string) => {
+    setCollapsedByCity((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
   const removeAttractions = (
@@ -1574,14 +1571,17 @@ const Board: React.FC<BoardProps> = ({
     }
   );
 
-  const previewCityRemoval = (city: TouristDestination): void => {
+  const previewCityRemoval = (
+    city: TouristDestination,
+    label: string
+  ): void => {
     if (isPlanningBlocked()) return;
     const ids = city.columns.flatMap((column) =>
       column.tasks.map(({ id }) => id)
     );
     openRemovalPreview({
       operation: "city",
-      name: city.name,
+      name: label,
       attractionIds: ids,
       draftOnly:
         isPrepare && ids.every((id) => !savedAttractionIdsRef.current.has(id)),
@@ -1592,8 +1592,8 @@ const Board: React.FC<BoardProps> = ({
             attractionId,
             unscheduledOnly: true
           })),
-          city.name,
-          `Remove all unscheduled attractions from ${city.name}`
+          label,
+          `Remove all unscheduled attractions from ${label}`
         )
     });
   };
@@ -1608,7 +1608,7 @@ const Board: React.FC<BoardProps> = ({
       : undefined;
   const hasFeedbackHost = cities.some(
     (city) =>
-      !collapsedByCity[city.name] &&
+      !collapsedByCity[destinationKey(city)] &&
       city.columns.some((column) =>
         column.tasks.some(
           (task) =>
@@ -1636,6 +1636,8 @@ const Board: React.FC<BoardProps> = ({
 
   if (boardMode === "itinerary") return markedChange;
 
+  const sections = labelDestinations(cities);
+  const inspected = labelDestinations(inspectedCities ?? []);
   return (
     <div
       className={`attraction-board-wrapper${detailControls !== "hidden" ? " board-edit-plan-layout" : ""}`}
@@ -1662,11 +1664,12 @@ const Board: React.FC<BoardProps> = ({
                 </MessageBar>
               )}
               {inspectedCities?.length === 0 && <p>The saved trip is empty.</p>}
-              {inspectedCities?.map((city) => (
-                <section key={city.name} aria-label={city.name}>
+              {inspected.map(({ destination: city, key, label, badge }) => (
+                <section key={key} aria-label={label}>
                   <Text as="h3" weight="semibold">
                     {city.name}
                   </Text>
+                  {badge && <DestinationBadge kind={badge} />}
                   {city.columns
                     .filter((column) => column.tasks.length > 0)
                     .map((column) => (
@@ -1829,7 +1832,7 @@ const Board: React.FC<BoardProps> = ({
         )}
       </div>
       {!hasFeedbackHost && !showBadge && markedChange}
-      {cities.map((city) => {
+      {sections.map(({ destination: city, key, label, badge }) => {
         // Check if all attractions are in the excluded column (last column)
         const excludedColumn = city.columns.find(
           (col) => col.title === "Excluded Attractions"
@@ -1841,39 +1844,43 @@ const Board: React.FC<BoardProps> = ({
           nonExcludedColumns.every((col) => col.tasks.length === 0) &&
           excludedColumn &&
           excludedColumn.tasks.length > 0;
-        const isCollapsed = collapsedByCity[city.name];
+        const isCollapsed = collapsedByCity[key];
         const showGray = isCollapsed && allInExcluded;
 
         return (
           <div
-            key={city.name}
+            key={key}
+            role="group"
+            aria-label={label}
             className={`city-group${showGray ? " all-excluded" : ""}`}
           >
             <div className="city-header">
               <button
                 type="button"
                 className="city-collapse-btn"
-                onClick={() => toggleCityCollapse(city.name)}
+                onClick={() => toggleCityCollapse(key)}
+                aria-expanded={!isCollapsed}
                 aria-label={
-                  isCollapsed ? `Expand ${city.name}` : `Collapse ${city.name}`
+                  isCollapsed ? `Expand ${label}` : `Collapse ${label}`
                 }
                 title={isCollapsed ? "Expand" : "Collapse"}
               >
                 {isCollapsed ? "▶" : "▼"}
               </button>
               <h1 className="city-title">{city.name}</h1>
+              {badge && <DestinationBadge kind={badge} />}
               <BoardEditButton
                 className="city-remove-all-btn"
                 mode={removeControls}
                 disabled={planning.blocked}
-                onClick={() => previewCityRemoval(city)}
+                onClick={() => previewCityRemoval(city, label)}
                 title="Remove all unscheduled attractions from this location"
-                aria-label={`Remove all attractions from ${city.name}`}
+                aria-label={`Remove all attractions from ${label}`}
               >
                 🗑 Remove all
               </BoardEditButton>
             </div>
-            {!collapsedByCity[city.name] && (
+            {!isCollapsed && (
               <div className="attraction-board">
                 {city.columns.map((col) => {
                   const showPlaceholder =
@@ -1883,6 +1890,8 @@ const Board: React.FC<BoardProps> = ({
                     <div
                       key={col.id}
                       className="attraction-board-column"
+                      role="region"
+                      aria-label={`${col.title} in ${label}`}
                       onDragOver={onDragOverColumn(col.id)}
                       onDragLeave={onDragLeaveColumn}
                       onDrop={onDrop(
@@ -1890,10 +1899,7 @@ const Board: React.FC<BoardProps> = ({
                         filteredTasks.map((task) => task.id)
                       )}
                     >
-                      <BoardColumnHeader
-                        title={col.title}
-                        location={city.name}
-                      />
+                      <BoardColumnHeader title={col.title} location={label} />
                       <AttractionList
                         attractions={filteredTasks}
                         highlightedAttractionIds={highlightedAttractionIds}

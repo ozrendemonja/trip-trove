@@ -42,11 +42,12 @@ import {
 } from "./infra/TripApi";
 import type { AttractionVisitHistory } from "./domain/VisitHistory.types";
 import Board from "../AI-table/components/Board";
-import type {
-  TouristDestination,
-  BoardMode,
-  PrepareBoardHandle,
-  PrepareDraftState
+import {
+  destinationKey,
+  type TouristDestination,
+  type BoardMode,
+  type PrepareBoardHandle,
+  type PrepareDraftState
 } from "../AI-table/components/Board.types";
 import type { PlanAttractionStatus } from "../AI-table/components/AttractionList.types";
 import {
@@ -170,7 +171,7 @@ const TripWorkspace = ({ tripId }: { tripId?: string }): React.ReactElement => {
       }
     }
     return {
-      boardPlaceOrder: boardCities.map(({ name }) => name),
+      boardPlaceOrder: boardCities.map(destinationKey),
       attractionLocations: locations
     };
   }, [boardCities]);

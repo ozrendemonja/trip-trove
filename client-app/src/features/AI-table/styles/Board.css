@@ -115,6 +115,15 @@ html {
 }
 
 .city-header { display: flex; align-items: center; gap: var(--spacingHorizontalS); }
+.city-header:has(.board-destination-badge) { flex-wrap: wrap; }
+.board-destination-badge[data-area="City"] {
+  background: var(--colorPaletteBlueBackground1);
+  color: var(--colorPaletteBlueForeground2);
+}
+.board-destination-badge[data-area="Region"] {
+  background: var(--colorPaletteGreenBackground1);
+  color: var(--colorPaletteGreenForeground2);
+}
 .city-title {
   margin: var(--spacingVerticalXS) 0 var(--spacingVerticalMNudge);
   font-size: 1.4rem;

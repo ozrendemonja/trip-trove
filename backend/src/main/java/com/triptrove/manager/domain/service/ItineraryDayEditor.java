@@ -187,7 +187,7 @@ public class ItineraryDayEditor {
         }
 
         timings.forEach(ItineraryEntry::changeInheritedTiming);
-        transfers.forEach(ItineraryEntry::changeOutgoingTransfer);
+        transfers.keySet().forEach(ItineraryEntry::clearOutgoingTransfer);
     }
 
     private void deleteEntriesAndClearNote(long tripId, ItineraryDayEditSummary savedDay, List<ItineraryTimingEditSummary> removed) {

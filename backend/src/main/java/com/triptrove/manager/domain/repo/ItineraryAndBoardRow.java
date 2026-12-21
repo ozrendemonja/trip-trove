@@ -16,7 +16,8 @@ import com.triptrove.manager.domain.model.ItineraryMovedDayDetails;
 import com.triptrove.manager.domain.model.ItineraryStayBooking;
 import com.triptrove.manager.domain.model.ItineraryStayDetails;
 import com.triptrove.manager.domain.model.ItineraryTiming;
-import com.triptrove.manager.domain.model.ItineraryTransfer;
+import com.triptrove.manager.domain.model.ItineraryTransferLink;
+import com.triptrove.manager.domain.model.ItineraryTransferStep;
 import com.triptrove.manager.domain.model.ItineraryTransferSummary;
 import com.triptrove.manager.domain.model.ItineraryTypedItem;
 import com.triptrove.manager.domain.model.TripAttraction;
@@ -44,7 +45,7 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                                    WorkingHours workingHours, VisitDuration visitDuration, String tripNote, LocalDateTime permanentlyClosedAt,
                                    Long entryId, LocalDate entryDate, Integer entryPosition, Boolean entryFixedStart,
                                    ItineraryTiming entryTiming, Boolean entryIncludedInLastCheck,
-                                   ItineraryTransfer entryTransfer, Boolean transferChangedSinceCheck,
+                                   ItineraryTransferLink entryTransferLink, Boolean transferChangedSinceCheck,
                                    Boolean startChangedSinceCheck, Boolean plannedLengthChangedSinceCheck,
                                    Boolean fixedStartChangedSinceCheck, Boolean movedSinceCheck,
                                    Boolean followingStartsPushedSinceCheck, Boolean groupChangedSinceCheck,
@@ -79,12 +80,12 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                 category, infoFrom, workingHours, visitDuration, tripNote, cityId, mainAttractionId);
     }
 
-    EntrySummary toEntrySummary(Long nextEntryId, List<ItineraryAndBoardRow> members) {
-        if (entryTransfer != null && !entryTransfer.toEntryId().equals(nextEntryId)) {
+    EntrySummary toEntrySummary(Long nextEntryId, List<ItineraryAndBoardRow> members, List<ItineraryTransferStep> steps) {
+        if (entryTransferLink != null && !entryTransferLink.toEntryId().equals(nextEntryId)) {
             throw new IllegalStateException("Saved transfer does not connect neighbouring entries: " + entryId);
         }
-        var transfer = entryTransfer == null ? null : new ItineraryTransferSummary(entryId, entryTransfer);
-        var missingTransfer = nextEntryId != null && entryTransfer == null;
+        var transfer = entryTransferLink == null ? null : new ItineraryTransferSummary(entryId, entryTransferLink.withSteps(steps));
+        var missingTransfer = nextEntryId != null && entryTransferLink == null;
         var groupedAttractions = members.stream()
                 .map(member -> member.toGroupedAttractionSummary(typedItem == null ? member.contributionMinutes : null)).toList();
         if (typedItem != null) {

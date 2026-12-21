@@ -1158,6 +1158,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         var date = LocalDate.parse("2026-09-01");
         var transportDate = LocalDate.parse("2026-09-03");
         seedTransportEntries(transportDate, count);
+        seedAdjacentWalks(transportDate, 5, null, "Change platforms");
         entityManager.createNativeQuery("""
                 INSERT INTO itinerary_entry(trip_id, date, path_position, zone_id, start_time, planned_minutes,
                     fixed_start, item_kind, item_name, item_note)
@@ -1165,13 +1166,9 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                     TIME '01:00' + (position * 2 - position_offset) * INTERVAL '20 minutes', 10, false,
                     kind, kind || ' ' || position, 'Entry note ' || position
                 FROM generate_series(1, :count) AS items(position)
-                CROSS JOIN (VALUES ('MEAL', 1), ('OTHER', 0)) AS kinds(kind, position_offset);
-                UPDATE itinerary_entry item SET transfer_to_entry_id = following.id,
-                    transfer_mode = 'WALKING', transfer_minutes = 5, transfer_note = 'Use the footpath'
-                FROM itinerary_entry following
-                WHERE item.trip_id = 1 AND following.trip_id = item.trip_id AND item.date = :date
-                    AND following.date = item.date AND following.path_position = item.path_position + 1;
+                CROSS JOIN (VALUES ('MEAL', 1), ('OTHER', 0)) AS kinds(kind, position_offset)
                 """).setParameter("date", date).setParameter("count", count).executeUpdate();
+        seedAdjacentWalks(date, 5, null, "Use the footpath");
         var lastItem = typedEntryIdAtPosition(date, 2 * count);
         var add = new AddItineraryItemRequest(date, lastItem, null, null, ItineraryItemKind.OTHER,
                 new ItineraryItemFields("Collect keys", BigDecimal.ONE, false, "Ring the bell."), null);
@@ -1251,11 +1248,14 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         seedItineraryWithGroupedAttractions(count);
         var date = LocalDate.parse("2026-09-03");
         seedTransportEntries(date, count);
+        seedAdjacentWalks(date, 5, null, "Change platforms");
         long unscheduled = 2L * count + 1;
         entityManager.createNativeQuery("""
-                UPDATE itinerary_entry SET transport_destination_zone = 'Europe/Rome',
-                    transfer_mode = 'BUS', transfer_destination_zone = 'Europe/Rome'
+                UPDATE itinerary_entry SET transport_destination_zone = 'Europe/Rome', transfer_destination_zone = 'Europe/Rome'
                 WHERE trip_id = 1 AND date = :date AND path_position = 1;
+                UPDATE itinerary_transfer_step step SET mode = 'BUS' FROM itinerary_entry departure
+                WHERE departure.id = step.from_entry_id AND departure.trip_id = 1
+                    AND departure.date = :date AND departure.path_position = 1;
                 UPDATE itinerary_entry SET zone_id = 'Europe/Rome'
                 WHERE trip_id = 1 AND date = :date AND path_position > 1;
                 UPDATE trip_attraction SET visit_duration_min_minutes = 1, visit_duration_max_minutes = 1 WHERE trip_id = 1 AND attraction_id = :unscheduled;
@@ -1321,7 +1321,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 .content(transferChange), 1);
         confirmZoneChange(put(itinerary + "/transfers/{from}/{to}", first, second).content(transferChange), transferApproval);
         assertSelectCount(1);
-        assertInsertCount(0);
+        assertInsertCount(1);
         assertUpdateCount(count);
         assertDeleteCount(0);
 
@@ -1352,14 +1352,9 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         var source = LocalDate.parse("2026-09-02");
         var target = LocalDate.parse("2026-09-03");
         entityManager.createNativeQuery("""
-                UPDATE itinerary_day SET note = 'Day note for ' || date WHERE trip_id = 1 AND date IN (:source, :target);
-                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id,
-                    transfer_mode = 'WALKING', transfer_minutes = 0, transfer_note = 'Use the footpath',
-                    transfer_distance_km = 0.5
-                FROM itinerary_entry following
-                WHERE entry.trip_id = 1 AND following.trip_id = entry.trip_id AND following.date = entry.date
-                    AND following.path_position = entry.path_position + 1;
+                UPDATE itinerary_day SET note = 'Day note for ' || date WHERE trip_id = 1 AND date IN (:source, :target)
                 """).setParameter("source", source).setParameter("target", target).executeUpdate();
+        seedAdjacentWalks(source, 0, new BigDecimal("0.5"), "Use the footpath");
         var itinerary = "/trips/1/itinerary";
         var stay = new CreateItineraryStayRequest(
                 new ItineraryStayFields("Guesthouse", source, 4, "15:00", "11:00", "Booking 321"),
@@ -1404,15 +1399,10 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     void dayContentsRemovalValidatesAndSavesInThreeSelects(int count) throws Exception {
         seedItineraryWithGroupedAttractions(count);
         var date = LocalDate.parse("2026-09-02");
+        seedAdjacentWalks(date, 0, new BigDecimal("0.5"), "Use the footpath");
         entityManager.createNativeQuery("""
                 UPDATE itinerary SET last_checked_at = CURRENT_TIMESTAMP WHERE trip_id = 1;
                 UPDATE itinerary_day SET note = 'Bring the tickets' WHERE trip_id = 1 AND date = :date;
-                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id,
-                    transfer_mode = 'WALKING', transfer_minutes = 0, transfer_note = 'Use the footpath',
-                    transfer_distance_km = 0.5
-                FROM itinerary_entry following
-                WHERE entry.trip_id = 1 AND following.trip_id = entry.trip_id AND following.date = entry.date
-                    AND following.path_position = entry.path_position + 1;
                 UPDATE trip_attraction SET attraction_group = 'SECONDARY', must_visit = false
                     WHERE trip_id = 1 AND attraction_id = :alternativeAttraction;
                 WITH path AS (
@@ -1481,14 +1471,7 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     @ValueSource(ints = {3, 30})
     void dayContentsRemovalZoneReviewUsesThreeSelects(int count) throws Exception {
         seedItineraryWithGroupedAttractions(count);
-        entityManager.createNativeQuery("""
-                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id,
-                    transfer_mode = 'WALKING', transfer_minutes = 0, transfer_note = 'Use the footpath',
-                    transfer_distance_km = 0.5
-                FROM itinerary_entry following
-                WHERE entry.trip_id = 1 AND following.trip_id = entry.trip_id AND following.date = entry.date
-                    AND following.path_position = entry.path_position + 1;
-                """).executeUpdate();
+        seedAdjacentWalks(LocalDate.parse("2026-09-02"), 0, new BigDecimal("0.5"), "Use the footpath");
         var itinerary = "/trips/1/itinerary";
         var date = LocalDate.parse("2026-09-01");
         var journey = mapper.writeValueAsString(new AddItineraryItemRequest(date, null, "06:00", null,
@@ -1539,13 +1522,24 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 SELECT 1, :date, position, 'Europe/Belgrade',
                     TIME '01:00' + (position - 1) * INTERVAL '20 minutes', 10, false, 'TRANSPORT',
                     'TRAIN', 'Station ' || position, 'Station ' || (position + 1), 'Ticket ' || position
-                FROM generate_series(1, :count) AS items(position);
-                UPDATE itinerary_entry item SET transfer_to_entry_id = following.id,
-                    transfer_mode = 'WALKING', transfer_minutes = 5, transfer_note = 'Change platforms'
-                FROM itinerary_entry following
-                WHERE item.trip_id = 1 AND following.trip_id = item.trip_id AND item.date = :date
-                    AND following.date = item.date AND following.path_position = item.path_position + 1;
+                FROM generate_series(1, :count) AS items(position)
                 """).setParameter("date", date).setParameter("count", count).executeUpdate();
+    }
+
+    private void seedAdjacentWalks(LocalDate date, int minutes, BigDecimal distanceKm, String note) {
+        entityManager.createNativeQuery("""
+                WITH connected AS (
+                    UPDATE itinerary_entry departure SET transfer_to_entry_id = arrival.id, transfer_note = :note
+                    FROM itinerary_entry arrival
+                    WHERE departure.trip_id = 1 AND departure.date = :date
+                        AND arrival.trip_id = departure.trip_id AND arrival.date = departure.date
+                        AND arrival.path_position = departure.path_position + 1
+                    RETURNING departure.id
+                )
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes, distance_km)
+                SELECT id, 1, 'WALKING', :minutes, CAST(:distanceKm AS numeric) FROM connected
+                """).setParameter("date", date).setParameter("minutes", minutes).setParameter("distanceKm", distanceKm)
+                .setParameter("note", note).executeUpdate();
     }
 
     @ParameterizedTest(name = "Contribution edit with {0} hosts and {0} members on the edited entry")
@@ -1728,9 +1722,9 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 RETURNING id
                 """).setParameter("attractionId", attractionId).setParameter("position", hostCount + 1).getSingleResult();
         entityManager.createNativeQuery("""
-                UPDATE itinerary_entry SET transfer_to_entry_id = :standaloneId,
-                    transfer_mode = 'WALKING', transfer_minutes = 0, transfer_note = 'Across the square'
-                WHERE id = :hostId
+                UPDATE itinerary_entry SET transfer_to_entry_id = :standaloneId, transfer_note = 'Across the square'
+                WHERE id = :hostId;
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes) VALUES (:hostId, 1, 'WALKING', 0)
                 """).setParameter("standaloneId", standaloneId).setParameter("hostId", hostId).executeUpdate();
         var transfer = new ItineraryTransferDTO(hostId, standaloneId, TransferMode.WALKING, 0, "Across the square");
         var request = new JoinItineraryAttractionRequest(attractionId, standaloneId, null, List.of(transfer));
@@ -1922,11 +1916,15 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 UNION ALL
                 SELECT 1, arrival + 1, 2, 'Europe/Belgrade', TIME '10:00', 15, FALSE, 'OTHER', 'Activity ' || id, 'Note ' || id, NULL
                 FROM stays;
-                UPDATE itinerary_entry item SET transfer_to_entry_id = following.id,
-                    transfer_mode = 'WALKING', transfer_minutes = 5, transfer_note = 'Route ' || item.id
-                FROM itinerary_entry following
-                WHERE item.trip_id = 1 AND item.item_kind = 'CHECK_OUT'
-                    AND following.trip_id = 1 AND following.date = item.date AND following.path_position = 2;
+                WITH connected AS (
+                    UPDATE itinerary_entry item SET transfer_to_entry_id = following.id, transfer_note = 'Route ' || item.id
+                    FROM itinerary_entry following
+                    WHERE item.trip_id = 1 AND item.item_kind = 'CHECK_OUT'
+                        AND following.trip_id = 1 AND following.date = item.date AND following.path_position = 2
+                    RETURNING item.id
+                )
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes)
+                SELECT id, 1, 'WALKING', 5 FROM connected
                 """).setParameter("count", count).executeUpdate();
     }
 
@@ -1953,9 +1951,12 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                     alternative_originator = true, path_position = 1,
                     start_time = TIME '09:00' + (entry.attraction_id - 3) * INTERVAL '45 minutes'
                 FROM seeded_alternative seed WHERE entry.id = seed.entry_id;
-                UPDATE itinerary_entry SET transfer_to_entry_id = :savedOriginator, transfer_mode = 'WALKING',
-                    transfer_minutes = 0, transfer_note = 'Across the square'
-                WHERE trip_id = 1 AND attraction_id = 1;
+                WITH connected AS (
+                    UPDATE itinerary_entry SET transfer_to_entry_id = :savedOriginator, transfer_note = 'Across the square'
+                    WHERE trip_id = 1 AND attraction_id = 1 RETURNING id
+                )
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes)
+                SELECT id, 1, 'WALKING', 0 FROM connected
                 """).setParameter("savedOriginator", savedOriginator)
                 .setParameter("draftAttraction", 2L * hosts + 1).executeUpdate();
         var finalMember = entityManager.createNativeQuery("SELECT min(entry_id) FROM seeded_alternative").getSingleResult();
@@ -2034,7 +2035,9 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
     @ValueSource(ints = {2, 30})
     void tripRangeImpactUsesOneSelectRegardlessOfEntryCount(int entryCount) throws Exception {
         seedItineraryWithGroupedAttractions(entryCount);
-        seedTransportEntries(LocalDate.parse("2026-09-01"), entryCount);
+        var transportDate = LocalDate.parse("2026-09-01");
+        seedTransportEntries(transportDate, entryCount);
+        seedAdjacentWalks(transportDate, 5, null, "Change platforms");
         entityManager.createNativeQuery("""
                 UPDATE itinerary_day SET note = 'Pack the tickets'
                 WHERE trip_id = 1 AND date = DATE '2026-09-02'
@@ -2071,22 +2074,29 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                     planned_minutes, fixed_start, item_kind, item_name, item_note)
                 SELECT 1, departure_date + 1, alternative_id, 1, 'Europe/Belgrade', TIME '00:30',
                     20, false, 'OTHER', 'Activity ' || entry_id, 'Note ' || entry_id FROM multi_date_alternative;
-                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id, transfer_mode = 'WALKING',
-                    transfer_minutes = 10, transfer_note = 'Route ' || entry.id
-                FROM multi_date_alternative path JOIN itinerary_entry following
-                    ON following.alternative_id = path.alternative_id AND following.date = path.departure_date + 1
-                WHERE entry.id = path.entry_id;
+                WITH connected AS (
+                    UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id, transfer_note = 'Route ' || entry.id
+                    FROM multi_date_alternative path JOIN itinerary_entry following
+                        ON following.alternative_id = path.alternative_id AND following.date = path.departure_date + 1
+                    WHERE entry.id = path.entry_id RETURNING entry.id
+                )
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes)
+                SELECT id, 1, 'WALKING', 10 FROM connected;
                 INSERT INTO itinerary_entry(trip_id, date, path_position, zone_id, start_time,
                     planned_minutes, fixed_start, item_kind, item_name)
                 VALUES (1, DATE '2026-09-02' + :alternativeCount, 1, 'Europe/Belgrade', TIME '11:00',
                     30, false, 'OTHER', 'Departure stop'),
                     (1, DATE '2026-09-02' + :alternativeCount, 2, 'Europe/Paris', TIME '13:00',
                     30, false, 'OTHER', 'Arrival stop');
-                UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id, transfer_mode = 'TRAIN',
-                    transfer_minutes = 30, transfer_destination_zone = 'Europe/Paris'
-                FROM itinerary_entry following WHERE entry.trip_id = 1 AND following.trip_id = 1
-                    AND entry.alternative_id IS NULL AND following.alternative_id IS NULL
-                    AND entry.path_position = 1 AND following.path_position = 2 AND entry.date = following.date;
+                WITH connected AS (
+                    UPDATE itinerary_entry entry SET transfer_to_entry_id = following.id, transfer_destination_zone = 'Europe/Paris'
+                    FROM itinerary_entry following WHERE entry.trip_id = 1 AND following.trip_id = 1
+                        AND entry.alternative_id IS NULL AND following.alternative_id IS NULL
+                        AND entry.path_position = 1 AND following.path_position = 2 AND entry.date = following.date
+                    RETURNING entry.id
+                )
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes)
+                SELECT id, 1, 'TRAIN', 30 FROM connected;
                 UPDATE trip_attraction SET visit_duration_min_minutes = 5, visit_duration_max_minutes = 5 WHERE attraction_id = :draftAttraction;
                 """).setParameter("draftAttraction", draftAttraction)
                 .setParameter("alternativeCount", alternativeCount).executeUpdate();
@@ -2162,12 +2172,16 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 UPDATE itinerary SET last_checked_at = '2026-08-31T09:00:00Z' WHERE trip_id = 1;
                 UPDATE itinerary_day SET note = 'Pack the tickets'
                 WHERE trip_id = 1 AND date = DATE '2026-09-02';
-                UPDATE itinerary_entry SET transfer_to_entry_id = following.id,
-                    transfer_mode = 'BUS', transfer_minutes = 5, transfer_note = 'Route to the next stop',
-                    transfer_destination_zone = 'Europe/Rome'
-                FROM itinerary_entry following
-                WHERE itinerary_entry.trip_id = 1 AND following.trip_id = 1
-                    AND following.path_position = itinerary_entry.path_position + 1;
+                WITH connected AS (
+                    UPDATE itinerary_entry SET transfer_to_entry_id = following.id,
+                        transfer_note = 'Route to the next stop', transfer_destination_zone = 'Europe/Rome'
+                    FROM itinerary_entry following
+                    WHERE itinerary_entry.trip_id = 1 AND following.trip_id = 1
+                        AND following.path_position = itinerary_entry.path_position + 1
+                    RETURNING itinerary_entry.id
+                )
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes)
+                SELECT id, 1, 'BUS', 5 FROM connected;
                 UPDATE itinerary_entry SET zone_id = 'Europe/Rome'
                 WHERE trip_id = 1 AND path_position > 1;
                 UPDATE itinerary_entry SET start_time = TIME '04:00' + (path_position - 1) * INTERVAL '40 minutes'
@@ -2263,18 +2277,22 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({"3, 0", "3, 1", "30, 0", "30, 1"})
-    void itineraryReadAndEntryRemovalWithTransfersToRemoveUseOneSelectEach(int entryCount, int transferMinutes) throws Exception {
+    void itineraryReadAndEntryRemovalWithMultiStepTransfersUseOneSelectEach(int entryCount, int transferMinutes) throws Exception {
         seedItineraryWithTransfers(entryCount, transferMinutes);
         entityManager.createNativeQuery("""
-                UPDATE itinerary_entry SET transfer_distance_km = 0.125
-                WHERE trip_id = 1 AND transfer_to_entry_id IS NOT NULL
+                UPDATE itinerary_transfer_step step SET distance_km = 0.125
+                FROM itinerary_entry departure WHERE departure.id = step.from_entry_id AND departure.trip_id = 1;
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes, distance_km)
+                SELECT step.from_entry_id, 2, 'BUS', 0, 0.5
+                FROM itinerary_transfer_step step JOIN itinerary_entry departure ON departure.id = step.from_entry_id
+                WHERE departure.trip_id = 1
                 """).executeUpdate();
         resetSqlStatementCounts();
 
         var response = mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.days[1].entries.length()").value(entryCount))
-                .andExpect(jsonPath("$.days[1].entries[0].outgoingTransfer").exists())
+                .andExpect(jsonPath("$.days[1].entries[0].outgoingTransfer.steps.length()").value(2))
                 .andExpect(jsonPath("$.days[1].statistics.walkingDistanceKm").exists())
                 .andReturn().getResponse().getContentAsString();
 
@@ -2295,6 +2313,61 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
         assertInsertCount(0);
         assertUpdateCount(1);
         assertDeleteCount(1);
+    }
+
+    @ParameterizedTest(name = "{0}, {1} entries")
+    @MethodSource("transferReplacementCases")
+    void transferReplacementAndItineraryReadEachUseOneSelect(String scenario, int entryCount,
+            List<ItineraryTransferStepDTO> before, List<ItineraryTransferStepDTO> after,
+            int inserts, int deletes) throws Exception {
+        seedItineraryWithTransfers(entryCount, 5);
+        var first = entryIdAtPosition(1);
+        var second = entryIdAtPosition(2);
+        entityManager.createNativeQuery("""
+                UPDATE itinerary_transfer_step SET minutes = 2, distance_km = 0.125 WHERE from_entry_id <> :edited;
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes, distance_km)
+                SELECT from_entry_id, 2, 'BUS', 3, 0.5 FROM itinerary_transfer_step WHERE from_entry_id <> :edited
+                """).setParameter("edited", first).executeUpdate();
+        var transferUrl = "/trips/1/itinerary/transfers/{from}/{to}";
+        var initial = new UpdateItineraryTransferRequest(before, "Use the north exit", null);
+        mockMvc.perform(put(transferUrl, first, second).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(initial)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+        entityManager.clear();
+
+        var replacement = new UpdateItineraryTransferRequest(after, "Use the south exit", null);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(put(transferUrl, first, second)
+                        .header("x-api-version", "1").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(replacement)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+
+        assertSelectCount(1);
+        assertInsertCount(inserts);
+        assertUpdateCount(1);
+        assertDeleteCount(deletes);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[1].entries.length()").value(entryCount))
+                .andExpect(jsonPath("$.days[1].entries[0].outgoingTransfer.steps.length()").value(2));
+
+        assertReadOnlySelectCount(1);
+    }
+
+    private static Stream<Arguments> transferReplacementCases() {
+        var bus = new ItineraryTransferStepDTO(TransferMode.BUS, BigDecimal.valueOf(3), new BigDecimal("0.5"));
+        var walk = new ItineraryTransferStepDTO(TransferMode.WALKING, BigDecimal.valueOf(2), new BigDecimal("0.125"));
+        var tram = new ItineraryTransferStepDTO(TransferMode.TRAM, BigDecimal.ZERO, null);
+        var after = List.of(bus, walk);
+        return Stream.of(3, 30).flatMap(count -> Stream.of(
+                Arguments.of("Grow the sequence", count, List.of(bus), after, 1, 0),
+                Arguments.of("Shrink and reorder", count, List.of(walk, tram, bus), after, 1, 1),
+                Arguments.of("Change only the note", count, after, after, 0, 0)));
     }
 
     @ParameterizedTest
@@ -2868,10 +2941,13 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
                 WITH neighbours AS (
                     SELECT id, lead(id) OVER (ORDER BY path_position) AS next_id
                     FROM itinerary_entry WHERE trip_id = 1
+                ), connected AS (
+                    UPDATE itinerary_entry entry SET transfer_to_entry_id = neighbours.next_id, transfer_note = 'Route ' || entry.id
+                    FROM neighbours WHERE neighbours.id = entry.id AND neighbours.next_id IS NOT NULL
+                    RETURNING entry.id
                 )
-                UPDATE itinerary_entry entry SET transfer_to_entry_id = neighbours.next_id,
-                    transfer_mode = 'WALKING', transfer_minutes = :minutes, transfer_note = 'Route ' || entry.id
-                FROM neighbours WHERE neighbours.id = entry.id AND neighbours.next_id IS NOT NULL
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes)
+                SELECT id, 1, 'WALKING', :minutes FROM connected
                 """).setParameter("minutes", transferMinutes).executeUpdate();
     }
 

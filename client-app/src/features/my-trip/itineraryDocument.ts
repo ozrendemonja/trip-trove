@@ -22,6 +22,7 @@ import type {
   ItineraryDayStatisticsResponse,
   ItineraryTimingResponse,
   ItineraryTransferDto,
+  ItineraryTransferStepDto,
   TransportRouteDto,
   UnscheduledAttraction
 } from "../../clients/manager";
@@ -44,6 +45,8 @@ import {
 import {
   isAttractionEntry,
   isStayEndpoint,
+  transferMinutes,
+  transferSteps,
   type ItineraryAlternative,
   type ItineraryEntry,
   type StayEndpoint
@@ -117,7 +120,7 @@ const categoryLabels: Record<AttractionEntry["category"], string> = {
   BEVERAGE_SPOT: "kafić i bar"
 };
 
-const modes: Record<ItineraryTransferDto["mode"], string> = {
+const modes: Record<ItineraryTransferStepDto["mode"], string> = {
   WALKING: "hodanje",
   METRO: "metro",
   BUS: "bus",
@@ -583,7 +586,7 @@ function zonedClock(instant: number, timeZone: string): string {
 }
 
 function transferLine(
-  transfer: ItineraryBoundaryTransferDto & { destinationZone?: string },
+  transfer: ItineraryBoundaryTransferDto | ItineraryTransferDto,
   {
     after,
     boundary,
@@ -594,26 +597,30 @@ function transferLine(
     to?: string;
   } = {}
 ): Paragraph {
-  const { mode, minutes, distanceKm, note, destinationZone } = transfer;
-  const travel = `${modes[mode]} ${minutes} min`;
-  const details = [
-    boundary,
-    travel,
-    distanceKm === undefined
-      ? undefined
-      : `${kilometres.format(distanceKm)} km`,
-    note,
-    to
-  ].filter(Boolean);
-  const runs = grey(`↓ ${details.join(" · ")}`);
-  if (after && destinationZone) {
+  const steps = transferSteps(transfer);
+  const runs = steps.flatMap(({ mode, minutes, distanceKm }, index) => {
+    const last = index === steps.length - 1;
+    const details = [
+      index === 0 && boundary,
+      `${modes[mode]} ${minutes} min`,
+      distanceKm === undefined
+        ? undefined
+        : `${kilometres.format(distanceKm)} km`,
+      last && transfer.note,
+      last && to
+    ].filter(Boolean);
+    const line = grey(`↓ ${details.join(" · ")}`);
+    return index === 0 ? line : [lineBreak(), ...line];
+  });
+  if (after && "steps" in transfer && transfer.destinationZone) {
+    const { destinationZone } = transfer;
     const { end, zone } = after.timing;
     const departureZone = savedTransport(after)?.destinationZone ?? zone;
     if (departureZone !== destinationZone) {
       // The response gives the elapsed transfer, not an arrival stamp.
       // Format its arrival instant without treating the next entry as arrival.
       const arrival = zonedClock(
-        clockInstant(end) + minutes * 60_000,
+        clockInstant(end) + transferMinutes(transfer) * 60_000,
         destinationZone
       );
       const datesDiffer = clockDate(end) !== clockDate(arrival);

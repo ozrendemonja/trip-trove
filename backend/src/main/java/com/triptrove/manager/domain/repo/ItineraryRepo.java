@@ -16,6 +16,7 @@ import com.triptrove.manager.domain.model.ItineraryEntrySummary;
 import com.triptrove.manager.domain.model.ItinerarySchedulingEntrySummary;
 import com.triptrove.manager.domain.model.ItinerarySummary;
 import com.triptrove.manager.domain.model.ItineraryTiming;
+import com.triptrove.manager.domain.model.ItineraryTransferStep;
 import com.triptrove.manager.domain.model.TripAttractionGroup;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -94,35 +95,42 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     Optional<ItineraryDayEditSummary> findDayEditSummaryByTripIdAndDate(long tripId, LocalDate date);
 
     @Query("""
-            SELECT new com.triptrove.manager.domain.repo.ItinerarySummaryRow(
-                trip.from, trip.to, itinerary.timeZone, day.date, entry.id, entry.attractionId,
-                COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
-                entry.position, entry.fixedStart, entry.timing, entry.outgoingTransfer, entry.alternativeId,
-                alternative.incomingTransfer, alternative.outgoingTransfer)
+            SELECT new com.triptrove.manager.domain.repo.ItineraryTransferReadRow(
+                new com.triptrove.manager.domain.repo.ItinerarySummaryRow(
+                    trip.from, trip.to, itinerary.timeZone, day.date, entry.id, entry.attractionId,
+                    COALESCE(attraction.name, entry.itemDisplayName, stay.booking.name),
+                    entry.position, entry.fixedStart, entry.timing, entry.outgoingTransferLink, entry.alternativeId,
+                    alternative.incomingTransfer, alternative.outgoingTransfer),
+                step.id.fromEntryId, step.id.position, step.mode, step.minutes, step.distanceKm)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             LEFT JOIN itinerary.days day
             LEFT JOIN ItineraryEntry entry ON entry.tripId = itinerary.tripId AND entry.timing.date = day.date
+            LEFT JOIN ItineraryTransferStepRow step ON step.id.fromEntryId = entry.id
             LEFT JOIN ItineraryAlternative alternative ON alternative.id = entry.alternativeId
             LEFT JOIN Attraction attraction ON attraction.id = entry.attractionId
             LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             WHERE itinerary.tripId = :tripId
             """)
-    List<ItinerarySummaryRow> findSummaryRowsByTripId(Long tripId);
+    List<ItineraryTransferReadRow<ItinerarySummaryRow>> findSummaryRowsByTripId(Long tripId);
 
     default Optional<ItinerarySummary> findSummaryByTripId(Long tripId) {
-        var rows = findSummaryRowsByTripId(tripId);
-        if (rows.isEmpty()) {
+        var joined = findSummaryRowsByTripId(tripId);
+        if (joined.isEmpty()) {
             return Optional.empty();
         }
+        var rows = ItineraryTransferReadRow.distinctEntries(joined, ItinerarySummaryRow::entryId);
+        var steps = ItineraryTransferReadRow.stepsByDeparture(joined);
 
         var entriesByDate = new HashMap<LocalDate, List<ItinerarySchedulingEntrySummary>>();
         for (var row : rows) {
             if (row.itineraryDate() != null) {
                 var entries = entriesByDate.computeIfAbsent(row.itineraryDate(), ignored -> new ArrayList<>());
                 if (row.entryId() != null) {
+                    var link = row.outgoingTransferLink();
                     entries.add(new ItinerarySchedulingEntrySummary(row.entryId(), row.attractionId(), row.attractionName(),
-                            row.position(), row.fixedStart(), row.timing(), row.outgoingTransfer(), row.alternativeId(),
+                            row.position(), row.fixedStart(), row.timing(),
+                            link == null ? null : link.withSteps(steps.getOrDefault(row.entryId(), List.of())), row.alternativeId(),
                             row.incomingBoundary(), row.outgoingBoundary()));
                 }
             }
@@ -143,27 +151,38 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     List<ItineraryEntrySummary> findEntrySummariesByTripId(Long tripId);
 
     @Query("""
-            SELECT new com.triptrove.manager.domain.model.ItineraryDateContentSummary(
-                trip.from, trip.to, itinerary.timeZone, day.id, day.date, day.note,
-                entry.id, CASE
-                    WHEN entry.typedItem.kind = CHECK_IN THEN CONCAT('Check-in: ', stay.booking.name)
-                    WHEN entry.typedItem.kind = CHECK_OUT THEN CONCAT('Check-out: ', stay.booking.name)
-                    ELSE COALESCE(attraction.name, entry.itemDisplayName)
-                END,
-                entry.fixedStart, entry.timing, entry.outgoingTransfer, entry.alternativeId,
-                alternative.incomingTransfer, alternative.outgoingTransfer,
-                entry.stayId, entry.typedItem.kind, stay.booking.name)
+            SELECT new com.triptrove.manager.domain.repo.ItineraryTransferReadRow(
+                new com.triptrove.manager.domain.repo.ItineraryDateContentRow(
+                    trip.from, trip.to, itinerary.timeZone, day.id, day.date, day.note,
+                    entry.id, CASE
+                        WHEN entry.typedItem.kind = CHECK_IN THEN CONCAT('Check-in: ', stay.booking.name)
+                        WHEN entry.typedItem.kind = CHECK_OUT THEN CONCAT('Check-out: ', stay.booking.name)
+                        ELSE COALESCE(attraction.name, entry.itemDisplayName)
+                    END,
+                    entry.fixedStart, entry.timing, entry.outgoingTransferLink, entry.alternativeId,
+                    alternative.incomingTransfer, alternative.outgoingTransfer,
+                    entry.stayId, entry.typedItem.kind, stay.booking.name),
+                step.id.fromEntryId, step.id.position, step.mode, step.minutes, step.distanceKm)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             JOIN itinerary.days day
             LEFT JOIN ItineraryEntry entry ON entry.tripId = itinerary.tripId AND entry.timing.date = day.date
+            LEFT JOIN ItineraryTransferStepRow step ON step.id.fromEntryId = entry.id
             LEFT JOIN ItineraryAlternative alternative ON alternative.id = entry.alternativeId
             LEFT JOIN Attraction attraction ON attraction.id = entry.attractionId
             LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             WHERE itinerary.tripId = :tripId
             ORDER BY day.date, entry.alternativeId NULLS FIRST, entry.position
             """)
-    List<ItineraryDateContentSummary> findDateContentSummariesByTripId(Long tripId);
+    List<ItineraryTransferReadRow<ItineraryDateContentRow>> findDateContentRowsByTripId(Long tripId);
+
+    default List<ItineraryDateContentSummary> findDateContentSummariesByTripId(Long tripId) {
+        var joined = findDateContentRowsByTripId(tripId);
+        var steps = ItineraryTransferReadRow.stepsByDeparture(joined);
+        return ItineraryTransferReadRow.distinctEntries(joined, ItineraryDateContentRow::entryId).stream()
+                .map(row -> row.toSummary(steps.getOrDefault(row.entryId(), List.of())))
+                .toList();
+    }
 
     @Query("""
             SELECT EXISTS (SELECT 1 FROM ItineraryEntry entry
@@ -184,26 +203,28 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
 
     // Attach board cards, typed items and removals to the first day only; entries are regrouped by their own dates.
     @Query("""
-            SELECT new com.triptrove.manager.domain.repo.ItineraryAndBoardRow(
-                itinerary.tripId, itinerary.timeZone, itinerary.lastCheckedAt, day.id, day.date, day.note, day.moveNotice,
-                attraction.id, attraction.name, city.name, region.name, country.name, city.id, main.id,
-                tripAttraction.attractionGroup,
-                tripAttraction.mustVisit, attraction.category, provider.sourceName,
-                tripAttraction.workingHours, tripAttraction.visitDuration, tripAttraction.note,
-                attraction.permanentlyClosedAt, entry.id, entry.timing.date, entry.position, entry.fixedStart,
-                entry.timing, entry.includedInLastCheck, entry.outgoingTransfer, entry.transferChangedSinceCheck,
-                entry.startChangedSinceCheck,
-                entry.plannedLengthChangedSinceCheck, entry.fixedStartChangedSinceCheck, entry.movedSinceCheck,
-                entry.followingStartsPushedSinceCheck, entry.groupChangedSinceCheck,
-                removal.subject, removal.date, removal.followingStartsPushed, removal.cause,
-                entry.watchedSourceBaseline, source.snapshot, member.hostEntryId, member.position,
-                member.contributionMinutes, member.includedInLastCheck, member.joinedSinceLastCheck, member.watchedSourceBaseline,
-                entry.typedItem, entry.itemChangedSinceCheck, itinerary.datesChangedSinceCheck, itinerary.dayMovesSinceCheck > 0,
-                (SELECT cast(function('itinerary_day_move_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
-                    saved.datesChangedSinceCheck, saved.dayMovesSinceCheck) AS String)
-                 FROM Itinerary saved WHERE saved.tripId = :tripId),
-                entry.stayId, stay.booking, checkIn.timing.date, checkOut.timing.date,
-                entry.alternativeId, entry.alternativeOriginator, alternative.incomingTransfer, alternative.outgoingTransfer)
+            SELECT new com.triptrove.manager.domain.repo.ItineraryTransferReadRow(
+                new com.triptrove.manager.domain.repo.ItineraryAndBoardRow(
+                    itinerary.tripId, itinerary.timeZone, itinerary.lastCheckedAt, day.id, day.date, day.note, day.moveNotice,
+                    attraction.id, attraction.name, city.name, region.name, country.name, city.id, main.id,
+                    tripAttraction.attractionGroup,
+                    tripAttraction.mustVisit, attraction.category, provider.sourceName,
+                    tripAttraction.workingHours, tripAttraction.visitDuration, tripAttraction.note,
+                    attraction.permanentlyClosedAt, entry.id, entry.timing.date, entry.position, entry.fixedStart,
+                    entry.timing, entry.includedInLastCheck, entry.outgoingTransferLink, entry.transferChangedSinceCheck,
+                    entry.startChangedSinceCheck,
+                    entry.plannedLengthChangedSinceCheck, entry.fixedStartChangedSinceCheck, entry.movedSinceCheck,
+                    entry.followingStartsPushedSinceCheck, entry.groupChangedSinceCheck,
+                    removal.subject, removal.date, removal.followingStartsPushed, removal.cause,
+                    entry.watchedSourceBaseline, source.snapshot, member.hostEntryId, member.position,
+                    member.contributionMinutes, member.includedInLastCheck, member.joinedSinceLastCheck, member.watchedSourceBaseline,
+                    entry.typedItem, entry.itemChangedSinceCheck, itinerary.datesChangedSinceCheck, itinerary.dayMovesSinceCheck > 0,
+                    (SELECT cast(function('itinerary_day_move_check_context', saved.tripId, saved.timeZone, saved.lastCheckedAt,
+                        saved.datesChangedSinceCheck, saved.dayMovesSinceCheck) AS String)
+                     FROM Itinerary saved WHERE saved.tripId = :tripId),
+                    entry.stayId, stay.booking, checkIn.timing.date, checkOut.timing.date,
+                    entry.alternativeId, entry.alternativeOriginator, alternative.incomingTransfer, alternative.outgoingTransfer),
+                step.id.fromEntryId, step.id.position, step.mode, step.minutes, step.distanceKm)
             FROM Itinerary itinerary
             JOIN itinerary.trip trip
             LEFT JOIN ItineraryDay day ON day.itinerary = itinerary
@@ -227,6 +248,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
             LEFT JOIN attraction.informationProvider provider
             LEFT JOIN ItineraryEntry entry ON entry.tripId = trip.id
                 AND (entry.attractionId = attraction.id OR entry.id = subject.itemEntryId)
+            LEFT JOIN ItineraryTransferStepRow step ON step.id.fromEntryId = entry.id
             LEFT JOIN ItineraryAlternative alternative ON alternative.id = entry.alternativeId
             LEFT JOIN ItineraryStay stay ON stay.id = entry.stayId
             LEFT JOIN ItineraryEntry checkIn ON checkIn.stayId = stay.id AND checkIn.typedItem.kind = CHECK_IN
@@ -237,13 +259,15 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
             WHERE itinerary.tripId = :tripId
             ORDER BY day.date, tripAttraction.boardPosition, tripAttraction.id, removal.id
             """)
-    List<ItineraryAndBoardRow> findItineraryAndBoardRowsByTripId(Long tripId);
+    List<ItineraryTransferReadRow<ItineraryAndBoardRow>> findItineraryAndBoardRowsByTripId(Long tripId);
 
     default Optional<ItineraryDetails> findDetailsByTripId(Long tripId) {
-        var itineraryRows = findItineraryAndBoardRowsByTripId(tripId);
-        if (itineraryRows.isEmpty()) {
+        var joined = findItineraryAndBoardRowsByTripId(tripId);
+        if (joined.isEmpty()) {
             return Optional.empty();
         }
+        var itineraryRows = ItineraryTransferReadRow.distinctEntries(joined, ItineraryAndBoardRow::entryId);
+        var steps = ItineraryTransferReadRow.stepsByDeparture(joined);
 
         var firstRow = itineraryRows.getFirst();
         if (firstRow.itineraryDayId() == null) {
@@ -256,7 +280,7 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
                 .sorted(Comparator.comparingInt(ItineraryAndBoardRow::memberPosition))
                 .collect(Collectors.groupingBy(ItineraryAndBoardRow::hostEntryId));
         return Optional.of(new ItineraryDetails(firstRow.tripId(), firstRow.timeZone(), firstRow.lastCheckedAt(),
-                itineraryDaysInDateOrder(itineraryRows, daysById, membersByHost), unscheduledAttractionsInBoardOrder(itineraryRows),
+                itineraryDaysInDateOrder(itineraryRows, daysById, membersByHost, steps), unscheduledAttractionsInBoardOrder(itineraryRows),
                 changeNotices(itineraryRows, firstRow.lastCheckedAt(), membersByHost), firstRow.checkContext(),
                 alternativeSummaries(itineraryRows)));
     }
@@ -320,7 +344,8 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     }
 
     private static List<ItineraryDetails.Day> itineraryDaysInDateOrder(List<ItineraryAndBoardRow> itineraryRows,
-            SequencedMap<Long, ItineraryAndBoardRow> daysById, Map<Long, List<ItineraryAndBoardRow>> membersByHost) {
+            SequencedMap<Long, ItineraryAndBoardRow> daysById, Map<Long, List<ItineraryAndBoardRow>> membersByHost,
+            Map<Long, List<ItineraryTransferStep>> stepsByEntry) {
         var entriesByDate = new HashMap<LocalDate, List<ItineraryAndBoardRow>>();
         for (var row : itineraryRows) {
             if (row.entryId() != null) {
@@ -330,7 +355,8 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
         var nextByAlternative = new HashMap<Long, Long>();
         var days = new ArrayList<ItineraryDetails.Day>(daysById.size());
         for (var day : daysById.sequencedValues().reversed()) {
-            var entries = entriesInPathOrder(entriesByDate.getOrDefault(day.itineraryDate(), List.of()), membersByHost, nextByAlternative);
+            var entries = entriesInPathOrder(entriesByDate.getOrDefault(day.itineraryDate(), List.of()),
+                    membersByHost, nextByAlternative, stepsByEntry);
             var move = day.dayMove() == null ? null : day.dayMove().forSavedEntries(entries);
             days.add(new ItineraryDetails.Day(day.itineraryDayId(), day.itineraryDate(), day.dayNote(), entries, move));
         }
@@ -338,7 +364,8 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
     }
 
     private static List<EntrySummary> entriesInPathOrder(List<ItineraryAndBoardRow> rows,
-            Map<Long, List<ItineraryAndBoardRow>> membersByHost, Map<Long, Long> nextByAlternative) {
+            Map<Long, List<ItineraryAndBoardRow>> membersByHost, Map<Long, Long> nextByAlternative,
+            Map<Long, List<ItineraryTransferStep>> stepsByEntry) {
         var ordered = rows.stream()
                 .sorted(Comparator.comparing(ItineraryAndBoardRow::alternativeId,
                                 Comparator.nullsFirst(Comparator.naturalOrder()))
@@ -354,7 +381,8 @@ public interface ItineraryRepo extends JpaRepository<Itinerary, Long> {
             } else {
                 nextEntry = nextByAlternative.put(row.alternativeId(), row.entryId());
             }
-            entries.add(row.toEntrySummary(nextEntry, membersByHost.getOrDefault(row.entryId(), List.of())));
+            entries.add(row.toEntrySummary(nextEntry, membersByHost.getOrDefault(row.entryId(), List.of()),
+                    stepsByEntry.getOrDefault(row.entryId(), List.of())));
         }
         return List.copyOf(entries.reversed());
     }

@@ -137,7 +137,7 @@ function recheckRows(
         label: `${transportModes[entry.transport.mode].label}: ${entry.name}, ${localClock(start)} to ${endClock(start, end)}`
       });
     }
-    if (entry.outgoingTransfer && entry.outgoingTransfer.mode !== "WALKING") {
+    if (entry.outgoingTransfer?.steps.some(({ mode }) => mode !== "WALKING")) {
       rows.push({
         key: `transfer-${entry.entryId}`,
         label: `Transfer after ${entryPositionLabel(entry)}: ${transferLabel(entry.outgoingTransfer)}`

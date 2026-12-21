@@ -6,6 +6,7 @@ import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.util.List;
 import java.util.Objects;
 
 @Entity
@@ -53,7 +54,9 @@ public class ItineraryEntry {
     private ItineraryTiming timing;
 
     @Embedded
-    @Getter
+    private ItineraryTransferLink outgoingTransferLink;
+
+    @Transient
     private ItineraryTransfer outgoingTransfer;
 
     @Column(name = "transfer_changed_since_check", nullable = false)
@@ -153,9 +156,33 @@ public class ItineraryEntry {
         itemChangedSinceCheck = true;
     }
 
-    public void changeOutgoingTransfer(ItineraryTransfer replacement) {
-        if (!Objects.equals(outgoingTransfer, replacement)) {
+    public ItineraryTransfer getOutgoingTransfer() {
+        if (outgoingTransferLink != null && outgoingTransfer == null) {
+            throw new IllegalStateException("Transfer steps were not loaded for itinerary entry " + id);
+        }
+        return outgoingTransfer;
+    }
+
+    public void attachOutgoingTransferSteps(List<ItineraryTransferStep> steps) {
+        if (outgoingTransferLink == null && !steps.isEmpty()) {
+            throw new IllegalStateException("Transfer steps without a destination for itinerary entry " + id);
+        }
+        outgoingTransfer = outgoingTransferLink == null ? null : outgoingTransferLink.withSteps(steps);
+    }
+
+    public void replaceOutgoingTransfer(ItineraryTransfer replacement) {
+        if (!Objects.requireNonNull(replacement, "A replacement transfer is required").equals(getOutgoingTransfer())) {
+            outgoingTransferLink = new ItineraryTransferLink(
+                    replacement.toEntryId(), replacement.note(), replacement.destinationZone());
             outgoingTransfer = replacement;
+            markTransferChanged();
+        }
+    }
+
+    public void clearOutgoingTransfer() {
+        if (outgoingTransferLink != null) {
+            outgoingTransferLink = null;
+            outgoingTransfer = null;
             markTransferChanged();
         }
     }

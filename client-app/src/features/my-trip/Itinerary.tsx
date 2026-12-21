@@ -133,6 +133,7 @@ import {
   pathsOnDay,
   scheduledAttractionIds,
   stayEndpoints,
+  transferMinutes,
   type DayPath,
   type GroupHost
 } from "./itineraryEntries";
@@ -1787,7 +1788,7 @@ export const ItineraryContent = ({
                                   previousOnDay.timing.end,
                                   entry.timing.start
                                 ) -
-                                (previousOnDay.outgoingTransfer?.minutes ?? 0)
+                                transferMinutes(previousOnDay.outgoingTransfer)
                               : 0;
                             return (
                               <Fragment key={entry.entryId}>

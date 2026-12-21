@@ -20,7 +20,7 @@ public record ItineraryZonePreview(String approval, String previousInitialZone, 
         }
 
         public record MappedTransfer(long toEntryId, String zone, String start, String end, String destinationZone,
-                                     TransferMode mode, int minutes) {
+                                     TransferMode mode, long minutes) {
             public static MappedTransfer from(ItineraryTiming timing, ItineraryTransfer transfer) {
                 if (transfer == null) {
                     return null;
@@ -28,9 +28,11 @@ public record ItineraryZonePreview(String approval, String previousInitialZone, 
                 var start = timing.end();
                 var zone = transfer.destinationZone() == null ? timing.endZone()
                         : ItineraryTiming.requireNamedZone(transfer.destinationZone());
-                var end = start.plusMinutes(transfer.minutes()).atZoneSameInstant(zone).toOffsetDateTime();
+                var minutes = transfer.minutes();
+                var end = start.plusMinutes(minutes).atZoneSameInstant(zone).toOffsetDateTime();
+                var mode = transfer.steps().size() == 1 ? transfer.steps().getFirst().mode() : null;
                 return new MappedTransfer(transfer.toEntryId(), timing.endZone().getId(), start.toString(), end.toString(),
-                        transfer.destinationZone(), transfer.mode(), transfer.minutes());
+                        transfer.destinationZone(), mode, minutes);
             }
         }
     }

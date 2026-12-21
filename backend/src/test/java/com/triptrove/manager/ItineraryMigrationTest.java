@@ -8,7 +8,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
@@ -21,6 +20,7 @@ class ItineraryMigrationTest {
     private static final int PRE_TIMING_CHANGE_FLAGS = PRE_ITINERARY_CHANGESETS + 2;
     private static final int PRE_DAY_NOTE_CHANGESETS = 20;
     private static final int PRE_TRANSFER_CHANGESETS = PRE_DAY_NOTE_CHANGESETS + 1;
+    private static final int PRE_FACTS_CUTOVER_CHANGESETS = 37;
     private static final String EXCLUDE_FACTS_CUTOVER = "!trip-facts-cutover";
 
     @Container
@@ -204,12 +204,10 @@ class ItineraryMigrationTest {
 
         database.migrate(EXCLUDE_FACTS_CUTOVER);
 
+        assertThat(jdbc.sql("SELECT count(*) FROM itinerary_transfer_step").query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("""
-                SELECT transfer_distance_km FROM itinerary_entry ORDER BY path_position
-                """).query(BigDecimal.class).list()).containsExactly(null, null);
-        assertThat(jdbc.sql("""
-                SELECT (to_jsonb(entry) - ARRAY['transfer_to_entry_id', 'transfer_mode', 'transfer_minutes',
-                    'transfer_note', 'transfer_distance_km', 'transfer_changed_since_check', 'group_changed_since_check',
+                SELECT (to_jsonb(entry) - ARRAY['transfer_to_entry_id',
+                    'transfer_note', 'transfer_changed_since_check', 'group_changed_since_check',
                     'item_kind', 'item_name', 'item_note', 'item_changed_since_check',
                     'transport_mode', 'transport_origin', 'transport_destination',
                     'transport_destination_zone', 'transfer_destination_zone', 'stay_id',
@@ -237,11 +235,15 @@ class ItineraryMigrationTest {
                 """).query(String.class).single()).isEqualTo(initialCheckContext);
 
         jdbc.sql("""
-                UPDATE itinerary_entry departure SET transfer_to_entry_id = arrival.id,
-                    transfer_mode = 'BUS', transfer_minutes = 15,
-                    transfer_note = 'Use the side gate', transfer_changed_since_check = true
-                FROM itinerary_entry arrival
-                WHERE departure.attraction_id = 1 AND arrival.attraction_id = 2
+                WITH connected AS (
+                    UPDATE itinerary_entry departure SET transfer_to_entry_id = arrival.id,
+                        transfer_note = 'Use the side gate', transfer_changed_since_check = true
+                    FROM itinerary_entry arrival
+                    WHERE departure.attraction_id = 1 AND arrival.attraction_id = 2
+                    RETURNING departure.id
+                )
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes)
+                SELECT id, 1, 'BUS', 15 FROM connected
                 """).update();
         var entries = jdbc.sql("""
                 SELECT to_jsonb(entry)::text FROM itinerary_entry entry ORDER BY path_position
@@ -256,7 +258,10 @@ class ItineraryMigrationTest {
                 """).query(String.class).list()).containsExactlyElementsOf(entries);
         assertThat(jdbc.sql(checkContextQuery).query(String.class).single()).isEqualTo(checkContext);
 
-        jdbc.sql("UPDATE itinerary_entry SET transfer_minutes = 20 WHERE attraction_id = 1").update();
+        jdbc.sql("""
+                UPDATE itinerary_transfer_step step SET minutes = 20
+                FROM itinerary_entry departure WHERE departure.id = step.from_entry_id AND departure.attraction_id = 1
+                """).update();
 
         assertThat(jdbc.sql(checkContextQuery).query(String.class).single()).isNotEqualTo(checkContext);
         var zoneCheckContextQuery = """
@@ -267,6 +272,106 @@ class ItineraryMigrationTest {
         assertThat(beforeZoneChoice).isEqualTo(jdbc.sql(checkContextQuery).query(String.class).single());
         jdbc.sql("UPDATE itinerary_entry SET transfer_destination_zone = 'Europe/Belgrade' WHERE attraction_id = 1").update();
         assertThat(jdbc.sql(zoneCheckContextQuery).query(String.class).single()).isNotEqualTo(beforeZoneChoice);
+    }
+
+    @Test
+    void oneMigrationMovesLegacyTransfersDirectlyIntoOrderedRows() throws Exception {
+        database.migrateTo(PRE_FACTS_CUTOVER_CHANGESETS);
+        database.loadAttractions();
+        jdbc.sql("""
+                INSERT INTO itinerary(trip_id, time_zone, last_checked_at)
+                VALUES (1, 'Europe/Belgrade', '2027-10-30T18:00:00Z');
+                INSERT INTO itinerary_day(trip_id, date) VALUES (1, '2027-10-31');
+                INSERT INTO itinerary_entry(trip_id, date, attraction_id, path_position, zone_id,
+                    start_time, planned_minutes, fixed_start)
+                VALUES (1, '2027-10-31', 1, 1, 'Europe/Belgrade', '09:00', 30, false),
+                       (1, '2027-10-31', 2, 2, 'Europe/Paris', '10:00', 30, true),
+                       (1, '2027-10-31', 3, 3, 'Europe/Paris', '11:00', 30, false);
+                UPDATE itinerary_entry departure SET transfer_to_entry_id = arrival.id, transfer_mode = 'BUS',
+                    transfer_minutes = 15, transfer_note = 'Side gate', transfer_destination_zone = 'Europe/Paris',
+                    transfer_distance_km = 0.000
+                FROM itinerary_entry arrival WHERE departure.attraction_id = 1 AND arrival.attraction_id = 2;
+                UPDATE itinerary_entry departure SET transfer_to_entry_id = arrival.id, transfer_mode = 'WALKING',
+                    transfer_minutes = 0
+                FROM itinerary_entry arrival WHERE departure.attraction_id = 2 AND arrival.attraction_id = 3
+                """).update();
+        var context = """
+                SELECT itinerary_day_move_check_context(trip_id, time_zone, last_checked_at,
+                    dates_changed_since_check, day_moves_since_check) FROM itinerary WHERE trip_id = 1
+                """;
+        var before = jdbc.sql(context).query(String.class).single();
+
+        database.migrateTo(1, EXCLUDE_FACTS_CUTOVER);
+
+        assertThat(jdbc.sql("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'itinerary_entry' AND starts_with(column_name, 'transfer_')
+                """).query(String.class).list()).containsExactlyInAnyOrder(
+                "transfer_to_entry_id", "transfer_note", "transfer_destination_zone", "transfer_changed_since_check");
+        assertThat(jdbc.sql("""
+                SELECT step.position = 1 AND step.mode = 'BUS' AND step.minutes = 15 AND step.distance_km = 0
+                    AND departure.transfer_note = 'Side gate' AND departure.transfer_destination_zone = 'Europe/Paris'
+                    AND arrival.attraction_id = 2
+                FROM itinerary_entry departure JOIN itinerary_entry arrival ON arrival.id = departure.transfer_to_entry_id
+                JOIN itinerary_transfer_step step ON step.from_entry_id = departure.id
+                WHERE departure.attraction_id = 1
+                """).query(Boolean.class).single()).isTrue();
+        assertThat(jdbc.sql("""
+                SELECT step.position = 1 AND step.mode = 'WALKING' AND step.minutes = 0 AND step.distance_km IS NULL
+                FROM itinerary_transfer_step step
+                JOIN itinerary_entry departure ON departure.id = step.from_entry_id
+                WHERE departure.attraction_id = 2
+                """).query(Boolean.class).single()).isTrue();
+        assertThat(jdbc.sql("""
+                SELECT count(*) FROM itinerary_transfer_step step
+                JOIN itinerary_entry departure ON departure.id = step.from_entry_id
+                WHERE departure.attraction_id = 3
+                """).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql(context).query(String.class).single()).isEqualTo(before);
+        assertThat(jdbc.sql("SELECT to_regprocedure('itinerary_transfer_steps_for_entry(bigint)') IS NULL")
+                .query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void transferStepConstraintsProtectTheSequenceAndDisconnectingClearsTheRows() throws Exception {
+        database.migrate(EXCLUDE_FACTS_CUTOVER);
+        database.loadAttractions();
+        jdbc.sql("""
+                INSERT INTO itinerary(trip_id, time_zone, last_checked_at)
+                VALUES (1, 'Europe/Belgrade', '2027-10-30T18:00:00Z');
+                INSERT INTO itinerary_day(trip_id, date) VALUES (1, '2027-10-31');
+                INSERT INTO itinerary_entry(trip_id, date, attraction_id, path_position, zone_id,
+                    start_time, planned_minutes, fixed_start)
+                VALUES (1, '2027-10-31', 1, 1, 'Europe/Belgrade', '09:00', 30, false),
+                       (1, '2027-10-31', 2, 2, 'Europe/Paris', '10:00', 30, true);
+                WITH connected AS (
+                    UPDATE itinerary_entry departure SET transfer_to_entry_id = arrival.id, transfer_note = 'Station exit',
+                        transfer_destination_zone = 'Europe/Paris'
+                    FROM itinerary_entry arrival WHERE departure.attraction_id = 1 AND arrival.attraction_id = 2
+                    RETURNING departure.id
+                )
+                INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes, distance_km)
+                SELECT id, step.position, step.mode, step.minutes, step.distance_km
+                FROM connected CROSS JOIN (VALUES (1, 'WALKING', 0, 0), (2, 'TRAIN', 16, NULL), (3, 'WALKING', 4, 0.125))
+                    AS step(position, mode, minutes, distance_km)
+                """).update();
+        var context = """
+                SELECT itinerary_day_move_check_context(trip_id, time_zone, last_checked_at,
+                    dates_changed_since_check, day_moves_since_check) FROM itinerary WHERE trip_id = 1
+                """;
+        var before = jdbc.sql(context).query(String.class).single();
+
+        assertThatThrownBy(() -> jdbc.sql("UPDATE itinerary_transfer_step SET position = 5 WHERE position = 3").update())
+                .hasMessageContaining("Invalid transfer steps for itinerary entry");
+        assertThatThrownBy(() -> jdbc.sql("UPDATE itinerary_transfer_step SET minutes = 0 WHERE mode = 'TRAIN'").update())
+                .hasMessageContaining("Invalid transfer steps for itinerary entry");
+        assertThat(jdbc.sql(context).query(String.class).single()).isEqualTo(before);
+        jdbc.sql("""
+                UPDATE itinerary_entry SET transfer_to_entry_id = NULL, transfer_note = NULL,
+                    transfer_destination_zone = NULL, transfer_changed_since_check = true
+                WHERE attraction_id = 1
+                """).update();
+        assertThat(jdbc.sql("SELECT count(*) FROM itinerary_transfer_step").query(Integer.class).single()).isZero();
     }
 
     @Test

@@ -3,8 +3,11 @@ import type {
   GetItineraryResponse,
   GroupedAttraction,
   ItineraryBoundaryRemovalResponse,
+  ItineraryBoundaryTransferDto,
   ItineraryStayResponse,
   ItineraryTimingResponse,
+  ItineraryTransferDto,
+  ItineraryTransferStepDto,
   TypedItineraryEntryResponse,
   UnscheduledAttraction
 } from "../../clients/manager";
@@ -20,6 +23,14 @@ export type ItineraryAlternative = NonNullable<
 >[number];
 export type BoundaryDirection =
   ItineraryBoundaryRemovalResponse["transfers"][number]["direction"];
+
+export const transferSteps = (
+  transfer: ItineraryTransferDto | ItineraryBoundaryTransferDto
+): ItineraryTransferStepDto[] =>
+  "steps" in transfer ? transfer.steps : [transfer];
+
+export const transferMinutes = (transfer?: ItineraryTransferDto): number =>
+  transfer?.steps.reduce((total, step) => total + step.minutes, 0) ?? 0;
 
 export const boundaryTransfer = (
   path: ItineraryAlternative,

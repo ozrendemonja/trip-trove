@@ -1,6 +1,7 @@
 import {
   Button,
   Caption1,
+  Card,
   Dialog,
   DialogActions,
   DialogBody,
@@ -24,6 +25,9 @@ import {
 import {
   Add16Regular,
   Airplane20Regular,
+  ArrowDown16Regular,
+  ArrowUp16Regular,
+  Dismiss16Regular,
   PersonWalking20Regular,
   VehicleBus20Regular,
   VehicleCableCar20Regular,
@@ -36,11 +40,12 @@ import {
 import { useRef, useState, type ReactElement } from "react";
 import type {
   ItineraryBoundaryRemovalResponse,
+  ItineraryBoundaryTransferDto,
   ItineraryTransferDto,
   ItineraryTransferRemovalResponse,
+  ItineraryTransferStepDto,
   LocationResponse,
-  TransportRouteDto,
-  UpdateItineraryBoundaryTransferRequest
+  TransportRouteDto
 } from "../../clients/manager";
 import { useSaveShortcut } from "../../shared/hooks/UseSaveShortcut";
 import { useClasses } from "./Itinerary.styles";
@@ -49,6 +54,7 @@ import { elapsedMinutes, readPlannedMinutes } from "./itineraryClocks";
 import {
   boundaryTransfer,
   isAttractionEntry,
+  transferSteps,
   type BoundaryDirection,
   type ItineraryAlternative,
   type ItineraryEntry
@@ -58,7 +64,7 @@ import {
   type ItineraryTimingEditing
 } from "./useItineraryTimingEdit";
 
-type Mode = ItineraryTransferDto["mode"];
+type Mode = ItineraryTransferStepDto["mode"];
 type TransportMode = TransportRouteDto["mode"];
 
 export const transportModes = {
@@ -91,16 +97,21 @@ export const permitsDestinationZone = (mode?: Mode): boolean =>
   mode !== "METRO" &&
   mode !== "TRAM";
 
-export const transferLabel = ({
+const stepLabel = ({
   mode,
   minutes,
-  destinationZone,
   distanceKm
-}: Pick<
-  ItineraryTransferDto,
-  "mode" | "minutes" | "destinationZone" | "distanceKm"
->): string =>
-  `${modes[mode].label} · ${minutes}m${distanceKm === undefined ? "" : ` · ${distanceKm} km`}${destinationZone ? ` · ${destinationZone}` : ""}`;
+}: ItineraryTransferStepDto): string =>
+  `${modes[mode].label} · ${minutes}m${distanceKm === undefined ? "" : ` · ${distanceKm} km`}`;
+
+export const transferLabel = (
+  transfer: ItineraryTransferDto | ItineraryBoundaryTransferDto
+): string => {
+  const label = transferSteps(transfer).map(stepLabel).join(" \u2192 ");
+  return "steps" in transfer && transfer.destinationZone
+    ? `${label} · ${transfer.destinationZone}`
+    : label;
+};
 
 const boundaryLabel = (direction: BoundaryDirection): string =>
   direction === "INCOMING" ? "Incoming transfer" : "Outgoing transfer";
@@ -262,7 +273,7 @@ export function TransferLine({
 }): ReactElement {
   const classes = useClasses();
   const transfer = from.outgoingTransfer;
-  const Icon = transfer ? modes[transfer.mode].Icon : Warning16Regular;
+  const Icon = transfer ? modes[transfer.steps[0].mode].Icon : Warning16Regular;
   return (
     <Button
       appearance="subtle"
@@ -277,6 +288,147 @@ export function TransferLine({
     >
       {transfer ? transferLabel(transfer) : "Missing transfer"}
     </Button>
+  );
+}
+
+type StepDraft = {
+  id: number;
+  mode: Mode;
+  times: TransferTimes;
+  distance: string;
+};
+
+const minutesOf = ({ mode, times }: StepDraft): string =>
+  times[mode]?.minutes ?? "";
+const validMinutes = (minutes: string): boolean =>
+  /^\d+$/.test(minutes) && Number(minutes) <= 2_147_483_647;
+const validDistance = (distance: string): boolean =>
+  !distance || /^\d{1,9}(\.\d{1,3})?$/.test(distance);
+
+function TransferStepFields({
+  step,
+  disabled,
+  onChange
+}: {
+  step: StepDraft;
+  disabled: boolean;
+  onChange: (step: StepDraft) => void;
+}): ReactElement {
+  const classes = useClasses();
+  const hintId = useId("transfer-hint");
+  const { mode, times, distance } = step;
+  const minutes = minutesOf(step);
+  const hint = times[mode]?.hint;
+  const timeLabel = (choice: Mode): string | undefined => {
+    const value = readPlannedMinutes(times[choice]?.minutes ?? "", 0);
+    return value === undefined ? undefined : `${value} min`;
+  };
+  const moreMode = moreModes.find((choice) => choice === mode);
+  const MoreIcon = moreMode ? modes[moreMode].Icon : undefined;
+  const chooseMode = (mode: Mode): void => onChange({ ...step, mode });
+  return (
+    <>
+      <fieldset
+        className={classes.transferModeField}
+        aria-describedby={hint ? hintId : undefined}
+      >
+        <legend>
+          <Text>Mode</Text>
+        </legend>
+        <div className={classes.transferModeChoices}>
+          {shortcutModes.map((choice) => {
+            const { label, Icon } = modes[choice];
+            return (
+              <Button
+                key={choice}
+                type="button"
+                size="small"
+                appearance={mode === choice ? "primary" : "secondary"}
+                aria-pressed={mode === choice}
+                disabled={disabled}
+                icon={<Icon />}
+                onClick={() => chooseMode(choice)}
+              >
+                {label} {timeLabel(choice)}
+              </Button>
+            );
+          })}
+          <Menu checkedValues={{ mode: moreMode ? [moreMode] : [] }}>
+            <MenuTrigger disableButtonEnhancement>
+              <MenuButton
+                type="button"
+                size="small"
+                appearance={moreMode ? "primary" : "secondary"}
+                aria-pressed={!!moreMode}
+                disabled={disabled}
+                icon={MoreIcon ? <MoreIcon /> : undefined}
+              >
+                {moreMode ? modes[moreMode].label : "More"}
+              </MenuButton>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                {moreModes.map((choice) => {
+                  const { label, Icon } = modes[choice];
+                  return (
+                    <MenuItemRadio
+                      key={choice}
+                      name="mode"
+                      value={choice}
+                      icon={<Icon />}
+                      secondaryContent={timeLabel(choice)}
+                      disabled={disabled}
+                      onClick={() => chooseMode(choice)}
+                    >
+                      {label}
+                    </MenuItemRadio>
+                  );
+                })}
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+        </div>
+        {hint && <Caption1 id={hintId}>{hint}</Caption1>}
+      </fieldset>
+      <Field
+        label="Minutes"
+        required
+        validationMessage={
+          minutes && !validMinutes(minutes)
+            ? "Enter non-negative whole minutes."
+            : undefined
+        }
+      >
+        <Input
+          inputMode="numeric"
+          value={minutes}
+          disabled={disabled}
+          onChange={(_event, { value }) =>
+            onChange({
+              ...step,
+              times: { ...times, [mode]: { minutes: value } }
+            })
+          }
+        />
+      </Field>
+      <Field
+        label="Distance (km)"
+        validationMessage={
+          !validDistance(distance)
+            ? "Enter a non-negative distance with up to three decimal places."
+            : undefined
+        }
+      >
+        <Input
+          inputMode="decimal"
+          value={distance}
+          disabled={disabled}
+          onChange={(_event, { value }) =>
+            onChange({ ...step, distance: value })
+          }
+        />
+      </Field>
+    </>
   );
 }
 
@@ -304,31 +456,30 @@ export function TransferEditor({
     "from" in target
       ? target.from.outgoingTransfer
       : boundaryTransfer(target.alternative, target.direction);
-  const [mode, setMode] = useState<Mode>(existing?.mode ?? "WALKING");
-  const [times, setTimes] = useState(() => {
-    const initial = suggestedTransferTimes(target, attractionLocations);
-    if (existing)
-      initial[existing.mode] = { minutes: existing.minutes.toString() };
-    return initial;
+  const [steps, setSteps] = useState<StepDraft[]>(() => {
+    const saved = existing ? transferSteps(existing) : [undefined];
+    return saved.map((step, id) => {
+      const times =
+        saved.length === 1
+          ? suggestedTransferTimes(target, attractionLocations)
+          : {};
+      if (step) times[step.mode] = { minutes: step.minutes.toString() };
+      return {
+        id,
+        mode: step?.mode ?? "WALKING",
+        times,
+        distance: step?.distanceKm?.toString() ?? ""
+      };
+    });
   });
-  const { minutes = "", hint } = times[mode] ?? {};
-  const timeLabel = (choice: Mode): string | undefined => {
-    const value = readPlannedMinutes(times[choice]?.minutes ?? "", 0);
-    return value === undefined ? undefined : `${value} min`;
-  };
-  const moreMode = moreModes.find((choice) => choice === mode);
-  const MoreIcon = moreMode ? modes[moreMode].Icon : undefined;
+  const nextStepId = useRef(steps.length);
   const [note, setNote] = useState(existing?.note ?? "");
-  const [distance, setDistance] = useState(
-    existing?.distanceKm?.toString() ?? ""
-  );
   const [destinationZone, setDestinationZone] = useState(
     "from" in target
       ? (target.from.outgoingTransfer?.destinationZone ?? "")
       : ""
   );
   const formId = useId("transfer-form");
-  const hintId = useId("transfer-hint");
   const form = useRef<HTMLFormElement>(null);
   const { pending, rejections } = editing;
   const canClose = !pending?.activity && pending?.recovery !== "unconfirmed";
@@ -339,19 +490,50 @@ export function TransferEditor({
         entryId === endpoint.entryId &&
         editKind(edit) === transferEditKind(target)
     )?.message ?? saveError;
-  const minutesValid =
-    /^\d+$/.test(minutes) && Number(minutes) <= 2_147_483_647;
-  const distanceValid = !distance || /^\d{1,9}(\.\d{1,3})?$/.test(distance);
-  const valid = minutesValid && note.length <= 512 && distanceValid;
+  const valid =
+    note.length <= 512 &&
+    steps.every(
+      (step) => validMinutes(minutesOf(step)) && validDistance(step.distance)
+    );
   const canChooseDestination =
     !boundary &&
     endpoint.alternativeId === undefined &&
-    permitsDestinationZone(mode) &&
-    minutesValid &&
-    Number(minutes) > 0;
+    steps.some(
+      (step) =>
+        permitsDestinationZone(step.mode) &&
+        validMinutes(minutesOf(step)) &&
+        Number(minutesOf(step)) > 0
+    );
   useSaveShortcut(() => form.current?.requestSubmit(), !pending);
 
-  const save = (transfer?: UpdateItineraryBoundaryTransferRequest): void => {
+  const addStep = (): void => {
+    const id = nextStepId.current++;
+    setSteps((current) => [
+      ...current.map((step) => ({
+        ...step,
+        // The estimates describe the whole gap, not any individual step.
+        times: Object.fromEntries(
+          Object.entries(step.times).filter(([, time]) => !time.hint)
+        )
+      })),
+      { id, mode: "WALKING", times: {}, distance: "" }
+    ]);
+  };
+  const moveStep = (index: number, offset: -1 | 1): void => {
+    setSteps((current) => {
+      const reordered = [...current];
+      const target = index + offset;
+      [reordered[index], reordered[target]] = [
+        reordered[target],
+        reordered[index]
+      ];
+      return reordered;
+    });
+  };
+
+  const submitTransfer = (
+    requestedSteps?: ItineraryTransferStepDto[]
+  ): void => {
     setSaveError(undefined);
     void editing
       .save(
@@ -360,8 +542,9 @@ export function TransferEditor({
           ? {
               action: "transfer",
               toEntryId: target.to.entryId,
-              transfer: transfer && {
-                ...transfer,
+              transfer: requestedSteps && {
+                steps: requestedSteps,
+                note: note || undefined,
                 destinationZone: canChooseDestination
                   ? destinationZone.trim() || undefined
                   : undefined
@@ -371,11 +554,14 @@ export function TransferEditor({
               action: "alternative-transfer",
               alternativeId: target.alternative.alternativeId,
               direction: target.direction,
-              transfer
+              transfer: requestedSteps && {
+                ...requestedSteps[0],
+                note: note || undefined
+              }
             },
         (_saved, _recovery, applied) => {
           if (!applied) return;
-          onSaved(`${title} ${transfer ? "saved" : "removed"}.`);
+          onSaved(`${title} ${requestedSteps ? "saved" : "removed"}.`);
           onClose();
         }
       )
@@ -398,109 +584,100 @@ export function TransferEditor({
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!valid || pending) return;
-                save({
-                  mode,
-                  minutes: Number(minutes),
-                  note: note || undefined,
-                  distanceKm: distance ? Number(distance) : undefined
-                });
+                submitTransfer(
+                  steps.map((step) => ({
+                    mode: step.mode,
+                    minutes: Number(minutesOf(step)),
+                    distanceKm: step.distance
+                      ? Number(step.distance)
+                      : undefined
+                  }))
+                );
               }}
             >
-              <fieldset
-                className={classes.transferModeField}
-                aria-describedby={hint ? hintId : undefined}
-              >
-                <legend>
-                  <Text>Mode</Text>
-                </legend>
-                <div className={classes.transferModeChoices}>
-                  {shortcutModes.map((choice) => {
-                    const { label, Icon } = modes[choice];
-                    return (
-                      <Button
-                        key={choice}
-                        type="button"
-                        size="small"
-                        appearance={mode === choice ? "primary" : "secondary"}
-                        aria-pressed={mode === choice}
-                        disabled={!!pending}
-                        icon={<Icon />}
-                        onClick={() => setMode(choice)}
-                      >
-                        {label} {timeLabel(choice)}
-                      </Button>
-                    );
-                  })}
-                  <Menu checkedValues={{ mode: moreMode ? [moreMode] : [] }}>
-                    <MenuTrigger disableButtonEnhancement>
-                      <MenuButton
-                        type="button"
-                        size="small"
-                        appearance={moreMode ? "primary" : "secondary"}
-                        aria-pressed={!!moreMode}
-                        disabled={!!pending}
-                        icon={MoreIcon ? <MoreIcon /> : undefined}
-                      >
-                        {moreMode ? modes[moreMode].label : "More"}
-                      </MenuButton>
-                    </MenuTrigger>
-                    <MenuPopover>
-                      <MenuList>
-                        {moreModes.map((choice) => {
-                          const { label, Icon } = modes[choice];
-                          return (
-                            <MenuItemRadio
-                              key={choice}
-                              name="mode"
-                              value={choice}
-                              icon={<Icon />}
-                              secondaryContent={timeLabel(choice)}
-                              disabled={!!pending}
-                              onClick={() => setMode(choice)}
-                            >
-                              {label}
-                            </MenuItemRadio>
-                          );
-                        })}
-                      </MenuList>
-                    </MenuPopover>
-                  </Menu>
+              {steps.map((step, index) => {
+                const number = index + 1;
+                const fields = (
+                  <TransferStepFields
+                    step={step}
+                    disabled={!!pending}
+                    onChange={(changed) =>
+                      setSteps((current) =>
+                        current.map((item) =>
+                          item.id === changed.id ? changed : item
+                        )
+                      )
+                    }
+                  />
+                );
+                if (steps.length === 1)
+                  return (
+                    <div key={step.id} className={classes.noteForm}>
+                      {fields}
+                    </div>
+                  );
+                return (
+                  <Card
+                    key={step.id}
+                    appearance="outline"
+                    size="small"
+                    role="group"
+                    aria-label={`Step ${number}`}
+                  >
+                    <div className={classes.transferStepHeader}>
+                      <Text weight="semibold">Step {number}</Text>
+                      <div>
+                        <Button
+                          type="button"
+                          size="small"
+                          appearance="subtle"
+                          icon={<ArrowUp16Regular />}
+                          aria-label={`Move step ${number} up`}
+                          disabled={!!pending || index === 0}
+                          onClick={() => moveStep(index, -1)}
+                        />
+                        <Button
+                          type="button"
+                          size="small"
+                          appearance="subtle"
+                          icon={<ArrowDown16Regular />}
+                          aria-label={`Move step ${number} down`}
+                          disabled={!!pending || index === steps.length - 1}
+                          onClick={() => moveStep(index, 1)}
+                        />
+                        <Button
+                          type="button"
+                          size="small"
+                          appearance="subtle"
+                          icon={<Dismiss16Regular />}
+                          aria-label={`Remove step ${number}`}
+                          disabled={!!pending}
+                          onClick={() =>
+                            setSteps((current) =>
+                              current.filter(({ id }) => id !== step.id)
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                    {fields}
+                  </Card>
+                );
+              })}
+              {!boundary && (
+                <div>
+                  <Button
+                    type="button"
+                    size="small"
+                    appearance="secondary"
+                    icon={<Add16Regular />}
+                    disabled={!!pending}
+                    onClick={addStep}
+                  >
+                    Add step
+                  </Button>
                 </div>
-                {hint && <Caption1 id={hintId}>{hint}</Caption1>}
-              </fieldset>
-              <Field
-                label="Minutes"
-                required
-                validationMessage={
-                  minutes && !minutesValid
-                    ? "Enter non-negative whole minutes."
-                    : undefined
-                }
-              >
-                <Input
-                  inputMode="numeric"
-                  value={minutes}
-                  disabled={!!pending}
-                  onChange={(_event, { value }) =>
-                    setTimes({ ...times, [mode]: { minutes: value } })
-                  }
-                />
-              </Field>
-              <Field
-                label="Distance (km)"
-                validationMessage={
-                  !distanceValid
-                    ? "Enter a non-negative distance with up to three decimal places."
-                    : undefined
-                }
-              >
-                <Input
-                  inputMode="decimal"
-                  value={distance}
-                  disabled={!!pending}
-                  onChange={(_event, { value }) => setDistance(value)}
-                />
-              </Field>
+              )}
               {canChooseDestination && (
                 <ItineraryTimeZoneInput
                   label="Destination time zone"
@@ -546,7 +723,7 @@ export function TransferEditor({
               {pending?.recovery === "refresh" ? "Close" : "Cancel"}
             </Button>
             {existing && !pending && (
-              <Button onClick={() => save()}>Remove transfer</Button>
+              <Button onClick={() => submitTransfer()}>Remove transfer</Button>
             )}
             {pending?.recovery ? (
               <Button

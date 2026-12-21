@@ -3565,7 +3565,7 @@ function serveNightMuseum(
   server: Server,
   fromDate: string,
   toDate: string,
-  workingHours: WorkingHoursDto,
+  workingHours: WorkingHoursDto | undefined,
   hoursResponses: (MirageResponse | undefined)[] = []
 ): ItineraryFixture {
   boardHours.mockClear();
@@ -3780,17 +3780,25 @@ export const CorrectsOnlySaturdayBeforeSavingTheWeek: Story = {
       details.getByRole("button", { name: /^Closed$/ })
     ).toBeVisible();
     await user.click(details.getByRole("button", { name: "Saturday" }));
+    const inlineSaturday = within(
+      details.getByRole("group", { name: "Edit Saturday" })
+    );
+    const hours = inlineSaturday.getByRole("textbox", {
+      name: "Hours for Saturday"
+    });
+    await expect(hours).toHaveValue("09:00\u201323:00");
+    await user.clear(hours);
+    await user.type(hours, "09-12");
+    await chooseWorkingDayOption(
+      inlineSaturday,
+      canvasElement,
+      user,
+      "Opening details"
+    );
+
     const saturday = within(
       details.getByRole("group", { name: "Edit Saturday" })
     );
-    await expect(saturday.getByRole("textbox", { name: "Opens" })).toHaveValue(
-      "09:00"
-    );
-    const closes = saturday.getByRole("textbox", { name: "Closes" });
-    await expect(closes).toHaveValue("23:00");
-    await user.clear(closes);
-    await user.type(closes, "12:00");
-
     await user.click(
       saturday.getByRole("button", { name: "Options for Saturday" })
     );
@@ -3915,7 +3923,8 @@ export const CopiesSaturdayHoursToAClosedSunday: Story = {
     await user.click(card.getByTitle("Edit working hours"));
     await user.paste("Mon-Fri 09-17, Sat 10-12, 14-18 @17");
     await user.click(card.getByRole("button", { name: "Details" }));
-    await user.click(card.getByRole("button", { name: "Sunday" }));
+    await user.click(card.getByRole("button", { name: "More options" }));
+    await user.click(card.getByRole("button", { name: "Show all fields" }));
     const sunday = within(card.getByRole("group", { name: "Edit Sunday" }));
     await expect(sunday.getByText("Closed")).toBeVisible();
     await user.click(sunday.getByRole("button", { name: "Same as Sat" }));
@@ -4054,6 +4063,175 @@ const mondayClosedHours: WorkingHoursDto = {
   week: { ...dailyMuseumHours.week, MONDAY: { state: "CLOSED" } }
 };
 const mondayClosedLabel = "Mon Closed; Tue-Sun 09:00\u201317:00";
+
+export const SavesAClosureForTheTripWithoutChangingTheUsualWeek: Story = {
+  parameters: {
+    trip: {
+      ...ITINERARY_TRIP,
+      fromDate: "2098-12-28",
+      toDate: "2099-01-05"
+    },
+    configureTripServer: (server: Server) => {
+      const hours: WorkingHoursDto = {
+        ...mondayClosedHours,
+        season: {
+          coveredFrom: "2098-12-28",
+          coveredThrough: "2099-01-05",
+          effectiveFrom: "2099-01-01",
+          weekdays: { MONDAY: { periods: [{ opens: "10:00", closes: "18:00" }] } }
+        },
+        exceptions: {
+          "2099-01-03": { periods: [{ opens: "11:00", closes: "16:00" }] },
+          "2099-01-06": { state: "UNKNOWN" }
+        }
+      };
+      return serveNightMuseum(server, "2098-12-28", "2099-01-05", hours);
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const card = within(
+      (await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!
+    );
+    const closure = "Closed 28 Dec 2098 to 5 Jan 2099";
+
+    await user.click(card.getByTitle("Edit working hours"));
+    await user.paste("12-14");
+    await user.click(card.getByRole("button", { name: "Closed for this trip" }));
+    await expect(card.getByText(closure)).toBeVisible();
+    await expect(
+      card.getByText("Unsaved changes to the usual week will not be saved.")
+    ).toBeVisible();
+    await expect(
+      card.getByText(
+        "Saving this closure replaces the seasonal change from 1 Jan 2099 and the date exception for 3 Jan 2099."
+      )
+    ).toBeVisible();
+    await expect(boardHours).not.toHaveBeenCalled();
+    await user.click(card.getByRole("button", { name: "Back" }));
+    await expect(
+      card.getByText(/Saving the week keeps the seasonal change from 1 Jan 2099/)
+    ).toBeVisible();
+    await user.click(card.getByRole("button", { name: "Closed for this trip" }));
+    await user.click(card.getByRole("button", { name: "Save closure" }));
+    const savedClosure = `${closure} \u00b7 1 exception`;
+    await expect(await card.findByText(savedClosure)).toBeVisible();
+    const closed = { state: "CLOSED" } as const;
+    await expect(boardHours).toHaveBeenCalledWith({
+      workingHours: {
+        ...mondayClosedHours,
+        season: {
+          coveredFrom: "2098-12-28",
+          coveredThrough: "2099-01-05",
+          effectiveFrom: "2098-12-28",
+          weekdays: {
+            MONDAY: closed,
+            TUESDAY: closed,
+            WEDNESDAY: closed,
+            THURSDAY: closed,
+            FRIDAY: closed,
+            SATURDAY: closed,
+            SUNDAY: closed
+          }
+        },
+        exceptions: { "2099-01-06": { state: "UNKNOWN" } }
+      }
+    } satisfies UpdateTripAttractionWorkingHoursRequest);
+
+    await reopenTrip(canvas, user);
+    const reopened = within(
+      (await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!
+    );
+    await expect(reopened.getByText(savedClosure)).toBeVisible();
+    await expectNightMuseumWeekOnCard(
+      canvasElement,
+      reopened,
+      user,
+      mondayClosedLabel
+    );
+    await user.click(reopened.getByTitle("Edit working hours"));
+    await expect(
+      reopened.queryByRole("button", { name: "Closed for this trip" })
+    ).not.toBeInTheDocument();
+  }
+};
+
+export const SavesAOneDayClosureWithoutPriorWorkingHours: Story = {
+  parameters: {
+    trip: {
+      ...ITINERARY_TRIP,
+      fromDate: "2099-01-05",
+      toDate: "2099-01-05"
+    },
+    configureTripServer: (server: Server) =>
+      serveNightMuseum(server, "2099-01-05", "2099-01-05", undefined)
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const museum = await canvas.findByRole("link", { name: "Night Museum" });
+    const card = within(museum.closest("li")!);
+    await user.click(card.getByTitle("Add working hours"));
+    await user.click(card.getByRole("button", { name: "Closed for this trip" }));
+    await user.click(card.getByRole("button", { name: "Save closure" }));
+    await expect(await card.findByText("Closed 5 Jan 2099")).toBeVisible();
+    await expectNightMuseumWeekOnCard(
+      canvasElement,
+      card,
+      user,
+      "Daily Unknown"
+    );
+    await expect(visitDurationPuts).not.toHaveBeenCalled();
+  }
+};
+
+export const FlagsAnOvernightExceptionThatRunsIntoTheClosure: Story = {
+  parameters: {
+    trip: {
+      ...ITINERARY_TRIP,
+      fromDate: "2099-01-05",
+      toDate: "2099-01-06"
+    },
+    configureTripServer: (server: Server) =>
+      serveNightMuseum(server, "2099-01-05", "2099-01-06", {
+        ...dailyMuseumHours,
+        exceptions: {
+          "2099-01-04": { periods: [{ opens: "20:00", closes: "02:00" }] }
+        }
+      })
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const museum = await canvas.findByRole("link", { name: "Night Museum" });
+    const card = within(museum.closest("li")!);
+    await user.click(card.getByTitle("Edit working hours"));
+    const close = card.getByRole("button", { name: "Closed for this trip" });
+    await user.click(close);
+    await expect(
+      card.getByText(/The exception on 4 Jan 2099 has an overnight opening/)
+    ).toBeVisible();
+    await expect(
+      card.queryByRole("button", { name: "Save closure" })
+    ).not.toBeInTheDocument();
+    await expect(boardHours).not.toHaveBeenCalled();
+
+    await user.click(card.getByRole("button", { name: /^4 Jan 2099:/ }));
+    const day = within(card.getByRole("group", { name: "Edit 4 Jan 2099" }));
+    const closes = day.getByRole("textbox", { name: "Closes" });
+    await user.clear(closes);
+    await user.type(closes, "24:00");
+    await user.click(close);
+    await user.click(card.getByRole("button", { name: "Save closure" }));
+    await expect(
+      await card.findByText("Closed 5 Jan 2099 to 6 Jan 2099 \u00b7 1 exception")
+    ).toBeVisible();
+    await expect(
+      boardHours.mock.lastCall?.[0].workingHours.exceptions
+    ).toEqual({ "2099-01-04": { periods: [{ opens: "20:00", closes: "24:00" }] } });
+  }
+};
 
 export const SavesOneSeasonalChangeAcrossNewYear: Story = {
   parameters: {

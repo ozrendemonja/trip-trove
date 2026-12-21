@@ -31,15 +31,19 @@ import {
   type AttractionTimeField
 } from "../utils/AttractionTimes";
 import {
+  confirmedSeasonalClosure,
   describeDatedRules,
+  formatSeasonalClosure,
   formatWeekGroups,
+  formatHoursDate,
   formatWorkingWeek,
+  proposeSeasonalClosure,
   resolveDatedHoursDraft,
   resolveWorkingWeekDraft,
   unknownWeek,
   weekdayName,
   type DatedHours,
-  type WorkingWeek
+  type WorkingWeekDraft
 } from "../utils/WorkingHours";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
 import {
@@ -99,15 +103,19 @@ export function AttractionTimeEditor({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [weekView, setWeekView] = useState<WeekView>([]);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [weekDraft, setWeekDraft] = useState<WorkingWeek>();
+  const [weekDraft, setWeekDraft] = useState<WorkingWeekDraft>();
   const [datedHours, setDatedHours] = useState<DatedHours>(() => ({
     season: initialHours?.season ?? null,
     exceptions: initialHours?.exceptions ?? {}
   }));
+  const [reviewingClosure, setReviewingClosure] = useState(false);
+  const [checkingOvernight, setCheckingOvernight] = useState(false);
   const [noteAddition, setNoteAddition] = useState<string>();
   const reviewingNote = noteAddition !== undefined;
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
+  const closureButton = useRef<HTMLButtonElement>(null);
+  const saveClosureButton = useRef<HTMLButtonElement>(null);
   const additionRef = useRef<HTMLTextAreaElement>(null);
   const detailsId = useId();
   const optionsId = useId();
@@ -115,6 +123,10 @@ export function AttractionTimeEditor({
   const copy = attractionTimeCopy[field];
   const isHours = field === "working-hours";
   const emptyLine = !draft.trim() && !weekDraft;
+  const closure = confirmedSeasonalClosure(datedHours);
+  const proposal = isHours
+    ? proposeSeasonalClosure(datedHours, tripDates)
+    : undefined;
   const interpretation = interpretAttractionTime(field, draft, rankedHours);
   const suggestions =
     interpretation.kind === "suggestions" &&
@@ -171,6 +183,14 @@ export function AttractionTimeEditor({
     interpretation.kind === "suggestions" && draft.trim()
       ? "Choose a suggestion or finish the range."
       : undefined;
+  const proposedClosure =
+    proposal && "hours" in proposal ? proposal : undefined;
+  const closureHours =
+    proposedClosure && resolveDatedHoursDraft(proposedClosure.hours);
+
+  useLayoutEffect(() => {
+    if (reviewingClosure) saveClosureButton.current?.focus();
+  }, [reviewingClosure]);
 
   useLayoutEffect(() => {
     if (reviewingNote) {
@@ -235,6 +255,63 @@ export function AttractionTimeEditor({
       setCopyFeedback(unavailable);
     }
   };
+
+  if (reviewingClosure && proposedClosure && closureHours) {
+    return (
+      <div
+        className="attraction-time-editor"
+        role="group"
+        aria-label="Seasonal closure preview"
+        onKeyDownCapture={cancelOnEscape}
+      >
+        <Text block size={200} weight="semibold">
+          {formatSeasonalClosure(proposedClosure.hours.season)}
+        </Text>
+        {(weekDraft || draft !== initialDraft) && (
+          <Text block size={200}>
+            Unsaved changes to the usual week will not be saved.
+          </Text>
+        )}
+        {proposedClosure.replaces && (
+          <Text block size={200}>
+            Saving this closure replaces {proposedClosure.replaces}.
+          </Text>
+        )}
+        <div className="attraction-time-actions">
+          <Button
+            ref={saveClosureButton}
+            type="button"
+            size="small"
+            disabled={disabled}
+            onClick={() =>
+              onSave({
+                field: "working-hours",
+                workingHours: {
+                  week: savedHours?.week ?? unknownWeek,
+                  ...closureHours
+                }
+              })
+            }
+          >
+            Save closure
+          </Button>
+          <Button
+            type="button"
+            size="small"
+            onClick={() => {
+              setReviewingClosure(false);
+              requestAnimationFrame(() => closureButton.current?.focus());
+            }}
+          >
+            Back
+          </Button>
+          <Button type="button" size="small" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (reviewingNote && onSaveNote) {
     const addition = noteAddition.trim();
@@ -387,9 +464,21 @@ export function AttractionTimeEditor({
           )}
         </div>
       </Field>
-      {retainedRules && (
-        <Text block size={200}>
-          Saving the week keeps {retainedRules}.
+      {closure ? (
+        <Text block size={200} role="status">
+          {formatSeasonalClosure(closure)}
+        </Text>
+      ) : (
+        retainedRules && (
+          <Text block size={200}>
+            Saving the week keeps {retainedRules}.
+          </Text>
+        )
+      )}
+      {checkingOvernight && proposal && "overnightDate" in proposal && (
+        <Text block size={200} role="status" className="attraction-time-error">
+          The exception on {formatHoursDate(proposal.overnightDate)} has an
+          overnight opening into the trip. Edit it in More options first.
         </Text>
       )}
       {savedRules && !retainedRules && (value || suggestions.length > 0) && (
@@ -468,10 +557,10 @@ export function AttractionTimeEditor({
         >
           <WorkingWeekDetails
             week={detailsWeek}
-            groups={checkedWeek.groups}
-            issues={checkedWeek.issues}
+            resolution={checkedWeek}
             view={weekView}
             onSelect={setWeekView}
+            onSubmitKey={inputProps.onKeyDown}
             disabled={disabled}
             onChange={setWeekDraft}
           />
@@ -512,6 +601,26 @@ export function AttractionTimeEditor({
         <Button type="button" size="small" onClick={onCancel}>
           Cancel
         </Button>
+        {proposal && (
+          <Button
+            ref={closureButton}
+            type="button"
+            size="small"
+            appearance="subtle"
+            disabled={disabled || (!!proposedClosure && !closureHours)}
+            onClick={() => {
+              if ("overnightDate" in proposal) {
+                setCheckingOvernight(true);
+                setOptionsOpen(true);
+                return;
+              }
+              setCheckingOvernight(false);
+              setReviewingClosure(true);
+            }}
+          >
+            Closed for this trip
+          </Button>
+        )}
         {showingWeek && weekDraft && (
           <Button
             type="button"
@@ -603,7 +712,7 @@ export function AttractionTimeEditor({
           )}
           {canEditDatedHours && (
             <WorkingHoursOptions
-              week={week ?? storedWeek}
+              week={checkedWeek?.week ?? storedWeek}
               datedHours={datedHours}
               tripDates={tripDates}
               disabled={disabled}

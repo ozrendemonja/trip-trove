@@ -32,7 +32,8 @@ take priority over Secondary Spots; a star adds priority within a column.
 Use the **Star status** filter to show **Starred**, **Not starred** or **Any**.
 In Edit, use **Add star** or **Remove star** on the card.
 
-A card's working hours describe its usual week, not a particular visit.
+A card's working hours describe its usual week and any trip-specific rules,
+not a particular visit. A seasonal closure shows its confirmed dates.
 When the whole description does not fit, the card shows a summary with any
 seasonal change date and the number of date exceptions. Select the hours to
 see the full week, confirmed dates and exceptions.
@@ -101,14 +102,21 @@ or **Cancel** to discard the draft. Clear the input to see suggestions
 again; use **Remove working hours** or **Remove visit duration** to delete
 a saved value.
 
-For working hours, open **Details** to start with a blank week or check a
-line such as `Mon-Sat 09-17`. Select a day to change only that day, or the
-hours on the right to edit all matching days together. **Closed** means
-no opening starts that day; **Unknown** means no hours were supplied.
-Use **Same as Sat** to copy Saturday's openings and last admissions, or
-**+ Hours** to start when no day has hours yet. Choose **More options**
-then **Show all fields** to edit all seven days. **Undo day edits** restores
-the original line. **Save** applies the whole week.
+For an attraction that is closed while you are travelling, choose **Closed
+for this trip** and **Save closure**. This records a seasonal closure for the
+current trip dates without changing the usual week or marking the attraction
+permanently closed. Review any rules that will be replaced before saving.
+Changing the trip dates does not extend the saved closure.
+
+Open **Details** to check the week or start with a blank one. Select a weekday
+and type its hours beside it, for example `09-12, 14-18 @17`. **Closed** means
+no opening starts that day; **Unknown** means no hours were supplied. The
+day's options include **Opening details** for individual clocks and **Same as
+Sat** when Saturday's hours can be copied. Select the hours on the right to
+edit all matching days together, or use **More options > Show all fields**.
+Those rows show **Same as Sat** or **+ Hours** directly for closed or unknown
+days.
+**Undo day edits** restores the original line. **Save** applies the whole week.
 
 A line containing both facts, such as `45 min · 09-17`, does not save.
 Keep only the active fact in the draft, then confirm it. You can restore

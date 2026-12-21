@@ -46,6 +46,7 @@ const hourExamples = [
   { label: openAllDay, value: openAllDay }
 ];
 const durationExamples = [
+  { label: "5 min", value: "5m" },
   { label: "15 min", value: "15m" },
   { label: "30 min", value: "30m" },
   { label: "45 min", value: "45m" },

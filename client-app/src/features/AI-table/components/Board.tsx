@@ -24,7 +24,8 @@ import {
   MessageBarBody,
   Select,
   Spinner,
-  Text
+  Text,
+  useEventCallback
 } from "@fluentui/react-components";
 import {
   ArrowClockwise20Regular,
@@ -585,6 +586,9 @@ const Board: React.FC<BoardProps> = ({
     (filters.stable === "any" || (filters.stable === "true") === task.stable) &&
     (filters.category === "any" || filters.category === task.category);
 
+  const isShown = (task: Attraction): boolean =>
+    task.id === revealedAttractionId || matchesFilters(task);
+
   const onDragStart = useCallback(
     (colId: string, attractionId: number) => (e: React.DragEvent) => {
       if (isPlanningBlocked()) {
@@ -874,24 +878,41 @@ const Board: React.FC<BoardProps> = ({
     ]
   );
 
-  const editAttractionTime = (
-    task: Attraction,
-    change: AttractionTimeEdit
-  ): boolean => {
-    if (change.field === "working-hours") {
-      const { workingHours } = change;
+  const updateAttractionNote = useEventCallback(
+    (task: Attraction, note: string) =>
+      editAttraction(
+        task,
+        { type: "note", attractionId: task.id, note: note || null },
+        `Trip note: ${note || "(empty)"}`
+      )
+  );
+
+  const toggleMustVisit = useEventCallback((task: Attraction) =>
+    editAttraction(
+      task,
+      { type: "must-visit", attractionId: task.id, mustVisit: !task.mustVisit },
+      starActionLabel(task.mustVisit)
+    )
+  );
+
+  const editAttractionTime = useEventCallback(
+    (task: Attraction, change: AttractionTimeEdit): boolean => {
+      if (change.field === "working-hours") {
+        const { workingHours } = change;
+        return editAttraction(
+          task,
+          { type: change.field, attractionId: task.id, workingHours },
+          `Working hours: ${formatWeeklyHours(workingHours) || "(empty)"}`
+        );
+      }
+      const { visitDuration } = change;
       return editAttraction(
         task,
-        { type: change.field, attractionId: task.id, workingHours },
-        `Working hours: ${formatWeeklyHours(workingHours) || "(empty)"}`
+        { type: change.field, attractionId: task.id, visitDuration },
+        `Visit duration: ${formatVisitDuration(visitDuration) || "(empty)"}`
       );
     }
-    return editAttraction(
-      task,
-      { type: change.field, attractionId: task.id, visitDuration: change.visitDuration },
-      `Visit duration: ${formatVisitDuration(change.visitDuration) || "(empty)"}`
-    );
-  };
+  );
 
   const toggleAttractionPermanentlyClosed = useCallback(
     (attractionId: number, isClosed: boolean) => {
@@ -1527,28 +1548,31 @@ const Board: React.FC<BoardProps> = ({
     setCities((previous) => withoutAttractions(previous, ids));
   };
 
-  const previewAttractionRemoval = (attractionId: number): void => {
-    const task = indexBoard(cities).get(attractionId)?.task;
-    if (!task || isPlanningBlocked()) return;
-    openRemovalPreview({
-      operation: "remove",
-      name: task.name,
-      attractionIds: [attractionId],
-      draftOnly: isPrepare && !savedAttractionIdsRef.current.has(attractionId),
-      apply: (selection) =>
-        removeAttractions(
-          [
-            {
-              type: "remove",
-              attractionId,
-              itineraryRemoval: itineraryRemovalFor(selection)
-            }
-          ],
-          task.name,
-          `Remove ${task.name} from trip`
-        )
-    });
-  };
+  const previewAttractionRemoval = useEventCallback(
+    (attractionId: number): void => {
+      const task = indexBoard(cities).get(attractionId)?.task;
+      if (!task || isPlanningBlocked()) return;
+      openRemovalPreview({
+        operation: "remove",
+        name: task.name,
+        attractionIds: [attractionId],
+        draftOnly:
+          isPrepare && !savedAttractionIdsRef.current.has(attractionId),
+        apply: (selection) =>
+          removeAttractions(
+            [
+              {
+                type: "remove",
+                attractionId,
+                itineraryRemoval: itineraryRemovalFor(selection)
+              }
+            ],
+            task.name,
+            `Remove ${task.name} from trip`
+          )
+      });
+    }
+  );
 
   const previewCityRemoval = (city: TouristDestination): void => {
     if (isPlanningBlocked()) return;
@@ -1574,9 +1598,34 @@ const Board: React.FC<BoardProps> = ({
     });
   };
 
+  const starChange =
+    planning.feedback?.proposal.changes[0]?.type === "must-visit";
+  const savingStar = starChange && planning.feedback?.state === "saving";
+  const editLock = savingStar
+    ? "star-save"
+    : planning.blocked
+      ? "blocked"
+      : undefined;
+  const hasFeedbackHost = cities.some(
+    (city) =>
+      !collapsedByCity[city.name] &&
+      city.columns.some((column) =>
+        column.tasks.some(
+          (task) =>
+            isShown(task) &&
+            planning.feedback?.proposal.subjectIds.includes(task.id)
+        )
+      )
+  );
+  const showBadge =
+    boardMode === "edit" &&
+    (savingStar ||
+      (planning.feedback?.state === "saved" &&
+        (starChange || hasFeedbackHost)));
   const markedChange = planning.feedback ? (
     <MarkedPlanningChange
       feedback={planning.feedback}
+      asBadge={showBadge}
       onReload={() =>
         void (isPrepare ? inspectSavedPlanning() : planning.reload())
       }
@@ -1584,17 +1633,6 @@ const Board: React.FC<BoardProps> = ({
       onReviewRemoval={removalRejection ? reviewRejectedRemoval : undefined}
     />
   ) : null;
-  const hasFeedbackHost = cities.some(
-    (city) =>
-      !collapsedByCity[city.name] &&
-      city.columns.some((column) =>
-        column.tasks.some(
-          (task) =>
-            matchesFilters(task) &&
-            planning.feedback?.proposal.subjectIds.includes(task.id)
-        )
-      )
-  );
 
   if (boardMode === "itinerary") return markedChange;
 
@@ -1685,7 +1723,7 @@ const Board: React.FC<BoardProps> = ({
             onClick={() => void refreshBoard()}
           />
         )}
-        {planning.blocked && (
+        {editLock === "blocked" && (
           <Text size={200}>
             {planning.feedback?.state === "saving"
               ? "Saving a planning change. Further edits wait."
@@ -1705,6 +1743,7 @@ const Board: React.FC<BoardProps> = ({
         >
           <span className="board-filters-label">Filters on demand</span>
         </Button>
+        {!hasFeedbackHost && showBadge && markedChange}
         {isPlanMode && plan && (
           <Caption1 role="status" className="board-plan-summary">
             <Caption1Strong className="board-plan-summary-scheduled">
@@ -1789,7 +1828,7 @@ const Board: React.FC<BoardProps> = ({
           </div>
         )}
       </div>
-      {!hasFeedbackHost && markedChange}
+      {!hasFeedbackHost && !showBadge && markedChange}
       {cities.map((city) => {
         // Check if all attractions are in the excluded column (last column)
         const excludedColumn = city.columns.find(
@@ -1839,11 +1878,7 @@ const Board: React.FC<BoardProps> = ({
                 {city.columns.map((col) => {
                   const showPlaceholder =
                     dragState && dragUI.overColumnId === col.id;
-                  // Apply filtering to tasks
-                  const filteredTasks = col.tasks.filter(
-                    (task) =>
-                      task.id === revealedAttractionId || matchesFilters(task)
-                  );
+                  const filteredTasks = col.tasks.filter(isShown);
                   return (
                     <div
                       key={col.id}
@@ -1871,31 +1906,11 @@ const Board: React.FC<BoardProps> = ({
                         }
                         columnId={col.id}
                         locationHint={city.name}
-                        onUpdateNote={(_column, index, note) =>
-                          editAttraction(
-                            filteredTasks[index],
-                            {
-                              type: "note",
-                              attractionId: filteredTasks[index].id,
-                              note: note || null
-                            },
-                            `Trip note: ${note || "(empty)"}`
-                          )
-                        }
+                        onUpdateNote={updateAttractionNote}
                         rankedHours={rankedHours}
                         tripDates={tripDates}
                         onUpdateTime={editAttractionTime}
-                        onToggleMustVisit={(_column, index) =>
-                          editAttraction(
-                            filteredTasks[index],
-                            {
-                              type: "must-visit",
-                              attractionId: filteredTasks[index].id,
-                              mustVisit: !filteredTasks[index].mustVisit
-                            },
-                            starActionLabel(filteredTasks[index].mustVisit)
-                          )
-                        }
+                        onToggleMustVisit={toggleMustVisit}
                         onTogglePermanentlyClosed={
                           isPrepare
                             ? toggleAttractionPermanentlyClosed
@@ -1906,7 +1921,7 @@ const Board: React.FC<BoardProps> = ({
                         upsertAttractions={upsertAttractions}
                         detailControls={detailControls}
                         removeControls={removeControls}
-                        planningDisabled={planning.blocked}
+                        editLock={editLock}
                         correction={correction}
                         planStatusFor={
                           isPlanMode ? plan?.forAttraction : undefined
@@ -1920,7 +1935,7 @@ const Board: React.FC<BoardProps> = ({
                         }
                         reviewMode={reviewMode}
                         reviewStates={reviewStates}
-                        onReviewChange={changeReview}
+                        onReviewChange={reviewMode ? changeReview : undefined}
                         visitHistory={visitHistory}
                       />
                     </div>

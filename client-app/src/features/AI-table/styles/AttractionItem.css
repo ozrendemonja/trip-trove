@@ -187,6 +187,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Leave room for the star when a name fills the line. */
+.board-edit-plan-layout .attraction-line > .attraction-name:not(.must-visit) {
+  max-inline-size: calc(100% - 1em - var(--spacingHorizontalXS));
+}
+
 .board-edit-plan-layout .attraction-visit-history,
 .board-edit-plan-layout .visit-history-badge {
   min-width: 0;

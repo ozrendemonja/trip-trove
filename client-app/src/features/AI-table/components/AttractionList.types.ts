@@ -1,4 +1,8 @@
-import type { LocationResponse, VisitDurationDto, WorkingHoursDto } from "../../../clients/manager";
+import type {
+  LocationResponse,
+  VisitDurationDto,
+  WorkingHoursDto
+} from "../../../clients/manager";
 import type { Rating, TripDates } from "../../my-trip/domain/Trip.types";
 import type { VisitHistoryMap } from "../utils/Mapper";
 import type { ReactNode } from "react";
@@ -65,18 +69,18 @@ export interface AttractionListProps {
   onDragStart: (attractionId: number) => (e: React.DragEvent) => void;
   columnId: string;
   locationHint?: string; // city name or region name
-  onUpdateNote: (columnId: string, index: number, newNote: string) => boolean;
+  onUpdateNote: (attraction: Attraction, newNote: string) => boolean;
   rankedHours: readonly string[];
   tripDates?: TripDates;
   onUpdateTime: (attraction: Attraction, edit: AttractionTimeEdit) => boolean;
-  onToggleMustVisit?: (columnId: string, index: number) => void;
+  onToggleMustVisit?: (attraction: Attraction) => void;
   onTogglePermanentlyClosed?: (attractionId: number, isClosed: boolean) => void;
   onDeleteTask?: (attractionId: number) => void;
   updateById?: (attractionId: number, partial: Partial<Attraction>) => void; // optional helper
   upsertAttractions?: (columnId: string, newAttractions: Attraction[]) => void; // optional batch merge
   detailControls: BoardEditControlMode;
   removeControls: BoardEditControlMode;
-  planningDisabled?: boolean;
+  editLock?: "star-save" | "blocked";
   correction?: AttractionCorrection & { attractionId: number };
   planStatusFor?: (attractionId: number) => PlanAttractionStatus | undefined;
   renderPlanningFeedback?: (attractionId: number) => ReactNode;

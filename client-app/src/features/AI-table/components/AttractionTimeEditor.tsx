@@ -1,9 +1,12 @@
 import {
+  createContext,
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
+  type ComponentProps,
   type KeyboardEvent,
   type ReactElement
 } from "react";
@@ -52,12 +55,26 @@ import {
   type WeekView
 } from "./WorkingWeekDetails";
 import { WorkingHoursOptions } from "./WorkingHoursOptions";
+import { BoardEditField } from "./BoardEditButton";
+
+export const RankedHoursContext = createContext<readonly string[]>([]);
+
+export function TimeEditButton(
+  props: ComponentProps<typeof Button>
+): ReactElement {
+  return (
+    <BoardEditField>
+      <Button {...props} />
+    </BoardEditField>
+  );
+}
 
 export const attractionTimeCopy = {
   "working-hours": {
     label: "Working hours",
     suggestions: "Suggested working hours",
-    invalid: "Enter complete opening ranges and resolve any conflicting days, for example Tue-Sun 09:00-17:00.",
+    invalid:
+      "Enter complete opening ranges and resolve any conflicting days, for example Tue-Sun 09:00-17:00.",
     remove: "Remove working hours"
   },
   "visit-time": {
@@ -74,7 +91,6 @@ interface Props {
   hasSavedValue: boolean;
   initialHours?: WorkingHoursDto | null;
   savedHours?: WorkingHoursDto;
-  rankedHours: readonly string[];
   tripDates?: TripDates;
   tripNote: string;
   disabled?: boolean;
@@ -89,7 +105,6 @@ export function AttractionTimeEditor({
   hasSavedValue,
   initialHours,
   savedHours,
-  rankedHours,
   tripDates,
   tripNote,
   disabled,
@@ -127,6 +142,7 @@ export function AttractionTimeEditor({
   const proposal = isHours
     ? proposeSeasonalClosure(datedHours, tripDates)
     : undefined;
+  const rankedHours = useContext(RankedHoursContext);
   const interpretation = interpretAttractionTime(field, draft, rankedHours);
   const suggestions =
     interpretation.kind === "suggestions" &&
@@ -357,14 +373,14 @@ export function AttractionTimeEditor({
           </div>
         )}
         <div className="attraction-time-actions">
-          <Button
+          <TimeEditButton
             type="button"
             size="small"
             disabled={disabled || !addition}
             onClick={() => onSaveNote(proposedNote)}
           >
             Append to trip note
-          </Button>
+          </TimeEditButton>
           <Button
             type="button"
             size="small"
@@ -387,7 +403,7 @@ export function AttractionTimeEditor({
       aria-label={copy.suggestions}
     >
       {suggestions.map(({ label, value: suggestedValue }) => (
-        <Button
+        <TimeEditButton
           key={suggestedValue}
           type="button"
           size="small"
@@ -397,7 +413,7 @@ export function AttractionTimeEditor({
           onClick={() => saveSuggestion(suggestedValue)}
         >
           {label}
-        </Button>
+        </TimeEditButton>
       ))}
     </div>
   );
@@ -430,40 +446,44 @@ export function AttractionTimeEditor({
       aria-label={`${copy.label} draft`}
       onKeyDownCapture={cancelOnEscape}
     >
-      <Field
-        size="small"
-        hint={hint}
-        validationState={validationMessage && !invalid ? "warning" : undefined}
-        validationMessage={validationMessage}
-      >
-        <div className="attraction-time-input-row">
-          {isHours ? (
-            <>
-              <Clock16Regular className="working-hours-icon" />
-              <Textarea
-                {...inputProps}
-                size="medium"
-                rows={1}
-                placeholder="Type or paste working hours"
+      <BoardEditField>
+        <Field
+          size="small"
+          hint={hint}
+          validationState={
+            validationMessage && !invalid ? "warning" : undefined
+          }
+          validationMessage={validationMessage}
+        >
+          <div className="attraction-time-input-row">
+            {isHours ? (
+              <>
+                <Clock16Regular className="working-hours-icon" />
+                <Textarea
+                  {...inputProps}
+                  size="medium"
+                  rows={1}
+                  placeholder="Type or paste working hours"
+                />
+              </>
+            ) : (
+              <Input {...inputProps} size="small" placeholder={copy.label} />
+            )}
+            {inputValue && (
+              <Button
+                type="button"
+                size="small"
+                appearance="subtle"
+                icon={<Dismiss16Regular />}
+                aria-label="Clear input and show examples"
+                title="Clear input and show examples"
+                disabled={disabled}
+                onClick={() => replaceDraft("")}
               />
-            </>
-          ) : (
-            <Input {...inputProps} size="small" placeholder={copy.label} />
-          )}
-          {inputValue && (
-            <Button
-              type="button"
-              size="small"
-              appearance="subtle"
-              icon={<Dismiss16Regular />}
-              aria-label="Clear input and show examples"
-              title="Clear input and show examples"
-              disabled={disabled}
-              onClick={() => replaceDraft("")}
-            />
-          )}
-        </div>
-      </Field>
+            )}
+          </div>
+        </Field>
+      </BoardEditField>
       {closure ? (
         <Text block size={200} role="status">
           {formatSeasonalClosure(closure)}
@@ -578,7 +598,7 @@ export function AttractionTimeEditor({
             Review for trip note
           </Button>
         )}
-        <Button
+        <TimeEditButton
           type="button"
           size="small"
           className="attraction-time-confirm"
@@ -597,7 +617,7 @@ export function AttractionTimeEditor({
               {value}
             </Text>
           )}
-        </Button>
+        </TimeEditButton>
         <Button type="button" size="small" onClick={onCancel}>
           Cancel
         </Button>
@@ -669,7 +689,7 @@ export function AttractionTimeEditor({
           />
         )}
         {hasSavedValue && emptyLine && (
-          <Button
+          <TimeEditButton
             type="button"
             size="small"
             appearance="subtle"
@@ -684,7 +704,7 @@ export function AttractionTimeEditor({
             }
           >
             {copy.remove}
-          </Button>
+          </TimeEditButton>
         )}
       </div>
       {savedRules && emptyLine && (

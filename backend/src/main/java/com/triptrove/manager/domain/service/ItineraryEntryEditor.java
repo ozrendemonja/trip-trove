@@ -873,7 +873,7 @@ public class ItineraryEntryEditor {
             return;
         }
         if (!review.confirmsPreview() && transfer.sameJourney(saved)) {
-            from.entry().changeOutgoingTransfer(transfer);
+            entries.saveOutgoingTransfer(from.entry(), transfer);
             return;
         }
         if (review.confirmsPreview() || ItineraryZonePlanner.choosesZone(saved) || ItineraryZonePlanner.choosesZone(transfer)) {
@@ -883,7 +883,7 @@ public class ItineraryEntryEditor {
         var pushed = pushFollowingEntries(route, from, timing, otherMainPathDays(itinerary, path),
                 ItineraryTimingIssue.ENTRY, transfer);
         ItineraryAlternativePlanner.requireValid(itinerary, pushed);
-        from.entry().changeOutgoingTransfer(transfer);
+        entries.saveOutgoingTransfer(from.entry(), transfer);
         pushed.forEach(ItineraryEntry::changeTiming);
     }
 
@@ -915,19 +915,23 @@ public class ItineraryEntryEditor {
         if (review.confirmsPreview() || ItineraryZonePlanner.choosesZone(from.entry().getOutgoingTransfer())) {
             applyTransferZonePlan(itinerary, from, null, tripId, review);
         } else {
-            from.entry().changeOutgoingTransfer(null);
+            from.entry().clearOutgoingTransfer();
         }
     }
 
-    private static void applyTransferZonePlan(List<ItineraryTimingEditSummary> itinerary, ItineraryTimingEditSummary from,
-                                              ItineraryTransfer replacement, long tripId, ItineraryZoneReview review) {
+    private void applyTransferZonePlan(List<ItineraryTimingEditSummary> itinerary, ItineraryTimingEditSummary from,
+                                       ItineraryTransfer replacement, long tripId, ItineraryZoneReview review) {
         var route = ItineraryZonePlanner.routeOrder(itinerary);
         var transfers = new HashMap<ItineraryEntry, ItineraryTransfer>();
         transfers.put(from.entry(), replacement);
         var zone = from.itineraryZone();
         var timings = ItineraryZonePlanner.plan(route, route, Map.of(), transfers, zone, zone, review,
                 "transfer:" + tripId + ":" + from.entry().getId() + ":" + replacement);
-        from.entry().changeOutgoingTransfer(replacement);
+        if (replacement == null) {
+            from.entry().clearOutgoingTransfer();
+        } else {
+            entries.saveOutgoingTransfer(from.entry(), replacement);
+        }
         timings.forEach(ItineraryEntry::changeInheritedTiming);
     }
 
@@ -1053,7 +1057,7 @@ public class ItineraryEntryEditor {
             ItineraryTransferRemovalSummary.requireListed(disconnected, transfersToRemove);
         }
         if (entryForRemoval.incomingTransferFromEntry() != null) {
-            entryForRemoval.incomingTransferFromEntry().changeOutgoingTransfer(null);
+            entryForRemoval.incomingTransferFromEntry().clearOutgoingTransfer();
         }
         if (entryForRemoval.lastCheckedAt() != null) {
             removals.save(new ItineraryEntryRemoval(tripId, entryForRemoval.entry().getTiming().date(),
@@ -1193,7 +1197,7 @@ public class ItineraryEntryEditor {
                 .collect(Collectors.toSet());
         remaining.stream().map(ItineraryTimingEditSummary::entry)
                 .filter(entry -> departureIds.contains(entry.getId()))
-                .forEach(entry -> entry.changeOutgoingTransfer(null));
+                .forEach(ItineraryEntry::clearOutgoingTransfer);
     }
 
     private static void connectNeighbours(Map<Long, Long> neighbours, List<ItineraryTimingEditSummary> path) {

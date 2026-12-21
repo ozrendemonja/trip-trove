@@ -1,0 +1,169 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0037-store-itinerary-transfer-steps-as-rows
+      author: trip-trove
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE itinerary_transfer_step (
+                from_entry_id BIGINT NOT NULL REFERENCES itinerary_entry(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL CHECK (position > 0),
+                mode VARCHAR(255) NOT NULL CHECK (mode IN ('WALKING', 'METRO', 'BUS', 'TRAM', 'TRAIN', 'CAR', 'BOAT', 'FLIGHT')),
+                minutes INTEGER NOT NULL CHECK (minutes >= 0),
+                distance_km NUMERIC(12, 3) CHECK (distance_km >= 0 AND distance_km <> 'NaN'::numeric),
+                PRIMARY KEY (from_entry_id, position)
+              );
+              INSERT INTO itinerary_transfer_step (from_entry_id, position, mode, minutes, distance_km)
+              SELECT entry.id, 1, entry.transfer_mode, entry.transfer_minutes, entry.transfer_distance_km
+              FROM itinerary_entry entry
+              WHERE entry.transfer_to_entry_id IS NOT NULL;
+              ALTER TABLE itinerary_entry
+                DROP CONSTRAINT itinerary_transfer_fields_check,
+                DROP CONSTRAINT itinerary_transfer_destination_zone_check,
+                DROP CONSTRAINT itinerary_transfer_distance_check,
+                DROP COLUMN transfer_mode,
+                DROP COLUMN transfer_minutes,
+                DROP COLUMN transfer_distance_km,
+                ADD CONSTRAINT itinerary_transfer_fields_check CHECK (
+                  (transfer_to_entry_id IS NULL AND transfer_note IS NULL AND transfer_destination_zone IS NULL)
+                  OR (transfer_to_entry_id IS NOT NULL AND transfer_to_entry_id <> id)
+                );
+        - sql:
+            splitStatements: false
+            sql: |
+              -- Disconnecting a transfer also clears its steps when the departure entry is retained.
+              CREATE FUNCTION clear_itinerary_transfer_steps() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+              BEGIN
+                DELETE FROM itinerary_transfer_step WHERE from_entry_id = OLD.id;
+                RETURN NULL;
+              END
+              $$;
+        - sql:
+            sql: |
+              CREATE TRIGGER itinerary_transfer_disconnected AFTER UPDATE OF transfer_to_entry_id ON itinerary_entry
+              FOR EACH ROW WHEN (OLD.transfer_to_entry_id IS NOT NULL AND NEW.transfer_to_entry_id IS NULL)
+              EXECUTE FUNCTION clear_itinerary_transfer_steps();
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE FUNCTION validate_itinerary_transfer_steps() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+              DECLARE
+                departures BIGINT[];
+                invalid_departure BIGINT;
+              BEGIN
+                IF TG_TABLE_NAME = 'itinerary_entry' THEN
+                  departures := ARRAY[NEW.id];
+                ELSE
+                  departures := ARRAY[OLD.from_entry_id, NEW.from_entry_id];
+                END IF;
+
+                SELECT entry.id INTO invalid_departure
+                FROM itinerary_entry entry
+                CROSS JOIN LATERAL (
+                  SELECT count(*) AS step_count, COALESCE(max(step.position), 0) AS last_position,
+                    bool_or(step.minutes > 0 AND step.mode IN ('BUS', 'TRAIN', 'CAR', 'BOAT', 'FLIGHT')) AS zone_allowed
+                  FROM itinerary_transfer_step step WHERE step.from_entry_id = entry.id
+                ) sequence
+                WHERE entry.id = ANY(departures)
+                  AND ((entry.transfer_to_entry_id IS NOT NULL) <> (sequence.step_count > 0)
+                    OR sequence.last_position <> sequence.step_count
+                    OR (entry.transfer_destination_zone IS NOT NULL AND sequence.zone_allowed IS NOT TRUE))
+                LIMIT 1;
+
+                IF invalid_departure IS NOT NULL THEN
+                  RAISE EXCEPTION 'Invalid transfer steps for itinerary entry %', invalid_departure
+                    USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NULL;
+              END
+              $$;
+        - sql:
+            sql: |
+              CREATE CONSTRAINT TRIGGER itinerary_entry_new_transfer_check AFTER INSERT ON itinerary_entry
+              DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.transfer_to_entry_id IS NOT NULL)
+              EXECUTE FUNCTION validate_itinerary_transfer_steps();
+              CREATE CONSTRAINT TRIGGER itinerary_entry_changed_transfer_check
+              AFTER UPDATE OF transfer_to_entry_id, transfer_destination_zone ON itinerary_entry
+              DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (
+                OLD.transfer_to_entry_id IS DISTINCT FROM NEW.transfer_to_entry_id
+                OR OLD.transfer_destination_zone IS DISTINCT FROM NEW.transfer_destination_zone
+              )
+              EXECUTE FUNCTION validate_itinerary_transfer_steps();
+              CREATE CONSTRAINT TRIGGER itinerary_transfer_step_sequence_check
+              AFTER INSERT OR UPDATE OR DELETE ON itinerary_transfer_step
+              DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+              EXECUTE FUNCTION validate_itinerary_transfer_steps();
+        - sql:
+            splitStatements: false
+            sql: |
+              -- Keep the existing check context for migrated single-step transfers.
+              CREATE OR REPLACE FUNCTION itinerary_check_context(trip_id BIGINT, itinerary_zone TEXT, checked_at TIMESTAMPTZ)
+              RETURNS TEXT LANGUAGE sql STABLE AS $$
+                SELECT encode(sha256(convert_to((jsonb_build_array(
+                    trip.id, trip.trip_start_date, trip.trip_end_date, itinerary_zone, checked_at AT TIME ZONE 'UTC',
+                    (SELECT jsonb_agg(jsonb_build_array(
+                        entry.id, entry.date, entry.path_position, entry.zone_id, entry.start_time,
+                        entry.second_start_occurrence, entry.planned_minutes, entry.fixed_start,
+                        entry.start_changed_since_check, entry.planned_length_changed_since_check,
+                        entry.fixed_start_changed_since_check, entry.moved_since_check, entry.following_starts_pushed_since_check,
+                        a.watched_source_versions, item.watched_source_versions
+                    ) || CASE WHEN entry.group_changed_since_check THEN '[true]'::jsonb ELSE '[]'::jsonb END
+                      || CASE WHEN entry.item_kind IS NOT NULL
+                        THEN jsonb_build_array(entry.item_kind, entry.item_name, entry.item_note, entry.item_changed_since_check)
+                        ELSE '[]'::jsonb END
+                      || CASE WHEN entry.item_kind = 'TRANSPORT'
+                        THEN jsonb_build_array(entry.transport_mode, entry.transport_origin, entry.transport_destination)
+                        ELSE '[]'::jsonb END
+                      || CASE WHEN transfer.steps IS NOT NULL
+                        THEN jsonb_build_array(entry.transfer_to_entry_id, transfer.steps,
+                            entry.transfer_note, entry.transfer_changed_since_check)
+                        WHEN entry.transfer_to_entry_id IS NOT NULL OR entry.transfer_changed_since_check
+                        THEN jsonb_build_array(entry.transfer_to_entry_id, transfer.first_mode,
+                            transfer.first_minutes, entry.transfer_note, entry.transfer_changed_since_check)
+                        ELSE '[]'::jsonb END ORDER BY entry.id)
+                    FROM itinerary_entry entry
+                    LEFT JOIN trip_attraction item ON item.trip_id = entry.trip_id AND item.attraction_id = entry.attraction_id
+                    LEFT JOIN attraction a ON a.id = entry.attraction_id
+                    LEFT JOIN LATERAL (
+                      SELECT max(step.mode) FILTER (WHERE step.position = 1) AS first_mode,
+                        max(step.minutes) FILTER (WHERE step.position = 1) AS first_minutes,
+                        CASE WHEN count(*) > 1 THEN
+                          jsonb_agg(jsonb_build_array(step.mode, step.minutes, step.distance_km) ORDER BY step.position)
+                        END AS steps
+                      FROM itinerary_transfer_step step WHERE step.from_entry_id = entry.id
+                    ) transfer ON entry.transfer_to_entry_id IS NOT NULL
+                    WHERE entry.trip_id = trip.id),
+                    (SELECT max(removal.id) FROM itinerary_entry_removal removal WHERE removal.trip_id = trip.id)
+                ) || COALESCE((
+                    SELECT jsonb_build_array(jsonb_agg(jsonb_build_array(
+                        member.host_entry_id, member.attraction_id, member.member_position, member.contribution_minutes,
+                        a.watched_source_versions, item.watched_source_versions
+                    ) ORDER BY member.host_entry_id, member.member_position))
+                    FROM itinerary_grouped_attraction member
+                    JOIN trip_attraction item ON item.trip_id = member.trip_id AND item.attraction_id = member.attraction_id
+                    JOIN attraction a ON a.id = member.attraction_id
+                    WHERE member.trip_id = trip.id
+                    HAVING count(*) > 0
+                ), '[]'::jsonb))::text, 'UTF8')), 'hex')
+                FROM trip WHERE trip.id = $1
+              $$;
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE OR REPLACE FUNCTION itinerary_transfer_distance_check_context(trip_id BIGINT, itinerary_zone TEXT,
+                    checked_at TIMESTAMPTZ, dates_changed BOOLEAN)
+              RETURNS TEXT LANGUAGE sql STABLE AS $$
+                SELECT CASE WHEN distances IS NULL THEN context
+                  ELSE encode(sha256(convert_to(context || ':transfer-distances:' || distances::text, 'UTF8')), 'hex') END
+                FROM itinerary_boundary_check_context($1, $2, $3, $4) AS context
+                CROSS JOIN LATERAL (
+                  SELECT jsonb_agg(jsonb_build_array(entry.id, step.distance_km) ORDER BY entry.id) AS distances
+                  FROM itinerary_entry entry
+                  JOIN itinerary_transfer_step step ON step.from_entry_id = entry.id AND step.position = 1
+                  WHERE entry.trip_id = $1 AND step.distance_km IS NOT NULL
+                    AND NOT EXISTS (
+                      SELECT 1 FROM itinerary_transfer_step following
+                      WHERE following.from_entry_id = entry.id AND following.position > 1
+                    )
+                ) entered_distances
+              $$;

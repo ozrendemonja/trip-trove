@@ -289,6 +289,11 @@ export const useClasses = makeStyles({
     flexWrap: "wrap",
     gap: tokens.spacingHorizontalXS
   },
+  transferStepHeader: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between"
+  },
   dateNumber: {
     position: "relative",
     overflow: "visible",

@@ -35,9 +35,9 @@ final class MigrationDatabase {
         new ResourceDatabasePopulator(new ClassPathResource("db/attractions-test-data.sql")).execute(source);
     }
 
-    void migrateTo(int changesets) throws SQLException, LiquibaseException {
+    void migrateTo(int changesets, String... labels) throws SQLException, LiquibaseException {
         try (var connection = source.getConnection(); var liquibase = openChangelog(connection, CHANGELOG)) {
-            liquibase.update(changesets, new Contexts(), new LabelExpression());
+            liquibase.update(changesets, new Contexts(), new LabelExpression(labels));
         }
     }
 

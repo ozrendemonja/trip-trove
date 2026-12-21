@@ -22,7 +22,7 @@ public record UpdateItineraryBoundaryTransferRequest(
     @Schema(hidden = true)
     @AssertTrue(message = "enter non-negative whole transfer minutes")
     public boolean isWholeMinutes() {
-        return UpdateItineraryTransferRequest.isNonNegativeWholeMinutes(minutes);
+        return ItineraryTransferStepDTO.isNonNegativeWholeMinutes(minutes);
     }
 
     public ItineraryBoundaryTransfer toTransfer() {

@@ -14,6 +14,7 @@ import com.triptrove.manager.application.dto.ItineraryItemFields;
 import com.triptrove.manager.application.dto.ItineraryRemovalRequest;
 import com.triptrove.manager.application.dto.ItineraryStayFields;
 import com.triptrove.manager.application.dto.ItineraryTransferDTO;
+import com.triptrove.manager.application.dto.ItineraryTransferStepDTO;
 import com.triptrove.manager.application.dto.JoinItineraryAttractionRequest;
 import com.triptrove.manager.application.dto.LocationDTO;
 import com.triptrove.manager.application.dto.MoveAttractionOnBoardRequest;
@@ -438,9 +439,13 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(status().isNoContent());
         Number g = JsonPath.read(saved().andReturn().getResponse().getContentAsString(), "$.days[1].entries[0].entryId");
 
-        putTransfer(f.longValue(), g.longValue(), walking(20)).andExpect(status().isNoContent());
+        var walk = new ItineraryTransferStepDTO(TransferMode.WALKING, BigDecimal.TEN, null);
+        var bus = new ItineraryTransferStepDTO(TransferMode.BUS, BigDecimal.TEN, null);
+        var steps = List.of(walk, bus);
+        putTransfer(f.longValue(), g.longValue(), new UpdateItineraryTransferRequest(steps, null, null))
+                .andExpect(status().isNoContent());
         var before = saved().andExpect(jsonPath("$.days[0].entries[1].outgoingTransfer.toEntryId").value(g.longValue()))
-                .andExpect(jsonPath("$.days[0].entries[1].outgoingTransfer.minutes").value(20))
+                .andExpect(jsonPath("$.days[0].entries[1].outgoingTransfer.steps[*].minutes", contains(10, 10)))
                 .andReturn().getResponse().getContentAsString();
 
         postSchedule(new ScheduleAttractionRequest(4L, TOMORROW, "00:20", null, null, null, null, path.longValue()))
@@ -448,10 +453,18 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
                 .andExpect(jsonPath("$.errorMessage").value("Review and confirm the transfers this change would remove."))
                 .andExpect(jsonPath("$.transfersToRemove[0].transfer.fromEntryId").value(f.longValue()))
-                .andExpect(jsonPath("$.transfersToRemove[0].transfer.toEntryId").value(g.longValue()));
+                .andExpect(jsonPath("$.transfersToRemove[0].transfer.toEntryId").value(g.longValue()))
+                .andExpect(jsonPath("$.transfersToRemove[0].transfer.steps[*].mode", contains("WALKING", "BUS")));
         saved().andExpect(content().json(before, JsonCompareMode.STRICT));
 
-        var transfer = new ItineraryTransferDTO(f.longValue(), g.longValue(), TransferMode.WALKING, 20, null);
+        var reordered = new ItineraryTransferDTO(f.longValue(), g.longValue(), List.of(bus, walk), null, null);
+        postSchedule(new ScheduleAttractionRequest(4L, TOMORROW, "00:20", null, null, null, List.of(reordered), path.longValue()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
+                .andExpect(jsonPath("$.errorMessage").value("Review and confirm the transfers this change would remove."));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+
+        var transfer = new ItineraryTransferDTO(f.longValue(), g.longValue(), steps, null, null);
         postSchedule(new ScheduleAttractionRequest(4L, TOMORROW, "00:20", null, null, null, List.of(transfer), path.longValue()))
                 .andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.days[0].entries[1].outgoingTransfer").doesNotHaveJsonPath())
@@ -744,7 +757,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.days[8].entries[0].groupedAttractions[0].attractionId").value(3))
                 .andExpect(jsonPath("$.days[8].entries[0].groupedAttractions[0].tripNote").value("Use the west gate"))
                 .andExpect(jsonPath("$.days[8].entries[0].outgoingTransfer.toEntryId").value(garden))
-                .andExpect(jsonPath("$.days[8].entries[0].outgoingTransfer.distanceKm").value(0.75))
+                .andExpect(jsonPath("$.days[8].entries[0].outgoingTransfer.steps[0].distanceKm").value(0.75))
                 .andExpect(jsonPath("$.days[8].entries[0].outgoingTransfer.note").value("Through the square"))
                 .andExpect(jsonPath("$.days[8].entries[2].alternativeId").value(alternative))
                 .andExpect(jsonPath("$.alternatives[0].incomingTransfer.note").value("Via the arcade"));
@@ -1170,7 +1183,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         saved().andExpect(jsonPath("$.days[*].date", contains(from.toString(), to.toString())))
                 .andExpect(jsonPath("$.days[0].entries[1].entryId").value(f.longValue()))
                 .andExpect(jsonPath("$.days[0].entries[1].outgoingTransfer.toEntryId").value(g.longValue()))
-                .andExpect(jsonPath("$.days[0].entries[1].outgoingTransfer.minutes").value(60))
+                .andExpect(jsonPath("$.days[0].entries[1].outgoingTransfer.steps[0].minutes").value(60))
                 .andExpect(jsonPath("$.days[1].entries[2].alternativeId").value(path.longValue()))
                 .andExpect(jsonPath("$.days[1].entries[2].timing.start").value("2027-03-28T04:30+02:00"))
                 .andExpect(jsonPath("$.alternatives[0].periodEnd").value("2027-03-28T04:45+02:00"))
@@ -1802,7 +1815,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.stayPreview.removedNotes.stay").value("Booking under Ana"))
                 .andExpect(jsonPath("$.stayPreview.removedNotes.checkIn").value("Ask at reception"))
                 .andExpect(jsonPath("$.stayPreview.removedNotes.checkOut").value("Return the key"))
-                .andExpect(jsonPath("$.stayPreview.transfersToRemove[*].transfer.minutes", contains(10, 0)))
+                .andExpect(jsonPath("$.stayPreview.transfersToRemove[*].transfer.steps[0].minutes", contains(10, 0)))
                 .andExpect(jsonPath("$.stayPreview.transfersToRemove[0].transfer.note").value("Via the bridge"))
                 .andReturn().getResponse().getContentAsString();
         saved().andExpect(content().json(before, JsonCompareMode.STRICT));
@@ -2030,6 +2043,95 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void orderedTransferStepsPushTheNextEntryAndCountEachModeSeparately() throws Exception {
+        seedTrip();
+        entityManager.createNativeQuery("""
+                UPDATE trip_attraction SET visit_duration_min_minutes = 30, visit_duration_max_minutes = 30
+                WHERE trip_id = 1 AND attraction_id = 1
+                """).executeUpdate();
+        var market = schedule(1, TODAY, "09:00");
+        var garden = schedule(2, TODAY, "10:00");
+
+        var transfer = new UpdateItineraryTransferRequest(List.of(
+                new ItineraryTransferStepDTO(TransferMode.WALKING, BigDecimal.TEN, new BigDecimal("0.6")),
+                new ItineraryTransferStepDTO(TransferMode.METRO, BigDecimal.valueOf(15), null),
+                new ItineraryTransferStepDTO(TransferMode.BUS, BigDecimal.TEN, null),
+                new ItineraryTransferStepDTO(TransferMode.WALKING, BigDecimal.TEN, null),
+                new ItineraryTransferStepDTO(TransferMode.TRAM, BigDecimal.valueOf(20), null),
+                new ItineraryTransferStepDTO(TransferMode.WALKING, BigDecimal.valueOf(3), BigDecimal.ZERO)),
+                "Change at Central Station", null);
+        putTransfer(market, garden, transfer)
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost" + ITINERARY))
+                .andExpect(content().string(""));
+
+        saved().andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[*].mode",
+                        contains("WALKING", "METRO", "BUS", "WALKING", "TRAM", "WALKING")))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[*].minutes", contains(10, 15, 10, 10, 20, 3)))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].distanceKm").value(0.6))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[5].distanceKm").value(0))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.note").value("Change at Central Station"))
+                .andExpect(jsonPath("$.days[0].entries[1].timing.start").value("2027-03-29T10:38+02:00"))
+                .andExpect(jsonPath("$.days[0].statistics.walkingMinutes").value(23))
+                .andExpect(jsonPath("$.days[0].statistics.walkingDistanceKm").value(1.35))
+                .andExpect(jsonPath("$.days[0].statistics.rideMinutes").value(45))
+                .andExpect(jsonPath("$.days[0].statistics.freeMinutes").value(0));
+    }
+
+    @Test
+    void replacingATransferReordersRetainedStepsAndDiscardsExtraSteps() throws Exception {
+        seedTrip();
+        var market = schedule(1, TODAY, "09:00");
+        var garden = schedule(2, TODAY, "13:00");
+        var walk = new ItineraryTransferStepDTO(TransferMode.WALKING, BigDecimal.TEN, BigDecimal.ZERO);
+        var bus = new ItineraryTransferStepDTO(TransferMode.BUS, BigDecimal.valueOf(15), new BigDecimal("2.5"));
+        var tram = new ItineraryTransferStepDTO(TransferMode.TRAM, BigDecimal.valueOf(5), null);
+        var original = new UpdateItineraryTransferRequest(List.of(walk, bus, tram), "Station exit", null);
+        putTransfer(market, garden, original).andExpect(status().isNoContent());
+        var checkBeforeReplacement = readCheckRequest();
+
+        var replacement = new UpdateItineraryTransferRequest(List.of(bus, walk), "Other exit", null);
+        putTransfer(market, garden, replacement).andExpect(status().isNoContent());
+
+        var after = saved()
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[*].mode", contains("BUS", "WALKING")))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[*].minutes", contains(15, 10)))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].distanceKm").value(2.5))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[1].distanceKm").value(0))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.note").value("Other exit"))
+                .andReturn().getResponse().getContentAsString();
+        submitCheck(checkBeforeReplacement).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("ITINERARY_CHECK_STALE"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "The itinerary or its attraction sources changed. Refresh and review the itinerary before checking again."));
+
+        putTransfer(market, garden, replacement).andExpect(status().isNoContent());
+        entityManager.flush();
+        entityManager.createNativeQuery("SET CONSTRAINTS ALL IMMEDIATE").executeUpdate();
+        saved().andExpect(content().json(after, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void aSequenceThatCannotFitBeforeAFixedStartLeavesTheExistingTransferUntouched() throws Exception {
+        seedTrip();
+        putFact("/trips/1/attractions/1/visit-time", visitDurationRequest(30, 30));
+        var market = schedule(1, TODAY, "09:00");
+        var garden = schedule(2, TODAY, "10:00");
+        lock(garden);
+        putTransfer(market, garden, walking(10)).andExpect(status().isNoContent());
+        var before = saved().andReturn().getResponse().getContentAsString();
+
+        putTransfer(market, garden, new UpdateItineraryTransferRequest(List.of(
+                new ItineraryTransferStepDTO(TransferMode.BUS, BigDecimal.valueOf(20), null),
+                new ItineraryTransferStepDTO(TransferMode.WALKING, BigDecimal.valueOf(15), null)), null, null))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
+                .andExpect(jsonPath("$.errorMessage").value(
+                        "The 35-minute transfer from Market to Garden does not fit. Adjust the transfer or the entry times."));
+        saved().andExpect(content().json(before, JsonCompareMode.STRICT));
+    }
+
+    @Test
     void gettingAroundUsesMainPathTravelAndEstimatesOnlyUnmeasuredWalks() throws Exception {
         seedTrip();
         entityManager.createNativeQuery("""
@@ -2042,7 +2144,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         putTransfer(garden, park, new UpdateItineraryTransferRequest(TransferMode.BUS, BigDecimal.TEN, null))
                 .andExpect(status().isNoContent());
 
-        saved().andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.distanceKm").doesNotHaveJsonPath())
+        saved().andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].distanceKm").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.days[0].statistics.walkingDistanceKm").value(1.5))
                 .andExpect(jsonPath("$.days[0].statistics.walkingDistanceEstimated").value(true))
                 .andExpect(jsonPath("$.days[0].statistics.walkingMinutes").value(20))
@@ -2052,7 +2154,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         putTransfer(market, garden, new UpdateItineraryTransferRequest(
                 TransferMode.WALKING, BigDecimal.valueOf(20), null, null, BigDecimal.ZERO))
                 .andExpect(status().isNoContent());
-        saved().andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.distanceKm").value(0))
+        saved().andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].distanceKm").value(0))
                 .andExpect(jsonPath("$.days[0].statistics.walkingDistanceKm").value(0))
                 .andExpect(jsonPath("$.days[0].statistics.walkingDistanceEstimated").value(false))
                 .andExpect(jsonPath("$.days[0].statistics.walkingMinutes").value(20));
@@ -2387,9 +2489,13 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         long market = schedule(1, date, "08:00");
         long garden = schedule(2, date, "10:00");
         schedule(3, date, "13:00");
-        var request = new UpdateItineraryTransferRequest(mode, BigDecimal.TEN, "Meet at the station", "Europe/Athens");
+        var steps = List.of(
+                new ItineraryTransferStepDTO(mode, BigDecimal.valueOf(8), null),
+                new ItineraryTransferStepDTO(TransferMode.WALKING, BigDecimal.valueOf(2), null));
+        var request = new UpdateItineraryTransferRequest(steps, "Meet at the station", "Europe/Athens");
         var preview = requiresZoneReview(putTransfer(market, garden, request))
                 .andExpect(jsonPath("$.zonePreview.entries[0].afterTransfer.end").value("2026-11-10T10:40+02:00"))
+                .andExpect(jsonPath("$.zonePreview.entries[0].afterTransfer.minutes").value(10))
                 .andExpect(jsonPath("$.zonePreview.entries[1].after.start").value("2026-11-10T10:40+02:00"))
                 .andExpect(jsonPath("$.zonePreview.entries[2].after.start").value("2026-11-10T13:00+02:00"));
         mockMvc.perform(put(ITINERARY + "/transfers/{fromEntryId}/{toEntryId}", market, garden)
@@ -2399,7 +2505,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         saved().andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.destinationZone").value("Europe/Athens"))
                 .andExpect(jsonPath("$.days[0].entries[1].timing.zone").value("Europe/Athens"));
         putTransfer(market, garden, new UpdateItineraryTransferRequest(
-                mode, BigDecimal.TEN, "Use platform 6", "Europe/Athens")).andExpect(status().isNoContent());
+                steps, "Use platform 6", "Europe/Athens")).andExpect(status().isNoContent());
+        entityManager.flush();
+        entityManager.createNativeQuery("SET CONSTRAINTS ALL IMMEDIATE").executeUpdate();
         saved().andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.note").value("Use platform 6"))
                 .andExpect(jsonPath("$.days[0].entries[1].timing.start").value("2026-11-10T10:40+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[2].timing.start").value("2026-11-10T13:00+02:00"));
@@ -2898,7 +3006,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                         "2027-03-29T09:00+02:00", "2027-03-29T09:30+02:00",
                         "2027-03-29T09:55+02:00", "2027-03-29T10:30+02:00")))
                 .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer").doesNotExist())
-                .andExpect(jsonPath("$.days[0].entries[2].outgoingTransfer.minutes").value(5));
+                .andExpect(jsonPath("$.days[0].entries[2].outgoingTransfer.steps[0].minutes").value(5));
     }
 
     @ParameterizedTest(name = "{0}, {1} minutes")
@@ -2966,7 +3074,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
                 .andExpect(jsonPath("$.errorMessage").value("Review and confirm the transfers this change would remove."))
-                .andExpect(jsonPath("$.transfersToRemove[*].transfer.minutes", contains(10, 5)));
+                .andExpect(jsonPath("$.transfersToRemove[*].transfer.steps[0].minutes", contains(10, 5)));
         saved().andExpect(content().json(before, JsonCompareMode.STRICT));
         join(meal, new JoinItineraryAttractionRequest(2L, drink, null, transfers)).andExpect(status().isNoContent());
 
@@ -3237,7 +3345,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("RESOURCE_HAS_DEPENDENCIES"))
                 .andExpect(jsonPath("$.errorMessage").value("Review and confirm the transfers this change would remove."))
-                .andExpect(jsonPath("$.transfersToRemove[*].transfer.minutes", contains(0, 10)));
+                .andExpect(jsonPath("$.transfersToRemove[*].transfer.steps[0].minutes", contains(0, 10)));
         join(host, new JoinItineraryAttractionRequest(2L, standalone, new VisitDurationDTO(5, 5), transfersToRemove))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("BAD_REQUEST"))
@@ -3638,7 +3746,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
 
         saved().andExpect(jsonPath("$.days[0].entries[0].timing.end").value("2027-03-29T10:05+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[0].fixedStart").value(true))
-                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.minutes").value(transferMinutes))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].minutes").value(transferMinutes))
                 .andExpect(jsonPath("$.days[0].entries[1].entryId").value(next))
                 .andExpect(jsonPath("$.days[0].entries[1].timing.start").value("2027-03-29T" + nextStart + "+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[1].timing.end").value("2027-03-29T" + nextEnd + "+02:00"))
@@ -4094,9 +4202,9 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
 
         saved().andExpect(jsonPath("$.days[0].entries[0].warnings").isEmpty())
                 .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.toEntryId").value(garden))
-                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.mode").value(mode.name()))
-                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.minutes").value(0))
-                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.distanceKm").doesNotExist())
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].mode").value(mode.name()))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].minutes").value(0))
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].distanceKm").doesNotExist())
                 .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.note").value("Across the square"))
                 .andExpect(jsonPath("$.days[0].entries[1].timing.start").value("2027-03-29T13:00+02:00"))
                 .andExpect(jsonPath("$.days[0].entries[1].warnings").isEmpty());
@@ -4135,8 +4243,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 new UpdateItineraryEntryPlannedLengthRequest(BigDecimal.valueOf(60)));
         saved().andExpect(jsonPath("$.days[0].entries[*].timing.start", contains(
                         "2027-03-29T09:00+02:00", "2027-03-29T10:10+02:00", "2027-03-29T12:35+02:00")))
-                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.minutes").value(10))
-                .andExpect(jsonPath("$.days[0].entries[1].outgoingTransfer.minutes").value(55));
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].minutes").value(10))
+                .andExpect(jsonPath("$.days[0].entries[1].outgoingTransfer.steps[0].minutes").value(55));
     }
 
     @Test
@@ -4170,17 +4278,17 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         putTransfer(market, garden, new UpdateItineraryTransferRequest(TransferMode.TRAIN,
                 BigDecimal.valueOf(1470), "R".repeat(512)))
                 .andExpect(status().isNoContent());
-        saved().andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.minutes").value(1470))
+        saved().andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].minutes").value(1470))
                 .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.note").value("R".repeat(512)))
                 .andExpect(jsonPath("$.days[0].entries[1].timing.start").value("2027-10-31T23:59+01:00"));
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
-            0.5 | 0   |        | {wholeMinutes = enter non-negative whole transfer minutes}
+            0.5 | 0   |        | {steps[0].wholeMinutes = enter non-negative whole transfer minutes}
             0   | 513 |        | {note = size must be between 0 and 512}
-            10  | 0   | -0.001 | {distanceKm = must be greater than or equal to 0}
-            10  | 0   | 0.0001 | {distanceKm = numeric value out of bounds (<9 digits>.<3 digits> expected)}
+            10  | 0   | -0.001 | {steps[0].distanceKm = must be greater than or equal to 0}
+            10  | 0   | 0.0001 | {steps[0].distanceKm = numeric value out of bounds (<9 digits>.<3 digits> expected)}
             """)
     void invalidTransferFieldsAreRejectedWithoutTruncation(BigDecimal minutes, int noteLength, BigDecimal distance,
                                                             String message) throws Exception {
@@ -4211,7 +4319,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         putTransfer(market, garden, walking(10)).andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
                 .andExpect(jsonPath("$.changeNotices[0].reasons", contains("TRANSFER_CHANGED")))
-                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.distanceKm").doesNotExist());
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].distanceKm").doesNotExist());
         submitCheck(staleCheck).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("ITINERARY_CHECK_STALE"));
         checkItinerary();
@@ -4222,7 +4330,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
         putTransfer(market, garden, new UpdateItineraryTransferRequest(
                 TransferMode.BUS, BigDecimal.TEN, null)).andExpect(status().isNoContent());
         saved().andExpect(jsonPath("$.checkState").value("CHANGED_SINCE_LAST_CHECK"))
-                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.mode").value("BUS"));
+                .andExpect(jsonPath("$.days[0].entries[0].outgoingTransfer.steps[0].mode").value("BUS"));
         checkItinerary();
 
         mockMvc.perform(delete(ITINERARY + "/transfers/{fromEntryId}/{toEntryId}", market, garden)
@@ -4251,7 +4359,7 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.errorMessage").value("Review and confirm the transfers this change would remove."))
                 .andExpect(jsonPath("$.transfersToRemove[0].fromName").value("Market"))
                 .andExpect(jsonPath("$.transfersToRemove[0].toName").value("Garden"))
-                .andExpect(jsonPath("$.transfersToRemove[0].transfer.minutes").value(60));
+                .andExpect(jsonPath("$.transfersToRemove[0].transfer.steps[0].minutes").value(60));
         saved().andExpect(content().json(before, JsonCompareMode.STRICT));
 
         postSchedule(new ScheduleAttractionRequest(3L, TODAY, "11:00", null, null, null, List.of(transfer)))
@@ -4427,8 +4535,8 @@ class ItineraryCompositionTest extends AbstractIntegrationTest {
                 new ItineraryRemovalRequest(market, List.of(
                         new ItineraryTransferDTO(market, garden, TransferMode.WALKING, 11, null)))))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.transfersToRemove[0].transfer.minutes").value(10))
-                .andExpect(jsonPath("$.transfersToRemove[0].transfer.distanceKm").doesNotExist());
+                .andExpect(jsonPath("$.transfersToRemove[0].transfer.steps[0].minutes").value(10))
+                .andExpect(jsonPath("$.transfersToRemove[0].transfer.steps[0].distanceKm").doesNotExist());
         saved().andExpect(content().json(before, JsonCompareMode.STRICT));
 
         moveOnBoard(new MoveAttractionOnBoardRequest(TripAttractionGroupDTO.EXCLUDED, null, null,

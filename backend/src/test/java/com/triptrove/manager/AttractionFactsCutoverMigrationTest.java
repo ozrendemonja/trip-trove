@@ -234,9 +234,11 @@ class AttractionFactsCutoverMigrationTest {
                 WHERE scope = 'CURRENT' AND item_id = 1
                 """).update();
         var itinerary = jdbc.sql("SELECT to_jsonb(i)::text FROM itinerary i WHERE trip_id = 1").query(String.class).single();
-        var timing = jdbc.sql("""
-                SELECT (to_jsonb(e) - 'watched_source_baseline')::text FROM itinerary_entry e WHERE id = 100
-                """).query(String.class).single();
+        var entryQuery = """
+                SELECT jsonb_strip_nulls(to_jsonb(e) - 'watched_source_baseline')::text
+                FROM itinerary_entry e WHERE id = 100
+                """;
+        var timing = jdbc.sql(entryQuery).query(String.class).single();
         var membership = jdbc.sql("""
                 SELECT (to_jsonb(m) - 'watched_source_baseline')::text FROM itinerary_grouped_attraction m WHERE id = 101
                 """).query(String.class).single();
@@ -250,9 +252,7 @@ class AttractionFactsCutoverMigrationTest {
                 """).query(String.class).list()).doesNotContain("working_hours", "visit_time");
         assertThat(jdbc.sql("SELECT to_jsonb(i)::text FROM itinerary i WHERE trip_id = 1").query(String.class).single())
                 .isEqualTo(itinerary);
-        assertThat(jdbc.sql("""
-                SELECT (to_jsonb(e) - 'watched_source_baseline')::text FROM itinerary_entry e WHERE id = 100
-                """).query(String.class).single()).isEqualTo(timing);
+        assertThat(jdbc.sql(entryQuery).query(String.class).single()).isEqualTo(timing);
         assertThat(jdbc.sql("""
                 SELECT (to_jsonb(m) - 'watched_source_baseline')::text FROM itinerary_grouped_attraction m WHERE id = 101
                 """).query(String.class).single()).isEqualTo(membership);
@@ -473,7 +473,7 @@ class AttractionFactsCutoverMigrationTest {
                 SELECT jsonb_build_array(
                     (SELECT jsonb_agg(item ORDER BY id) FROM trip_attraction item),
                     (SELECT jsonb_agg(plan ORDER BY trip_id) FROM itinerary plan),
-                    (SELECT jsonb_agg(entry ORDER BY id) FROM itinerary_entry entry),
+                    (SELECT jsonb_agg(jsonb_strip_nulls(to_jsonb(entry)) ORDER BY id) FROM itinerary_entry entry),
                     (SELECT jsonb_agg(member ORDER BY id) FROM itinerary_grouped_attraction member)
                 )::text
                 """).query(String.class).single();

@@ -1,47 +1,29 @@
 package com.triptrove.manager.domain.model;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Embeddable;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-
-import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Objects;
 
-@Embeddable
-public record ItineraryTransfer(
-        @Column(name = "transfer_to_entry_id") Long toEntryId,
-        @Column(name = "transfer_mode") @Enumerated(EnumType.STRING) TransferMode mode,
-        @Column(name = "transfer_minutes") Integer minutes,
-        @Column(name = "transfer_note", length = 512) String note,
-        @Column(name = "transfer_destination_zone") String destinationZone,
-        @Column(name = "transfer_distance_km", precision = 12, scale = 3) BigDecimal distanceKm) {
+public record ItineraryTransfer(Long toEntryId, List<ItineraryTransferStep> steps, String note, String destinationZone) {
     public ItineraryTransfer {
-        if (toEntryId == null || toEntryId <= 0 || mode == null || minutes == null || minutes < 0) {
-            throw new IllegalArgumentException("Transfer requires a destination, mode and non-negative whole minutes");
+        if (toEntryId == null || toEntryId <= 0 || steps == null || steps.isEmpty()) {
+            throw new IllegalArgumentException("A transfer requires a destination and at least one step");
         }
+        steps = List.copyOf(steps);
         if (note != null && note.length() > 512) {
             throw new IllegalArgumentException("Transfer note exceeds 512 characters");
         }
         if (note != null && note.isEmpty()) {
             note = null;
         }
-        if (destinationZone != null && (minutes == 0 || !mode.permitsDestinationZone())) {
-            throw new IllegalArgumentException("Only a positive eligible transfer can have a destination zone");
+        if (destinationZone != null && steps.stream().noneMatch(step ->
+                step.minutes() > 0 && step.mode().permitsDestinationZone())) {
+            throw new IllegalArgumentException("A destination zone requires a positive eligible transfer step");
         }
-        distanceKm = normalizeDistance(distanceKm);
     }
 
-    static BigDecimal normalizeDistance(BigDecimal distanceKm) {
-        if (distanceKm == null) {
-            return null;
-        }
-        var normalized = distanceKm.stripTrailingZeros();
-        if (normalized.signum() < 0 || normalized.scale() > 3 || normalized.precision() - normalized.scale() > 9) {
-            throw new IllegalArgumentException("Transfer distance is outside the supported range");
-        }
-        return normalized;
+    public long minutes() {
+        return ItineraryTransferStep.totalMinutes(steps);
     }
 
     public static ItineraryTransfer between(ItineraryTransfer transfer, long toEntryId) {
@@ -49,8 +31,18 @@ public record ItineraryTransfer(
     }
 
     public boolean sameJourney(ItineraryTransfer other) {
-        return other != null && toEntryId.equals(other.toEntryId) && mode == other.mode
-                && minutes.equals(other.minutes) && Objects.equals(destinationZone, other.destinationZone);
+        if (other == null || !toEntryId.equals(other.toEntryId) || !Objects.equals(destinationZone, other.destinationZone)
+                || steps.size() != other.steps.size()) {
+            return false;
+        }
+        for (int index = 0; index < steps.size(); index++) {
+            var before = other.steps.get(index);
+            var after = steps.get(index);
+            if (before.mode() != after.mode() || !before.minutes().equals(after.minutes())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static OffsetDateTime arrivalAfter(OffsetDateTime end, ItineraryTransfer transfer) {

@@ -475,8 +475,9 @@ transfers, and derive split and reunion from the resulting timing.
 ### Journey time zones
 
 Only a positive bus, train, car, boat or flight may set `destinationZone`
-on a route or an entered transfer. An explicit choice, even one equal to
-the departure zone, applies from arrival until another choice. It does not
+on a route. A transfer can set it if at least one step meets the same rule.
+An explicit choice, even one equal to the departure zone, applies from
+arrival until another choice. It does not
 reset on an empty day. GET exposes the effective departure zone and the
 arrival clock in the explicitly chosen zone. There are no independent
 attraction or day zones. If two positions match a local clock across a
@@ -543,19 +544,32 @@ in the check summary.
 ### Transfers between entries
 
 `PUT /trips/{tripId}/itinerary/transfers/{fromEntryId}/{toEntryId}` replaces the
-transfer between ordered neighbours on one day. Send `mode` (`WALKING`,
+transfer between ordered neighbours. Main-path neighbours must be on the
+same day; neighbours on an alternative path may span dates. Send a non-empty
+`steps` array in travel order. Each transfer step has a `mode` (`WALKING`,
 `METRO`, `BUS`, `TRAM`, `TRAIN`, `CAR`, `BOAT` or `FLIGHT`), nonnegative whole
-`minutes`, and optionally `note` (up to 512 characters). Transfer distance
-is not stored or returned by the API. `DELETE` on the same route clears the
-transfer and does not pull any start earlier. Both return `204` with the itinerary
-`Location`. GET includes `outgoingTransfer` on the departure entry only
-when entered. An absent transfer adds no time; zero minutes is a recorded
-value, not missing data.
+`minutes` and optional `distanceKm` to metre precision. The optional `note`
+(up to 512 characters) and `destinationZone` apply to the whole transfer.
+Alternative boundary transfers still use a single mode.
+
+Steps are stored as ordered rows in `itinerary_transfer_step`, keyed by
+departure entry and consecutive position starting at 1. The transfer's
+destination, zone and note stay on the departure entry. Liquibase moves each
+saved transfer's mode, minutes and distance directly into its first step,
+then removes those three entry columns. Reads join the rows in the same
+SQL statement and assemble the steps by position. The HTTP contract is
+unchanged.
+
+`DELETE` on the same route clears the transfer and does not pull any start
+earlier. Both writes return `204` with the itinerary `Location`. GET includes
+`outgoingTransfer` with the ordered steps on the departure entry only when
+entered. An absent transfer adds no time; zero minutes is a recorded value,
+not missing data.
 
 Timing propagation leaves each following start in place until the preceding
-end plus its transfer needs more time. A conflict with a fixed start or
-itinerary bounds rejects the whole edit, not the transfer in isolation.
-There is no 24-hour cap.
+end plus the sum of its transfer steps needs more time. A conflict with a
+fixed start or itinerary bounds rejects the whole edit, not the transfer in
+isolation. There is no 24-hour cap.
 
 An insertion, move or removal that disconnects transfers returns `409`
 with `transfersToRemove` and writes nothing. After the user reviews them,

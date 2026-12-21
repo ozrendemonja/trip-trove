@@ -709,14 +709,12 @@ export const OpensDayStatisticsIndividually: Story = {
       museum.outgoingTransfer = {
         fromEntryId: museum.entryId,
         toEntryId: garden.entryId,
-        mode: "WALKING",
-        minutes: 20
+        steps: [{ mode: "WALKING", minutes: 20 }]
       };
       garden.outgoingTransfer = {
         fromEntryId: garden.entryId,
         toEntryId: 44,
-        mode: "BUS",
-        minutes: 15
+        steps: [{ mode: "BUS", minutes: 15 }]
       };
       day.entries.push({
         entryId: 44,
@@ -1420,8 +1418,7 @@ export const EditsStayPositionsAndReviewsRemovalFromCheckout: Story = {
       const transfer = {
         fromEntryId: 56,
         toEntryId: 65,
-        mode: "WALKING",
-        minutes: 5,
+        steps: [{ mode: "WALKING", minutes: 5 }],
         note: "Via the bridge"
       } satisfies ItineraryTransferDto;
       const checkIn: TypedItineraryEntryResponse = {
@@ -6302,8 +6299,7 @@ export const SavesAndRemovesATransferWithOptionalDistance: Story = {
       name: "Edit transfer from Museum to Garden"
     });
     await expect(compositionWrites).toHaveBeenCalledWith({
-      mode: "WALKING",
-      minutes: 10,
+      steps: [{ mode: "WALKING", minutes: 10 }],
       note: "Use the side gate"
     });
     await expect(edit).toHaveTextContent(/^Walking · 10m$/);
@@ -6333,10 +6329,8 @@ export const SavesAndRemovesATransferWithOptionalDistance: Story = {
       expect(edit).toHaveTextContent(/^Walking · 10m · 0 km$/)
     );
     await expect(compositionWrites).toHaveBeenLastCalledWith({
-      mode: "WALKING",
-      minutes: 10,
-      note: "Use the side gate",
-      distanceKm: 0
+      steps: [{ mode: "WALKING", minutes: 10, distanceKm: 0 }],
+      note: "Use the side gate"
     });
     await expect(canvas.getByText("5m free")).toBeVisible();
     await user.click(edit);
@@ -6353,6 +6347,81 @@ export const SavesAndRemovesATransferWithOptionalDistance: Story = {
       })
     ).toHaveTextContent("Missing transfer");
     await expect(canvas.getByText("15m free")).toBeVisible();
+  }
+};
+
+export const EditsAndReordersTransfersBetweenTwoEntries: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      compositionWrites.mockClear();
+      const saved = compositionTimeline();
+      const [museum] = saved.days[0].entries;
+      museum.warnings = ["MISSING_TRANSFER"];
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.put(`${itineraryUrl}/transfers/42/43`, (_schema, request) => {
+        const transfer: UpdateItineraryTransferRequest = JSON.parse(
+          request.requestBody
+        );
+        compositionWrites(transfer);
+        museum.outgoingTransfer = {
+          fromEntryId: 42,
+          toEntryId: 43,
+          ...transfer
+        };
+        museum.warnings = [];
+        return new MirageResponse(204);
+      });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    await user.click(
+      await canvas.findByRole("button", {
+        name: "Add transfer from Museum to Garden"
+      })
+    );
+    const dialog = within(await body.findByRole("dialog"));
+    const firstMinutes = dialog.getByRole("textbox", { name: "Minutes" });
+    await user.clear(firstMinutes);
+    await user.type(firstMinutes, "10");
+    const addStep = dialog.getByRole("button", { name: "Add step" });
+    await user.click(addStep);
+
+    const second = within(dialog.getByRole("group", { name: "Step 2" }));
+    const save = dialog.getByRole("button", { name: "Save transfer" });
+    await expect(save).toBeDisabled();
+    await user.click(second.getByRole("button", { name: "Bus" }));
+    await user.type(second.getByRole("textbox", { name: "Minutes" }), "15");
+    await user.type(second.getByLabelText("Distance (km)"), "2.5");
+    await user.click(addStep);
+    await user.click(dialog.getByRole("button", { name: "Remove step 3" }));
+    await user.click(dialog.getByRole("button", { name: "Move step 2 up" }));
+    await expect(compositionWrites).not.toHaveBeenCalled();
+    await user.click(save);
+
+    const edit = await canvas.findByRole("button", {
+      name: "Edit transfer from Museum to Garden"
+    });
+    await expect(edit).toHaveTextContent(/Bus · 15m · 2.5 km.*Walking · 10m/);
+    await expect(compositionWrites).toHaveBeenCalledTimes(1);
+    await expect(compositionWrites).toHaveBeenCalledWith({
+      steps: [
+        { mode: "BUS", minutes: 15, distanceKm: 2.5 },
+        { mode: "WALKING", minutes: 10 }
+      ]
+    });
+    await user.click(edit);
+    const reopened = within(await body.findByRole("dialog"));
+    const first = within(reopened.getByRole("group", { name: "Step 1" }));
+    await expect(
+      first.getByRole("button", { name: "Bus 15 min" })
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(first.getByLabelText("Distance (km)")).toHaveValue("2.5");
+    await user.click(reopened.getByRole("button", { name: "Cancel" }));
   }
 };
 
@@ -6492,9 +6561,7 @@ export const SuggestsWalkingFromBoardPinsAndKeepsTransferDrafts: Story = {
       name: "Edit transfer from Museum to Garden"
     });
     await expect(compositionWrites).toHaveBeenNthCalledWith(2, {
-      mode: "BUS",
-      minutes: 12,
-      distanceKm: 1.123,
+      steps: [{ mode: "BUS", minutes: 12, distanceKm: 1.123 }],
       note: "Use the side gate"
     });
 
@@ -6548,8 +6615,7 @@ export const SuggestsWalkingFromBoardPinsAndKeepsTransferDrafts: Story = {
       })
     ).toHaveTextContent(/^Walking · 0m$/);
     await expect(compositionWrites).toHaveBeenNthCalledWith(3, {
-      mode: "WALKING",
-      minutes: 0
+      steps: [{ mode: "WALKING", minutes: 0 }]
     });
   }
 };
@@ -6557,8 +6623,7 @@ export const SuggestsWalkingFromBoardPinsAndKeepsTransferDrafts: Story = {
 const museumToGarden: ItineraryTransferDto = {
   fromEntryId: 42,
   toEntryId: 43,
-  mode: "WALKING",
-  minutes: 20
+  steps: [{ mode: "WALKING", minutes: 20 }]
 };
 
 export const ReviewsTransfersBeforeSavingAnEarlierStart: Story = {
@@ -9051,8 +9116,7 @@ export const MovedDaysUntilTheNextCheck: Story = {
           outgoingTransfer: {
             fromEntryId: 51,
             toEntryId: 52,
-            mode: "BUS",
-            minutes: 15
+            steps: [{ mode: "BUS", minutes: 15 }]
           }
         },
         {
@@ -9074,8 +9138,7 @@ export const MovedDaysUntilTheNextCheck: Story = {
           outgoingTransfer: {
             fromEntryId: 52,
             toEntryId: 54,
-            mode: "WALKING",
-            minutes: 20
+            steps: [{ mode: "WALKING", minutes: 20 }]
           }
         },
         {
@@ -9364,8 +9427,7 @@ export const ConfirmsRemovalOfDayContentsAndKeepsTheStay: Story = {
       const walk = {
         fromEntryId: museum.entryId,
         toEntryId: garden.entryId,
-        mode: "WALKING",
-        minutes: 10,
+        steps: [{ mode: "WALKING", minutes: 10 }],
         note: "Via the arcade"
       } satisfies ItineraryTransferDto;
       museum.outgoingTransfer = walk;
@@ -9530,8 +9592,7 @@ export const ConfirmsRemovalOfDayContentsAndKeepsTheStay: Story = {
             {
               fromEntryId: 42,
               toEntryId: 43,
-              mode: "WALKING",
-              minutes: 10,
+              steps: [{ mode: "WALKING", minutes: 10 }],
               note: "Via the arcade"
             }
           ],
@@ -10964,8 +11025,7 @@ export const UpdatesWarningsAfterATransferSwapAndHoursCorrection: Story = {
       roseGarden.outgoingTransfer = {
         fromEntryId: roseGarden.entryId,
         toEntryId: museum.entryId,
-        mode: "WALKING",
-        minutes: 15
+        steps: [{ mode: "WALKING", minutes: 15 }]
       };
       monday.entries = [square];
       tuesday.entries = [roseGarden, museum];
@@ -11084,7 +11144,7 @@ export const UpdatesWarningsAfterATransferSwapAndHoursCorrection: Story = {
     await user.click(transfer.getByRole("button", { name: "Save transfer" }));
     await waitForModalToClose(canvasElement, transferDialog);
     await expect(compositionWrites.mock.calls).toEqual([
-      [{ mode: "WALKING", minutes: 45 }]
+      [{ steps: [{ mode: "WALKING", minutes: 45 }] }]
     ]);
     await expect(await canvas.findByRole("button", oneWarning)).toBeVisible();
     const delayed = within(tuesdayDay.getByRole("listitem", museumName));
@@ -14155,8 +14215,7 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
       const transfer = {
         fromEntryId: 52,
         toEntryId: 53,
-        mode: "WALKING",
-        minutes: 15
+        steps: [{ mode: "WALKING", minutes: 15 }]
       } satisfies ItineraryTransferDto;
       const member = {
         attractionId: 42,
@@ -14314,7 +14373,11 @@ export const GroupsAStandaloneAttractionAndLinksItFromPlan: Story = {
       attractionId: 42,
       sourceEntryId: 52,
       transfersToRemoveWithSourceEntry: [
-        { fromEntryId: 52, toEntryId: 53, mode: "WALKING", minutes: 15 }
+        {
+          fromEntryId: 52,
+          toEntryId: 53,
+          steps: [{ mode: "WALKING", minutes: 15 }]
+        }
       ]
     });
     await user.click(group.getByRole("button", { name: "Spanish Steps" }));
@@ -16219,8 +16282,7 @@ export const PrepareDisclosesAndRemovesASharedTransferOnlyOnce: Story = {
     const transfer: ItineraryTransferDto = {
       fromEntryId: 21,
       toEntryId: 22,
-      mode: "BUS",
-      minutes: 25
+      steps: [{ mode: "BUS", minutes: 25 }]
     };
     saved.days[1].entries = [
       { ...savedCasinoEntry, outgoingTransfer: transfer },

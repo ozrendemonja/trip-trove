@@ -311,7 +311,8 @@ function editIsReflected(
     if (edit.action === "visit-duration") {
       const target = locateAttraction(saved, edit.attractionId);
       return (
-        !!target && sameVisitDuration(target.attraction.visitDuration, edit.duration)
+        !!target &&
+        sameVisitDuration(target.attraction.visitDuration, edit.duration)
       );
     }
     if (edit.action === "add-item") {
@@ -414,14 +415,21 @@ function editIsReflected(
     if (edit.action === "remove") return entry === undefined;
     if (edit.action === "transfer") {
       const transfer = entry?.outgoingTransfer;
-      if (!edit.transfer) return transfer?.toEntryId !== edit.toEntryId;
+      const requested = edit.transfer;
+      if (!requested) return transfer?.toEntryId !== edit.toEntryId;
       return (
         transfer?.toEntryId === edit.toEntryId &&
-        transfer.mode === edit.transfer.mode &&
-        transfer.minutes === edit.transfer.minutes &&
-        transfer.distanceKm === edit.transfer.distanceKm &&
-        transfer.note === edit.transfer.note &&
-        transfer.destinationZone === edit.transfer.destinationZone
+        transfer.steps.length === requested.steps.length &&
+        transfer.steps.every(({ mode, minutes, distanceKm }, index) => {
+          const step = requested.steps[index];
+          return (
+            mode === step.mode &&
+            minutes === step.minutes &&
+            distanceKm === step.distanceKm
+          );
+        }) &&
+        transfer.note === requested.note &&
+        transfer.destinationZone === requested.destinationZone
       );
     }
     if (!day || !entry || day.date !== edit.position.date) return false;

@@ -51,16 +51,18 @@ public record ItineraryDayStatisticsSummary(long sightseeingMinutes, long walkin
             var main = entry.alternativeId() == null;
             var transfer = entry.outgoingTransfer();
             if (main && transfer != null) {
-                if (transfer.mode() == TransferMode.WALKING) {
-                    walkingMinutes += transfer.minutes();
-                    var distance = transfer.distanceKm();
-                    if (distance == null) {
-                        distance = WALKING_KM_PER_MINUTE.multiply(BigDecimal.valueOf(transfer.minutes()));
-                        estimated = true;
+                for (var step : transfer.steps()) {
+                    if (step.mode() == TransferMode.WALKING) {
+                        walkingMinutes += step.minutes();
+                        var distance = step.distanceKm();
+                        if (distance == null) {
+                            distance = WALKING_KM_PER_MINUTE.multiply(BigDecimal.valueOf(step.minutes()));
+                            estimated = true;
+                        }
+                        walkingDistance = walkingDistance.add(distance);
+                    } else {
+                        rideMinutes += step.minutes();
                     }
-                    walkingDistance = walkingDistance.add(distance);
-                } else {
-                    rideMinutes += transfer.minutes();
                 }
             }
             var timing = entry.timing();

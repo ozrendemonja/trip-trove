@@ -48,8 +48,7 @@ const square: AttractionEntry = {
   outgoingTransfer: {
     fromEntryId: 1,
     toEntryId: 2,
-    mode: "CAR",
-    minutes: 20,
+    steps: [{ mode: "CAR", minutes: 20 }],
     note: "Taksi"
   },
   groupedAttractions: [
@@ -185,6 +184,39 @@ const paragraphWith = (xml: string, text: string): string => {
   if (!found) throw new Error(`No paragraph contains ${text}`);
   return found;
 };
+
+test("prints transfer steps in their saved order without extra tick boxes", async () => {
+  const { xml } = await readDocument({
+    ...itinerary,
+    days: [
+      {
+        ...itinerary.days[1],
+        entries: [
+          {
+            ...square,
+            outgoingTransfer: {
+              fromEntryId: 1,
+              toEntryId: 2,
+              steps: [
+                { mode: "WALKING", minutes: 10 },
+                { mode: "BUS", minutes: 15, distanceKm: 2.5 },
+                { mode: "WALKING", minutes: 3 }
+              ],
+              note: "Presedanje kod stanice"
+            }
+          },
+          meal
+        ]
+      }
+    ]
+  });
+  const travel = paragraphWith(xml, "↓ hodanje 10 min");
+  const rows = travel.split("<w:br/>");
+  expect(rows).toHaveLength(3);
+  expect(rows[1]).toContain("↓ bus 15 min · 2,5 km");
+  expect(rows[2]).toContain("↓ hodanje 3 min · Presedanje kod stanice");
+  expect(travel).not.toContain("<w:sdt>");
+});
 
 function pages(xml: string): string[] {
   const result = [""];
@@ -465,8 +497,7 @@ test.each([
       outgoingTransfer: {
         fromEntryId: 21,
         toEntryId: 22,
-        mode: "FLIGHT",
-        minutes: 120,
+        steps: [{ mode: "FLIGHT", minutes: 120 }],
         destinationZone: to.zone,
         note: route
       },
@@ -551,8 +582,7 @@ test.each([
       outgoingTransfer: {
         fromEntryId: 32,
         toEntryId: 33,
-        mode: "WALKING",
-        minutes: 20,
+        steps: [{ mode: "WALKING", minutes: 20 }],
         note: "Preko bulevara"
       }
     };

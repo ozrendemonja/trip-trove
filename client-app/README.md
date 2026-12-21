@@ -158,9 +158,15 @@ your changes.
 
 **Distance (km)** starts blank and changing modes never changes it. You can
 leave it blank or enter a distance, including zero. Any walking distance
-estimated in day statistics stays separate. Only **Save transfer** (or form
-submission from the keyboard) saves your choices. Reopening a saved transfer
-shows the saved mode, minutes, distance and note.
+estimated in day statistics stays separate.
+
+For travel that uses more than one mode, select **Add step** between two
+neighboring entries. Enter the mode, minutes and optional distance for each
+step, then use the arrows to put them in order. The itinerary shows the steps
+in that order and uses their total time. The note and any destination time
+zone apply to the whole transfer. **Save transfer** saves all the steps
+together; **Cancel** leaves them unchanged. Transfers into or out of an
+alternative path still have one mode.
 
 **Unscheduled** lists cities in board order. Each city shows its remaining
 total and any remaining **Must see** attractions. Cities start expanded and

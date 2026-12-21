@@ -629,8 +629,12 @@ export const CancelsAnInlineAttractionDraft: Story = {
     await closeCheckDetails(canvasElement, user, blocked);
     await user.click(draft.getByRole("button", { name: "Cancel" }));
     await expect(days.queryByRole("form")).not.toBeInTheDocument();
-    const attraction = within(canvas.getByRole("article", { name: "Art museum" }));
-    await expect(attraction.queryByText(/^Visit duration:/)).not.toBeInTheDocument();
+    const attraction = within(
+      canvas.getByRole("article", { name: "Art museum" })
+    );
+    await expect(
+      attraction.queryByText(/^Visit duration:/)
+    ).not.toBeInTheDocument();
     await expect(schedulingPosts).not.toHaveBeenCalled();
     const ready = await openCheckDetails(canvasElement, user);
     await expect(
@@ -2339,7 +2343,10 @@ export const ReadsWorkingHoursOnSavedDates: Story = {
       };
       const overnightException: WorkingHoursDto = {
         ...calendar,
-        exceptions: { ...calendar.exceptions, [exceptionDate]: calendar.week.FRIDAY }
+        exceptions: {
+          ...calendar.exceptions,
+          [exceptionDate]: calendar.week.FRIDAY
+        }
       };
       const member: GroupedAttraction = {
         attractionId: 71,
@@ -2353,7 +2360,10 @@ export const ReadsWorkingHoursOnSavedDates: Story = {
         workingHours: overnightException
       };
       const eatery: GroupedAttraction = {
-        ...member, attractionId: 72, name: "Cafe", category: "EATERY"
+        ...member,
+        attractionId: 72,
+        name: "Cafe",
+        category: "EATERY"
       };
       const unscheduled: UnscheduledAttraction = {
         attractionId: 73,
@@ -2371,15 +2381,45 @@ export const ReadsWorkingHoursOnSavedDates: Story = {
         [unscheduled]
       );
       saved.timeZone = "Europe/Rome";
-      const noCalendar = hoursVisit(64, "No calendar", "2027-07-08T12:00", "2027-07-08T12:30");
+      const noCalendar = hoursVisit(
+        64,
+        "No calendar",
+        "2027-07-08T12:00",
+        "2027-07-08T12:30"
+      );
       const visits: ItineraryEntry[] = [
-        hoursVisit(51, "Night Museum", "2027-06-26T00:45", "2027-06-26T01:15", calendar),
+        hoursVisit(
+          51,
+          "Night Museum",
+          "2027-06-26T00:45",
+          "2027-06-26T01:15",
+          calendar
+        ),
         hoursVisit(52, "Quiet museum", "2027-06-26T09:00", "2027-06-26T09:30", {
-          ...calendar, week: { ...calendar.week, FRIDAY: { state: "UNKNOWN" } }
+          ...calendar,
+          week: { ...calendar.week, FRIDAY: { state: "UNKNOWN" } }
         }),
-        hoursVisit(67, "Late Saturday", "2027-06-26T23:00", "2027-06-27T01:00", calendar),
-        hoursVisit(53, "Sunday brief stop", "2027-06-27T01:00", "2027-06-27T01:00", calendar),
-        hoursVisit(54, "Closed Monday", "2027-06-28T12:00", "2027-06-28T12:30", calendar),
+        hoursVisit(
+          67,
+          "Late Saturday",
+          "2027-06-26T23:00",
+          "2027-06-27T01:00",
+          calendar
+        ),
+        hoursVisit(
+          53,
+          "Sunday brief stop",
+          "2027-06-27T01:00",
+          "2027-06-27T01:00",
+          calendar
+        ),
+        hoursVisit(
+          54,
+          "Closed Monday",
+          "2027-06-28T12:00",
+          "2027-06-28T12:30",
+          calendar
+        ),
         {
           entryId: 65,
           kind: "MEAL",
@@ -2393,35 +2433,110 @@ export const ReadsWorkingHoursOnSavedDates: Story = {
           },
           groupedAttractions: [eatery]
         },
-        hoursVisit(55, "Tuesday gallery", "2027-06-29T14:30", "2027-06-29T15:00", calendar),
-        hoursVisit(56, "Wednesday gallery", "2027-06-30T12:00", "2027-06-30T12:30", calendar),
-        hoursVisit(57, "Second Saturday", "2027-07-03T00:45", "2027-07-03T01:15", calendar),
-        hoursVisit(66, "Gallery residency", "2027-07-04T23:30", "2027-07-06T09:30", calendar),
-        hoursVisit(58, "Seasonal Monday", "2027-07-05T12:00", "2027-07-05T12:30", calendar),
-        hoursVisit(59, "Exception opening", "2027-07-07T11:15", "2027-07-07T11:45", afternoonException),
-        hoursVisit(60, "Midnight finish", "2027-07-07T23:00", "2027-07-08T00:00", afternoonException),
+        hoursVisit(
+          55,
+          "Tuesday gallery",
+          "2027-06-29T14:30",
+          "2027-06-29T15:00",
+          calendar
+        ),
+        hoursVisit(
+          56,
+          "Wednesday gallery",
+          "2027-06-30T12:00",
+          "2027-06-30T12:30",
+          calendar
+        ),
+        hoursVisit(
+          57,
+          "Second Saturday",
+          "2027-07-03T00:45",
+          "2027-07-03T01:15",
+          calendar
+        ),
+        hoursVisit(
+          66,
+          "Gallery residency",
+          "2027-07-04T23:30",
+          "2027-07-06T09:30",
+          calendar
+        ),
+        hoursVisit(
+          58,
+          "Seasonal Monday",
+          "2027-07-05T12:00",
+          "2027-07-05T12:30",
+          calendar
+        ),
+        hoursVisit(
+          59,
+          "Exception opening",
+          "2027-07-07T11:15",
+          "2027-07-07T11:45",
+          afternoonException
+        ),
+        hoursVisit(
+          60,
+          "Midnight finish",
+          "2027-07-07T23:00",
+          "2027-07-08T00:00",
+          afternoonException
+        ),
         {
-          ...hoursVisit(61, "Late visit", "2027-07-07T23:30", "2027-07-08T00:30", afternoonException),
+          ...hoursVisit(
+            61,
+            "Late visit",
+            "2027-07-07T23:30",
+            "2027-07-08T00:30",
+            afternoonException
+          ),
           alternativeId: 1,
           groupedAttractions: [member]
         },
-        hoursVisit(62, "Early gallery", "2027-07-08T00:45", "2027-07-08T01:15", overnightException),
-        hoursVisit(63, "Beyond confirmed dates", "2027-07-08T09:00", "2027-07-08T09:30", afternoonException),
+        hoursVisit(
+          62,
+          "Early gallery",
+          "2027-07-08T00:45",
+          "2027-07-08T01:15",
+          overnightException
+        ),
+        hoursVisit(
+          63,
+          "Beyond confirmed dates",
+          "2027-07-08T09:00",
+          "2027-07-08T09:30",
+          afternoonException
+        ),
         noCalendar
       ];
       for (const entry of visits) {
-        saved.days.find(({ date }) => date === entry.timing.start.slice(0, 10))!.entries.push(entry);
+        saved.days
+          .find(({ date }) => date === entry.timing.start.slice(0, 10))!
+          .entries.push(entry);
       }
-      saved.alternatives = [{
-        alternativeId: 1,
-        periodStart: "2027-07-07T23:30+02:00",
-        periodEnd: "2027-07-08T00:30+02:00"
-      }];
+      saved.alternatives = [
+        {
+          alternativeId: 1,
+          periodStart: "2027-07-07T23:30+02:00",
+          periodEnd: "2027-07-08T00:30+02:00"
+        }
+      ];
       server.get(itineraryUrl, () => saved, { timing: 0 });
-      for (const { attractionId, name } of [member, eatery, unscheduled, noCalendar]) {
-        server.get(`http://localhost:8080/attractions/${attractionId}`, () => ({
-          ...museumCatalogue, attractionId, attractionName: name
-        }), { timing: 0 });
+      for (const { attractionId, name } of [
+        member,
+        eatery,
+        unscheduled,
+        noCalendar
+      ]) {
+        server.get(
+          `http://localhost:8080/attractions/${attractionId}`,
+          () => ({
+            ...museumCatalogue,
+            attractionId,
+            attractionName: name
+          }),
+          { timing: 0 }
+        );
       }
     }
   }
@@ -2452,28 +2567,35 @@ function clockChangeHoursStory(
   };
 }
 
-export const WorkingHoursAcrossSkippedHour = clockChangeHoursStory("2027-03-28", [
-  timedHoursVisit(
-    51,
-    "Morning gallery",
-    {
-      zone: belgrade,
-      start: "2027-03-28T01:45+01:00",
-      end: "2027-03-28T03:15+02:00"
-    },
-    dailyWorkingHours({ opens: "01:00", closes: "04:00" })
-  ),
-  timedHoursVisit(
-    52,
-    "Gallery with a skipped cutoff",
-    {
-      zone: belgrade,
-      start: "2027-03-28T03:20+02:00",
-      end: "2027-03-28T04:15+02:00"
-    },
-    dailyWorkingHours({ opens: "01:00", closes: "04:00", lastAdmission: "02:30" })
-  )
-]);
+export const WorkingHoursAcrossSkippedHour = clockChangeHoursStory(
+  "2027-03-28",
+  [
+    timedHoursVisit(
+      51,
+      "Morning gallery",
+      {
+        zone: belgrade,
+        start: "2027-03-28T01:45+01:00",
+        end: "2027-03-28T03:15+02:00"
+      },
+      dailyWorkingHours({ opens: "01:00", closes: "04:00" })
+    ),
+    timedHoursVisit(
+      52,
+      "Gallery with a skipped cutoff",
+      {
+        zone: belgrade,
+        start: "2027-03-28T03:20+02:00",
+        end: "2027-03-28T04:15+02:00"
+      },
+      dailyWorkingHours({
+        opens: "01:00",
+        closes: "04:00",
+        lastAdmission: "02:30"
+      })
+    )
+  ]
+);
 
 const clockworkPrintRoom: GroupedAttraction = {
   attractionId: 71,
@@ -2488,43 +2610,50 @@ const clockworkPrintRoom: GroupedAttraction = {
   warnings: []
 };
 
-export const WorkingHoursAcrossRepeatedHour = clockChangeHoursStory("2027-10-31", [
-  {
-    ...timedHoursVisit(
-      51,
-      "Clock gallery",
+export const WorkingHoursAcrossRepeatedHour = clockChangeHoursStory(
+  "2027-10-31",
+  [
+    {
+      ...timedHoursVisit(
+        51,
+        "Clock gallery",
+        {
+          zone: belgrade,
+          start: "2027-10-31T02:30+02:00",
+          end: "2027-10-31T02:30+01:00",
+          repeatedStart: true,
+          repeatedEnd: true
+        },
+        dailyWorkingHours({ opens: "01:00", closes: "02:30" })
+      ),
+      groupedAttractions: [
+        clockworkPrintRoom,
+        {
+          ...clockworkPrintRoom,
+          attractionId: 72,
+          name: "Clocktower archive",
+          workingHours: dailyWorkingHours({ opens: "01:00", closes: "01:15" })
+        }
+      ]
+    },
+    timedHoursVisit(
+      52,
+      "Annex with a repeated closing",
       {
         zone: belgrade,
-        start: "2027-10-31T02:30+02:00",
-        end: "2027-10-31T02:30+01:00",
+        start: "2027-10-31T02:35+01:00",
+        end: "2027-10-31T02:45+01:00",
         repeatedStart: true,
         repeatedEnd: true
       },
-      dailyWorkingHours({ opens: "01:00", closes: "02:30" })
-    ),
-    groupedAttractions: [
-      clockworkPrintRoom,
-      {
-        ...clockworkPrintRoom,
-        attractionId: 72,
-        name: "Clocktower archive",
-        workingHours: dailyWorkingHours({ opens: "01:00", closes: "01:15" })
-      }
-    ]
-  },
-  timedHoursVisit(
-    52,
-    "Annex with a repeated closing",
-    {
-      zone: belgrade,
-      start: "2027-10-31T02:35+01:00",
-      end: "2027-10-31T02:45+01:00",
-      repeatedStart: true,
-      repeatedEnd: true
-    },
-    dailyWorkingHours({ opens: "01:00", closes: "02:50", lastAdmission: "01:30" })
-  )
-]);
+      dailyWorkingHours({
+        opens: "01:00",
+        closes: "02:50",
+        lastAdmission: "01:30"
+      })
+    )
+  ]
+);
 
 const hoursWarningMoveWrites = fn();
 const closedMonday = "2027-06-28";
@@ -3008,35 +3137,56 @@ export const RechecksHoursAfterDayMoves: Story = {
     configureTripServer: (server: Server) => {
       museumMoveWrites.mockClear();
       let trip = { ...nightMuseumTrip, toDate: museumTripEnd };
-      const saved = itineraryFixture<ItineraryEntry>(trip.fromDate, trip.toDate);
-      const dayOn = (date: string) => saved.days.find((day) => day.date === date)!;
+      const saved = itineraryFixture<ItineraryEntry>(
+        trip.fromDate,
+        trip.toDate
+      );
+      const dayOn = (date: string) =>
+        saved.days.find((day) => day.date === date)!;
       const closed = { state: "CLOSED" } as const;
       const sundayHours: WorkingHoursDto = {
         week: {
-          MONDAY: closed, TUESDAY: closed, WEDNESDAY: closed,
-          THURSDAY: closed, FRIDAY: closed, SATURDAY: closed,
+          MONDAY: closed,
+          TUESDAY: closed,
+          WEDNESDAY: closed,
+          THURSDAY: closed,
+          FRIDAY: closed,
+          SATURDAY: closed,
           SUNDAY: { periods: [{ span: "00-24" }] }
         },
         season: null,
         exceptions: {}
       };
       const museum: AttractionEntry = {
-        ...hoursVisit(51, "Night Museum", "2027-06-26T00:45", "2027-06-26T01:15", {
-          ...nightMuseumWorkingHours,
-          exceptions: {
-            ...nightMuseumWorkingHours.exceptions,
-            "2027-07-07": nightMuseumWorkingHours.week.FRIDAY
+        ...hoursVisit(
+          51,
+          "Night Museum",
+          "2027-06-26T00:45",
+          "2027-06-26T01:15",
+          {
+            ...nightMuseumWorkingHours,
+            exceptions: {
+              ...nightMuseumWorkingHours.exceptions,
+              "2027-07-07": nightMuseumWorkingHours.week.FRIDAY
+            }
           }
-        }),
+        ),
         alternativeId: 1,
         groupedAttractions: [
           { attractionId: 71, name: "Sunday annex", workingHours: sundayHours },
           {
             attractionId: 72,
             name: "Timed foyer",
-            workingHours: dailyWorkingHours({ span: "00-24", lastAdmission: "22:00" })
+            workingHours: dailyWorkingHours({
+              span: "00-24",
+              lastAdmission: "22:00"
+            })
           },
-          { attractionId: 73, name: "Always-open plaza", workingHours: dailyWorkingHours({ span: "00-24" }) },
+          {
+            attractionId: 73,
+            name: "Always-open plaza",
+            workingHours: dailyWorkingHours({ span: "00-24" })
+          },
           { attractionId: 74, name: "Unresearched court" }
         ].map((member): GroupedAttraction => ({
           category: "ART_MUSEUM",
@@ -3052,24 +3202,47 @@ export const RechecksHoursAfterDayMoves: Story = {
         ...museum,
         timing: { zone: "Europe/Rome", start, end }
       });
-      const movedSaturday = museumAt("2027-07-03T00:45+02:00", "2027-07-03T01:15+02:00");
-      const movedSunday = museumAt("2027-06-27T00:45+02:00", "2027-06-27T01:15+02:00");
-      const movedAfterExtension = museumAt("2027-07-08T00:45+02:00", "2027-07-08T01:15+02:00");
-      const placeMuseum = (day: GetItineraryResponse["days"][number], entry: AttractionEntry): void => {
+      const movedSaturday = museumAt(
+        "2027-07-03T00:45+02:00",
+        "2027-07-03T01:15+02:00"
+      );
+      const movedSunday = museumAt(
+        "2027-06-27T00:45+02:00",
+        "2027-06-27T01:15+02:00"
+      );
+      const movedAfterExtension = museumAt(
+        "2027-07-08T00:45+02:00",
+        "2027-07-08T01:15+02:00"
+      );
+      const placeMuseum = (
+        day: GetItineraryResponse["days"][number],
+        entry: AttractionEntry
+      ): void => {
         day.entries = [entry];
-        saved.alternatives = [{
-          alternativeId: 1,
-          periodStart: entry.timing.start,
-          periodEnd: entry.timing.end
-        }];
+        saved.alternatives = [
+          {
+            alternativeId: 1,
+            periodStart: entry.timing.start,
+            periodEnd: entry.timing.end
+          }
+        ];
       };
       const movedFrom = (fromDate: string) => ({
-        fromDate, departedDates: [fromDate], clockChanges: [], stayChanges: []
+        fromDate,
+        departedDates: [fromDate],
+        clockChanges: [],
+        stayChanges: []
       });
       saved.timeZone = "Europe/Rome";
       placeMuseum(dayOn(firstSaturday), museum);
       dayOn(museumSunday).entries = [
-        hoursVisit(52, "Library", "2027-06-27T10:00", "2027-06-27T11:00", sundayHours)
+        hoursVisit(
+          52,
+          "Library",
+          "2027-06-27T10:00",
+          "2027-06-27T11:00",
+          sundayHours
+        )
       ];
       server.get(itineraryUrl, () => saved, { timing: 0 });
 
@@ -3081,12 +3254,14 @@ export const RechecksHoursAfterDayMoves: Story = {
           blocked: false,
           startChoices: [],
           stays: [],
-          timings: [{
-            entryId: 51,
-            name: "Night Museum",
-            before: museum.timing,
-            after: movedSaturday.timing
-          }],
+          timings: [
+            {
+              entryId: 51,
+              name: "Night Museum",
+              before: museum.timing,
+              after: movedSaturday.timing
+            }
+          ],
           confirmation: "current-museum-move"
         }
       };
@@ -3100,50 +3275,78 @@ export const RechecksHoursAfterDayMoves: Story = {
           return new MirageResponse(204);
         }
       ];
-      server.post(`${itineraryUrl}/days/${firstSaturday}/move`, (_schema, request) => {
-        const move: MoveItineraryDayRequest = JSON.parse(request.requestBody);
-        museumMoveWrites(move);
-        return firstMove.shift()?.() ?? new MirageResponse(500);
-      }, { timing: 0 });
-      server.post(`${itineraryUrl}/days/${secondSaturday}/move`, (_schema, request) => {
-        museumMoveWrites(JSON.parse(request.requestBody));
-        const sunday = dayOn(museumSunday);
-        placeMuseum(sunday, movedSunday);
-        sunday.move = movedFrom(secondSaturday);
-        const saturday = dayOn(secondSaturday);
-        saturday.entries = [
-          hoursVisit(52, "Library", "2027-07-03T10:00", "2027-07-03T11:00", sundayHours)
-        ];
-        saturday.move = movedFrom(museumSunday);
-        return new MirageResponse(204);
-      }, { timing: 0 });
-      server.post(`${itineraryUrl}/days/${museumSunday}/move`, (_schema, request) => {
-        museumMoveWrites(JSON.parse(request.requestBody));
-        dayOn(museumSunday).entries = [];
-        delete dayOn(museumSunday).move;
-        const destination = dayOn(extendedMuseumTripEnd);
-        placeMuseum(destination, movedAfterExtension);
-        destination.move = movedFrom(museumSunday);
-        return new MirageResponse(204);
-      }, { timing: 0 });
+      server.post(
+        `${itineraryUrl}/days/${firstSaturday}/move`,
+        (_schema, request) => {
+          const move: MoveItineraryDayRequest = JSON.parse(request.requestBody);
+          museumMoveWrites(move);
+          return firstMove.shift()?.() ?? new MirageResponse(500);
+        },
+        { timing: 0 }
+      );
+      server.post(
+        `${itineraryUrl}/days/${secondSaturday}/move`,
+        (_schema, request) => {
+          museumMoveWrites(JSON.parse(request.requestBody));
+          const sunday = dayOn(museumSunday);
+          placeMuseum(sunday, movedSunday);
+          sunday.move = movedFrom(secondSaturday);
+          const saturday = dayOn(secondSaturday);
+          saturday.entries = [
+            hoursVisit(
+              52,
+              "Library",
+              "2027-07-03T10:00",
+              "2027-07-03T11:00",
+              sundayHours
+            )
+          ];
+          saturday.move = movedFrom(museumSunday);
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+      server.post(
+        `${itineraryUrl}/days/${museumSunday}/move`,
+        (_schema, request) => {
+          museumMoveWrites(JSON.parse(request.requestBody));
+          dayOn(museumSunday).entries = [];
+          delete dayOn(museumSunday).move;
+          const destination = dayOn(extendedMuseumTripEnd);
+          placeMuseum(destination, movedAfterExtension);
+          destination.move = movedFrom(museumSunday);
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
 
       const tripUrl = "http://localhost:8080/trips/1";
       server.get(tripUrl, () => trip, { timing: 0 });
-      server.get(`${tripUrl}/range/impact`, (): TripRangeImpactResponse => ({
-        currentFromDate: trip.fromDate,
-        currentToDate: trip.toDate,
-        intent: "KEEP_DATES",
-        intentRequired: false,
-        blockers: [],
-        movedDays: []
-      }), { timing: 0 });
-      server.put(`${tripUrl}/range`, (_schema, request) => {
-        const { fromDate, toDate }: UpdateTripRangeRequest = JSON.parse(request.requestBody);
-        const extended = itineraryFixture<ItineraryEntry>(fromDate, toDate);
-        saved.days.push(...extended.days.slice(saved.days.length));
-        trip = { ...trip, fromDate, toDate };
-        return new MirageResponse(204);
-      }, { timing: 0 });
+      server.get(
+        `${tripUrl}/range/impact`,
+        (): TripRangeImpactResponse => ({
+          currentFromDate: trip.fromDate,
+          currentToDate: trip.toDate,
+          intent: "KEEP_DATES",
+          intentRequired: false,
+          blockers: [],
+          movedDays: []
+        }),
+        { timing: 0 }
+      );
+      server.put(
+        `${tripUrl}/range`,
+        (_schema, request) => {
+          const { fromDate, toDate }: UpdateTripRangeRequest = JSON.parse(
+            request.requestBody
+          );
+          const extended = itineraryFixture<ItineraryEntry>(fromDate, toDate);
+          saved.days.push(...extended.days.slice(saved.days.length));
+          trip = { ...trip, fromDate, toDate };
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
     }
   },
   play: async ({ canvasElement }) => {
@@ -3152,70 +3355,120 @@ export const RechecksHoursAfterDayMoves: Story = {
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
     const from = async (date: string): Promise<void> => {
-      await user.click(await canvas.findByRole("button", { name: `Actions for ${date}` }));
-      await user.click(await body.findByRole("menuitem", { name: "Move plans to" }));
+      await user.click(
+        await canvas.findByRole("button", { name: `Actions for ${date}` })
+      );
+      await user.click(
+        await body.findByRole("menuitem", { name: "Move plans to" })
+      );
     };
-    const moved = async (date: string) => within(
-      await within(await canvas.findByRole("article", { name: date }))
-        .findByRole("region", { name: "Moved day" })
-    );
+    const moved = async (date: string) =>
+      within(
+        await within(
+          await canvas.findByRole("article", { name: date })
+        ).findByRole("region", { name: "Moved day" })
+      );
     const first = "Saturday, Jun 26, 2027";
     const second = "Saturday, Jul 3, 2027";
     const sunday = "Sunday, Jun 27, 2027";
 
     await from(first);
-    await user.click(await body.findByRole("menuitem", { name: /Jul 3, 2027.*Empty/ }));
+    await user.click(
+      await body.findByRole("menuitem", { name: /Jul 3, 2027.*Empty/ })
+    );
     const review = await body.findByRole("dialog", { name: "Move day plans" });
     const proposal = within(review);
     await waitFor(() => expect(review).toBeVisible());
-    await expect(proposal.getByText("Night Museum", { exact: true })).toBeVisible();
+    await expect(
+      proposal.getByText("Night Museum", { exact: true })
+    ).toBeVisible();
     await expect(proposal.getByText("Before:")).toHaveTextContent(/00:45/);
     await expect(proposal.getByText("After:")).toHaveTextContent(/00:45/);
-    await expect(proposal.queryByText(/Recheck|Last admission|Closed/i)).not.toBeInTheDocument();
+    await expect(
+      proposal.queryByText(/Recheck|Last admission|Closed/i)
+    ).not.toBeInTheDocument();
     await user.click(proposal.getByRole("button", { name: "Move plans" }));
     await waitForModalToClose(canvasElement, review);
     const movedSaturday = await moved(second);
-    await expect(movedSaturday.getByText("Moved from Sat 26 Jun")).toBeVisible();
-    await expect(movedSaturday.getByText("Recheck for Sat 3 Jul")).toBeVisible();
+    await expect(
+      movedSaturday.getByText("Moved from Sat 26 Jun")
+    ).toBeVisible();
+    await expect(
+      movedSaturday.getByText("Recheck for Sat 3 Jul")
+    ).toBeVisible();
     await expect(movedSaturday.getByText("Night Museum: Closed")).toBeVisible();
     await expect(movedSaturday.getByText("Sunday annex: Closed")).toBeVisible();
-    await expect(movedSaturday.getByText("Timed foyer: 00-24 (last admission 22:00)")).toBeVisible();
-    await expect(movedSaturday.queryByText(/Always-open plaza|Unresearched court|Fri 20:00/)).not.toBeInTheDocument();
+    await expect(
+      movedSaturday.getByText("Timed foyer: 00-24 (last admission 22:00)")
+    ).toBeVisible();
+    await expect(
+      movedSaturday.queryByText(
+        /Always-open plaza|Unresearched court|Fri 20:00/
+      )
+    ).not.toBeInTheDocument();
 
     await from(second);
-    await user.click(await body.findByRole("menuitem", { name: /Jun 27, 2027.*Swap/ }));
+    await user.click(
+      await body.findByRole("menuitem", { name: /Jun 27, 2027.*Swap/ })
+    );
     const movedSunday = await moved(sunday);
     await expect(movedSunday.getByText("Recheck for Sun 27 Jun")).toBeVisible();
     await expect(movedSunday.getByText("Night Museum: 00-24")).toBeVisible();
     await expect(movedSunday.getByText("Sunday annex: 00-24")).toBeVisible();
-    const pager = within(canvas.getByRole("navigation", { name: "Itinerary day navigation" }));
-    await user.click(pager.getByRole("button", { name: /^Days? [\d\u2013]+ of 11$/ }));
+    const pager = within(
+      canvas.getByRole("navigation", { name: "Itinerary day navigation" })
+    );
+    await user.click(
+      pager.getByRole("button", { name: /^Days? [\d\u2013]+ of 11$/ })
+    );
     await user.click(await body.findByRole("menuitem", { name: second }));
     const swappedSaturday = await moved(second);
-    await expect(swappedSaturday.getByText("Recheck for Sat 3 Jul")).toBeVisible();
+    await expect(
+      swappedSaturday.getByText("Recheck for Sat 3 Jul")
+    ).toBeVisible();
     await expect(swappedSaturday.getByText("Library: Closed")).toBeVisible();
-    await expect(swappedSaturday.queryByText(/Night Museum/)).not.toBeInTheDocument();
+    await expect(
+      swappedSaturday.queryByText(/Night Museum/)
+    ).not.toBeInTheDocument();
 
     await from(second);
-    await user.click(await body.findByRole("menuitem", { name: "Change trip dates..." }));
+    await user.click(
+      await body.findByRole("menuitem", { name: "Change trip dates..." })
+    );
     const dialog = await body.findByRole("dialog", { name: "Edit Italy" });
     const dates = within(dialog);
-    fireEvent.change(dates.getByLabelText("End date"), { target: { value: extendedMuseumTripEnd } });
+    fireEvent.change(dates.getByLabelText("End date"), {
+      target: { value: extendedMuseumTripEnd }
+    });
     await user.click(dates.getByRole("button", { name: "Review dates" }));
-    await user.click(await dates.findByRole("button", { name: "Confirm dates" }));
+    await user.click(
+      await dates.findByRole("button", { name: "Confirm dates" })
+    );
     await waitForModalToClose(canvasElement, dialog);
-    await user.click(await pager.findByRole("button", { name: /^Days? [\d\u2013]+ of 13$/ }));
+    await user.click(
+      await pager.findByRole("button", { name: /^Days? [\d\u2013]+ of 13$/ })
+    );
     await user.click(await body.findByRole("menuitem", { name: sunday }));
     await from(sunday);
-    await user.click(await body.findByRole("menuitem", { name: /Jul 8, 2027.*Empty/ }));
+    await user.click(
+      await body.findByRole("menuitem", { name: /Jul 8, 2027.*Empty/ })
+    );
     const extended = await moved("Thursday, Jul 8, 2027");
     await expect(extended.getByText("Recheck for Thu 8 Jul")).toBeVisible();
-    await expect(extended.getByText(
-      "Night Museum: Wed 20:00 - Thu 02:00 (last admission Thu 01:00); other openings on 8 Jul unconfirmed"
-    )).toBeVisible();
+    await expect(
+      extended.getByText(
+        "Night Museum: Wed 20:00 - Thu 02:00 (last admission Thu 01:00); other openings on 8 Jul unconfirmed"
+      )
+    ).toBeVisible();
     await expect(museumMoveWrites.mock.calls).toEqual([
       [{ targetDate: secondSaturday }],
-      [{ targetDate: secondSaturday, startOffsets: {}, confirmation: "current-museum-move" }],
+      [
+        {
+          targetDate: secondSaturday,
+          startOffsets: {},
+          confirmation: "current-museum-move"
+        }
+      ],
       [{ targetDate: museumSunday }],
       [{ targetDate: extendedMuseumTripEnd }]
     ]);
@@ -3451,7 +3704,7 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
     const visitChoices = within(
       colosseum.getByRole("group", { name: "Suggested durations" })
     );
-    await expect(visitChoices.getAllByRole("button")).toHaveLength(6);
+    await expect(visitChoices.getAllByRole("button")).toHaveLength(7);
     await user.pointer([
       {
         target: visitChoices.getByRole("button", { name: "15 min" }),
@@ -3512,7 +3765,10 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
     await user.keyboard("{Enter}");
     await expect(boardHours).toHaveBeenCalledTimes(6);
     await user.pointer([
-      { target: soleChoice.getByRole("button", { name: "Open 24 hours" }), keys: "[TouchA>]" },
+      {
+        target: soleChoice.getByRole("button", { name: "Open 24 hours" }),
+        keys: "[TouchA>]"
+      },
       { keys: "[/TouchA]" }
     ]);
     await expect(
@@ -3545,7 +3801,11 @@ export const ConfirmsWorkingHoursChoicesOnTheEditBoard: Story = {
   }
 };
 
-const regularNightMuseumWeek = dailyWorkingHours({ opens: "20:00", closes: "02:00", lastAdmission: "01:00" });
+const regularNightMuseumWeek = dailyWorkingHours({
+  opens: "20:00",
+  closes: "02:00",
+  lastAdmission: "01:00"
+});
 const nightMuseumHours: WorkingHoursDto = {
   ...regularNightMuseumWeek,
   season: {
@@ -3571,53 +3831,77 @@ function serveNightMuseum(
   boardHours.mockClear();
   weeklyHoursTraffic.mockClear();
   visitDurationPuts.mockClear();
-  const saved = itineraryFixture(fromDate, toDate, [{
-    attractionId: 5,
-    name: "Night Museum",
-    place: "Rome",
-    attractionGroup: "PRIMARY",
-    category: "ART_MUSEUM",
-    mustVisit: false,
-    infoFrom: "City guide",
-    visitDuration: { minMinutes: 45, maxMinutes: 60 },
-    workingHours
-  }]);
+  const saved = itineraryFixture(fromDate, toDate, [
+    {
+      attractionId: 5,
+      name: "Night Museum",
+      place: "Rome",
+      attractionGroup: "PRIMARY",
+      category: "ART_MUSEUM",
+      mustVisit: false,
+      infoFrom: "City guide",
+      visitDuration: { minMinutes: 45, maxMinutes: 60 },
+      workingHours
+    }
+  ]);
   const [museum] = saved.unscheduledAttractions;
   const boardUrl = "http://localhost:8080/trips/1/attractions";
-  server.get(itineraryUrl, () => {
-    weeklyHoursTraffic("GET itinerary");
-    return saved;
-  }, { timing: 0 });
-  server.get(boardUrl, () => {
-    weeklyHoursTraffic("GET board");
-    return [{
-      ...SAVED_ATTRACTIONS[0],
-      attractionId: museum.attractionId,
-      attractionName: museum.name,
-      attractionCategory: museum.category,
-      workingHours: museum.workingHours,
-      visitDuration: museum.visitDuration
-    } satisfies TripAttractionFromServer];
-  }, { timing: 0 });
+  server.get(
+    itineraryUrl,
+    () => {
+      weeklyHoursTraffic("GET itinerary");
+      return saved;
+    },
+    { timing: 0 }
+  );
+  server.get(
+    boardUrl,
+    () => {
+      weeklyHoursTraffic("GET board");
+      return [
+        {
+          ...SAVED_ATTRACTIONS[0],
+          attractionId: museum.attractionId,
+          attractionName: museum.name,
+          attractionCategory: museum.category,
+          workingHours: museum.workingHours,
+          visitDuration: museum.visitDuration
+        } satisfies TripAttractionFromServer
+      ];
+    },
+    { timing: 0 }
+  );
   server.get("http://localhost:8080/attractions/5", () => ({
     ...museumCatalogue,
     attractionName: museum.name,
     permanentlyClosedAt: undefined
   }));
-  const save = (change: UpdateTripAttractionWorkingHoursRequest): MirageResponse => {
+  const save = (
+    change: UpdateTripAttractionWorkingHoursRequest
+  ): MirageResponse => {
     museum.workingHours = change.workingHours ?? undefined;
     return new MirageResponse(204);
   };
-  server.put(`${boardUrl}/5/working-hours`, (_schema, request) => {
-    const change: UpdateTripAttractionWorkingHoursRequest = JSON.parse(request.requestBody);
-    boardHours(change);
-    weeklyHoursTraffic("PUT hours");
-    return hoursResponses.shift() ?? save(change);
-  }, { timing: 0 });
-  server.put(`${boardUrl}/5/visit-time`, () => {
-    visitDurationPuts();
-    return new MirageResponse(204);
-  }, { timing: 0 });
+  server.put(
+    `${boardUrl}/5/working-hours`,
+    (_schema, request) => {
+      const change: UpdateTripAttractionWorkingHoursRequest = JSON.parse(
+        request.requestBody
+      );
+      boardHours(change);
+      weeklyHoursTraffic("PUT hours");
+      return hoursResponses.shift() ?? save(change);
+    },
+    { timing: 0 }
+  );
+  server.put(
+    `${boardUrl}/5/visit-time`,
+    () => {
+      visitDurationPuts();
+      return new MirageResponse(204);
+    },
+    { timing: 0 }
+  );
   return saved;
 }
 
@@ -3656,7 +3940,9 @@ export const InspectsUnconfirmedWorkingHoursUsingTheWholeCalendar: Story = {
     await user.paste("20-24 @23:00, 9-12");
     await user.keyboard("{Enter}");
     const feedback = within(
-      await card.findByRole("status", { name: "Marked change for Night Museum" })
+      await card.findByRole("status", {
+        name: "Marked change for Night Museum"
+      })
     );
     await feedback.findByText("Unconfirmed");
     await user.click(
@@ -3714,18 +4000,27 @@ export const SavesAPastedWeekWithoutDroppingRetainedRules: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const user = setupUser();
-    const card = within((await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!);
+    const card = within(
+      (await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!
+    );
     await user.click(card.getByTitle("Edit working hours"));
     const input = card.getByRole("textbox", { name: "Working hours" });
     await expect(input).toHaveValue("20:00\u201302:00 @01:00");
     await user.paste("Tue-Sun 09-12 \u00b7 13-17");
-    const preview = "Mon Closed; Tue-Sun 09:00\u201312:00 \u00b7 13:00\u201317:00";
-    await expect(card.getByRole("button", { name: `Save ${preview}` })).toBeEnabled();
-    await expect(card.getByText(
-      "Saving the week keeps the seasonal change from 20 Jun 2099 and the date exceptions for 21 Jun 2099, 25 Jun 2099."
-    )).toBeVisible();
+    const preview =
+      "Mon Closed; Tue-Sun 09:00\u201312:00 \u00b7 13:00\u201317:00";
+    await expect(
+      card.getByRole("button", { name: `Save ${preview}` })
+    ).toBeEnabled();
+    await expect(
+      card.getByText(
+        "Saving the week keeps the seasonal change from 20 Jun 2099 and the date exceptions for 21 Jun 2099, 25 Jun 2099."
+      )
+    ).toBeVisible();
     await user.click(card.getByRole("button", { name: "Details" }));
-    const details = within(card.getByRole("group", { name: "Working hours details" }));
+    const details = within(
+      card.getByRole("group", { name: "Working hours details" })
+    );
     await expect(details.getByTitle("Edit Mon hours")).toHaveTextContent(
       "Closed"
     );
@@ -3735,29 +4030,49 @@ export const SavesAPastedWeekWithoutDroppingRetainedRules: Story = {
     await expect(boardHours).not.toHaveBeenCalled();
     await user.click(card.getByRole("button", { name: `Save ${preview}` }));
     await expectNightMuseumWeekOnCard(canvasElement, card, user, preview);
-    const split = dailyWorkingHours({ opens: "09:00", closes: "12:00" }, { opens: "13:00", closes: "17:00" });
+    const split = dailyWorkingHours(
+      { opens: "09:00", closes: "12:00" },
+      { opens: "13:00", closes: "17:00" }
+    );
     await expect(boardHours).toHaveBeenCalledTimes(1);
     await expect(boardHours).toHaveBeenCalledWith({
-      workingHours: { ...nightMuseumHours, week: { ...split.week, MONDAY: { state: "CLOSED" } } }
+      workingHours: {
+        ...nightMuseumHours,
+        week: { ...split.week, MONDAY: { state: "CLOSED" } }
+      }
     });
 
     await reopenTrip(canvas, user);
-    const reopened = within((await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!);
+    const reopened = within(
+      (await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!
+    );
     await expectNightMuseumWeekOnCard(canvasElement, reopened, user, preview);
     await expect(reopened.getByText("45m-1h")).toBeVisible();
     await user.click(reopened.getByTitle("Edit working hours"));
-    await expect(reopened.getByRole("textbox", { name: "Working hours" })).toHaveValue(preview);
+    await expect(
+      reopened.getByRole("textbox", { name: "Working hours" })
+    ).toHaveValue(preview);
     await user.keyboard("{Escape}");
     await user.click(canvas.getByRole("button", { name: "Itinerary" }));
-    const unscheduled = within(await canvas.findByRole("article", { name: "Night Museum" }));
-    await user.click(unscheduled.getByRole("button", { name: "Details for Night Museum" }));
-    const facts = within(await overlay(canvasElement).findByRole("dialog", { name: "Night Museum" }));
+    const unscheduled = within(
+      await canvas.findByRole("article", { name: "Night Museum" })
+    );
+    await user.click(
+      unscheduled.getByRole("button", { name: "Details for Night Museum" })
+    );
+    const facts = within(
+      await overlay(canvasElement).findByRole("dialog", {
+        name: "Night Museum"
+      })
+    );
     await waitFor(() => expect(facts.getByText(preview)).toBeVisible());
     await expect(boardHours).toHaveBeenCalledTimes(1);
     await expect(visitDurationPuts).not.toHaveBeenCalled();
     const traffic = weeklyHoursTraffic.mock.calls.map(([request]) => request);
     const afterSave = traffic.slice(traffic.indexOf("PUT hours") + 1);
-    await expect(afterSave).toEqual(expect.arrayContaining(["GET board", "GET itinerary"]));
+    await expect(afterSave).toEqual(
+      expect.arrayContaining(["GET board", "GET itinerary"])
+    );
   }
 };
 
@@ -4078,7 +4393,9 @@ export const SavesAClosureForTheTripWithoutChangingTheUsualWeek: Story = {
           coveredFrom: "2098-12-28",
           coveredThrough: "2099-01-05",
           effectiveFrom: "2099-01-01",
-          weekdays: { MONDAY: { periods: [{ opens: "10:00", closes: "18:00" }] } }
+          weekdays: {
+            MONDAY: { periods: [{ opens: "10:00", closes: "18:00" }] }
+          }
         },
         exceptions: {
           "2099-01-03": { periods: [{ opens: "11:00", closes: "16:00" }] },
@@ -4098,7 +4415,9 @@ export const SavesAClosureForTheTripWithoutChangingTheUsualWeek: Story = {
 
     await user.click(card.getByTitle("Edit working hours"));
     await user.paste("12-14");
-    await user.click(card.getByRole("button", { name: "Closed for this trip" }));
+    await user.click(
+      card.getByRole("button", { name: "Closed for this trip" })
+    );
     await expect(card.getByText(closure)).toBeVisible();
     await expect(
       card.getByText("Unsaved changes to the usual week will not be saved.")
@@ -4111,9 +4430,13 @@ export const SavesAClosureForTheTripWithoutChangingTheUsualWeek: Story = {
     await expect(boardHours).not.toHaveBeenCalled();
     await user.click(card.getByRole("button", { name: "Back" }));
     await expect(
-      card.getByText(/Saving the week keeps the seasonal change from 1 Jan 2099/)
+      card.getByText(
+        /Saving the week keeps the seasonal change from 1 Jan 2099/
+      )
     ).toBeVisible();
-    await user.click(card.getByRole("button", { name: "Closed for this trip" }));
+    await user.click(
+      card.getByRole("button", { name: "Closed for this trip" })
+    );
     await user.click(card.getByRole("button", { name: "Save closure" }));
     const savedClosure = `${closure} \u00b7 1 exception`;
     await expect(await card.findByText(savedClosure)).toBeVisible();
@@ -4173,7 +4496,9 @@ export const SavesAOneDayClosureWithoutPriorWorkingHours: Story = {
     const museum = await canvas.findByRole("link", { name: "Night Museum" });
     const card = within(museum.closest("li")!);
     await user.click(card.getByTitle("Add working hours"));
-    await user.click(card.getByRole("button", { name: "Closed for this trip" }));
+    await user.click(
+      card.getByRole("button", { name: "Closed for this trip" })
+    );
     await user.click(card.getByRole("button", { name: "Save closure" }));
     await expect(await card.findByText("Closed 5 Jan 2099")).toBeVisible();
     await expectNightMuseumWeekOnCard(
@@ -4225,11 +4550,13 @@ export const FlagsAnOvernightExceptionThatRunsIntoTheClosure: Story = {
     await user.click(close);
     await user.click(card.getByRole("button", { name: "Save closure" }));
     await expect(
-      await card.findByText("Closed 5 Jan 2099 to 6 Jan 2099 \u00b7 1 exception")
+      await card.findByText(
+        "Closed 5 Jan 2099 to 6 Jan 2099 \u00b7 1 exception"
+      )
     ).toBeVisible();
-    await expect(
-      boardHours.mock.lastCall?.[0].workingHours.exceptions
-    ).toEqual({ "2099-01-04": { periods: [{ opens: "20:00", closes: "24:00" }] } });
+    await expect(boardHours.mock.lastCall?.[0].workingHours.exceptions).toEqual(
+      { "2099-01-04": { periods: [{ opens: "20:00", closes: "24:00" }] } }
+    );
   }
 };
 
@@ -4268,16 +4595,27 @@ export const SavesOneSeasonalChangeAcrossNewYear: Story = {
       season.getByRole("group", { name: "Edit Seasonal Monday" })
     );
     await expect(monday.getByText("Closed")).toBeVisible();
-    await user.click(monday.getByRole("button", { name: "Options for Seasonal Monday" }));
     await user.click(
-      await overlay(canvasElement).findByRole("menuitem", { name: "Add opening" })
+      monday.getByRole("button", { name: "Options for Seasonal Monday" })
+    );
+    await user.click(
+      await overlay(canvasElement).findByRole("menuitem", {
+        name: "Add opening"
+      })
     );
     await user.type(monday.getByRole("textbox", { name: "Opens" }), "10:00");
     await user.type(monday.getByRole("textbox", { name: "Closes" }), "18:00");
-    await user.click(monday.getByRole("button", { name: "Add last admission" }));
-    await user.type(monday.getByRole("textbox", { name: "Last admission" }), "17:00");
+    await user.click(
+      monday.getByRole("button", { name: "Add last admission" })
+    );
+    await user.type(
+      monday.getByRole("textbox", { name: "Last admission" }),
+      "17:00"
+    );
     await expect(boardHours).not.toHaveBeenCalled();
-    await user.click(card.getByRole("button", { name: `Save ${mondayClosedLabel}` }));
+    await user.click(
+      card.getByRole("button", { name: `Save ${mondayClosedLabel}` })
+    );
     await expect(await card.findByText(mondayClosedLabel)).toBeVisible();
     await expect(boardHours).toHaveBeenCalledTimes(1);
     await expect(boardHours).toHaveBeenCalledWith({
@@ -4288,7 +4626,11 @@ export const SavesOneSeasonalChangeAcrossNewYear: Story = {
           coveredThrough: "2099-01-05",
           effectiveFrom: "2099-01-01",
           weekdays: {
-            MONDAY: { periods: [{ opens: "10:00", closes: "18:00", lastAdmission: "17:00" }] }
+            MONDAY: {
+              periods: [
+                { opens: "10:00", closes: "18:00", lastAdmission: "17:00" }
+              ]
+            }
           }
         }
       }
@@ -4302,9 +4644,15 @@ export const SavesOneSeasonalChangeAcrossNewYear: Story = {
     await expect(reopened.getByText("45m-1h")).toBeVisible();
     await user.click(reopened.getByTitle("Edit working hours"));
     await user.click(reopened.getByRole("button", { name: "More options" }));
-    const saved = within(reopened.getByRole("group", { name: "Seasonal change" }));
-    await expect(saved.getByLabelText("Effective from")).toHaveValue("2099-01-01");
-    await expect(saved.getByRole("button", { name: /Monday.*10:00.*18:00 @17:00/ })).toBeVisible();
+    const saved = within(
+      reopened.getByRole("group", { name: "Seasonal change" })
+    );
+    await expect(saved.getByLabelText("Effective from")).toHaveValue(
+      "2099-01-01"
+    );
+    await expect(
+      saved.getByRole("button", { name: /Monday.*10:00.*18:00 @17:00/ })
+    ).toBeVisible();
   }
 };
 
@@ -4334,11 +4682,15 @@ async function addDateException(
   date: string,
   label: string
 ) {
-  const exceptions = within(card.getByRole("group", { name: "Date exceptions" }));
+  const exceptions = within(
+    card.getByRole("group", { name: "Date exceptions" })
+  );
   fireEvent.change(exceptions.getByLabelText("Exception date"), {
     target: { value: date }
   });
-  await user.click(exceptions.getByRole("button", { name: "Add date exception" }));
+  await user.click(
+    exceptions.getByRole("button", { name: "Add date exception" })
+  );
   return within(exceptions.getByRole("group", { name: `Edit ${label}` }));
 }
 
@@ -4349,14 +4701,19 @@ async function chooseWorkingDayOption(
   choice: string
 ): Promise<void> {
   await user.click(day.getByRole("button", { name: /^Options for / }));
-  await user.click(await overlay(canvasElement).findByRole("menuitem", { name: choice }));
+  await user.click(
+    await overlay(canvasElement).findByRole("menuitem", { name: choice })
+  );
 }
 
 export const ReplacesDatedRulesWithoutInheritingCutoffs: Story = {
   parameters: {
     trip: summerMuseumTrip,
     configureTripServer: (server: Server) =>
-      serveNightMuseum(server, "2094-06-24", "2094-07-06", { ...summerMuseumHours, exceptions: {} })
+      serveNightMuseum(server, "2094-06-24", "2094-07-06", {
+        ...summerMuseumHours,
+        exceptions: {}
+      })
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -4367,24 +4724,49 @@ export const ReplacesDatedRulesWithoutInheritingCutoffs: Story = {
     await user.click(card.getByTitle("Edit working hours"));
     await user.click(card.getByRole("button", { name: "More options" }));
 
-    const monday = await addDateException(card, user, "2094-06-28", "28 Jun 2094");
+    const monday = await addDateException(
+      card,
+      user,
+      "2094-06-28",
+      "28 Jun 2094"
+    );
     await expect(monday.getByText("Closed")).toBeVisible();
     await chooseWorkingDayOption(monday, canvasElement, user, "Add opening");
     await user.type(monday.getByRole("textbox", { name: "Opens" }), "11");
     await user.type(monday.getByRole("textbox", { name: "Closes" }), "15");
 
-    const friday = await addDateException(card, user, "2094-07-02", "2 Jul 2094");
-    await expect(friday.getByRole("textbox", { name: "Opens" })).toHaveValue("09:00");
+    const friday = await addDateException(
+      card,
+      user,
+      "2094-07-02",
+      "2 Jul 2094"
+    );
+    await expect(friday.getByRole("textbox", { name: "Opens" })).toHaveValue(
+      "09:00"
+    );
     await chooseWorkingDayOption(friday, canvasElement, user, "Closed");
 
-    const julyFifth = await addDateException(card, user, "2094-07-05", "5 Jul 2094");
-    await expect(julyFifth.getByRole("textbox", { name: "Opens" })).toHaveValue("10:00");
-    await expect(julyFifth.queryByRole("textbox", { name: "Last admission" })).not.toBeInTheDocument();
+    const julyFifth = await addDateException(
+      card,
+      user,
+      "2094-07-05",
+      "5 Jul 2094"
+    );
+    await expect(julyFifth.getByRole("textbox", { name: "Opens" })).toHaveValue(
+      "10:00"
+    );
+    await expect(
+      julyFifth.queryByRole("textbox", { name: "Last admission" })
+    ).not.toBeInTheDocument();
     const close = julyFifth.getByRole("textbox", { name: "Closes" });
     await user.clear(close);
     await user.type(close, "16");
-    await user.click(julyFifth.getByRole("button", { name: "Add last admission" }));
-    const admission = julyFifth.getByRole("textbox", { name: "Last admission" });
+    await user.click(
+      julyFifth.getByRole("button", { name: "Add last admission" })
+    );
+    const admission = julyFifth.getByRole("textbox", {
+      name: "Last admission"
+    });
     await user.type(admission, "17:00");
     await expect(admission).toBeInvalid();
     await expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -4392,30 +4774,65 @@ export const ReplacesDatedRulesWithoutInheritingCutoffs: Story = {
     await user.clear(admission);
     await user.type(admission, "15:00");
 
-    const tuesday = await addDateException(card, user, "2094-07-06", "6 Jul 2094");
-    await expect(tuesday.getByRole("textbox", { name: "Opens" })).toHaveValue("09:00");
+    const tuesday = await addDateException(
+      card,
+      user,
+      "2094-07-06",
+      "6 Jul 2094"
+    );
+    await expect(tuesday.getByRole("textbox", { name: "Opens" })).toHaveValue(
+      "09:00"
+    );
     await chooseWorkingDayOption(tuesday, canvasElement, user, "Unknown");
 
-    const beforeTrip = await addDateException(card, user, "2094-06-23", "23 Jun 2094");
+    const beforeTrip = await addDateException(
+      card,
+      user,
+      "2094-06-23",
+      "23 Jun 2094"
+    );
     await expect(beforeTrip.getByText("Unknown")).toBeVisible();
-    await chooseWorkingDayOption(beforeTrip, canvasElement, user, "Add opening");
+    await chooseWorkingDayOption(
+      beforeTrip,
+      canvasElement,
+      user,
+      "Add opening"
+    );
     await user.type(beforeTrip.getByRole("textbox", { name: "Opens" }), "11");
     await user.type(beforeTrip.getByRole("textbox", { name: "Closes" }), "13");
-    await chooseWorkingDayOption(beforeTrip, canvasElement, user, "Add opening");
-    const evening = within(beforeTrip.getByRole("group", { name: "Opening 2" }));
+    await chooseWorkingDayOption(
+      beforeTrip,
+      canvasElement,
+      user,
+      "Add opening"
+    );
+    const evening = within(
+      beforeTrip.getByRole("group", { name: "Opening 2" })
+    );
     await user.type(evening.getByRole("textbox", { name: "Opens" }), "20");
     await user.type(evening.getByRole("textbox", { name: "Closes" }), "02");
 
     await expect(boardHours).not.toHaveBeenCalled();
-    await user.click(card.getByRole("button", { name: `Save ${mondayClosedLabel}` }));
-    await waitFor(() => expect(card.getByTitle("Edit working hours")).toBeEnabled());
+    await user.click(
+      card.getByRole("button", { name: `Save ${mondayClosedLabel}` })
+    );
+    await waitFor(() =>
+      expect(card.getByTitle("Edit working hours")).toBeEnabled()
+    );
     const saved: WorkingHoursDto = {
       ...summerMuseumHours,
       exceptions: {
-        "2094-06-23": { periods: [{ opens: "11:00", closes: "13:00" }, { opens: "20:00", closes: "02:00" }] },
+        "2094-06-23": {
+          periods: [
+            { opens: "11:00", closes: "13:00" },
+            { opens: "20:00", closes: "02:00" }
+          ]
+        },
         "2094-06-28": { periods: [{ opens: "11:00", closes: "15:00" }] },
         "2094-07-02": { state: "CLOSED" },
-        "2094-07-05": { periods: [{ opens: "10:00", closes: "16:00", lastAdmission: "15:00" }] },
+        "2094-07-05": {
+          periods: [{ opens: "10:00", closes: "16:00", lastAdmission: "15:00" }]
+        },
         "2094-07-06": { state: "UNKNOWN" }
       }
     };
@@ -4428,17 +4845,34 @@ export const ReplacesDatedRulesWithoutInheritingCutoffs: Story = {
     );
     await user.click(reopened.getByTitle("Edit working hours"));
     await user.click(reopened.getByRole("button", { name: "More options" }));
-    await expect(reopened.getByRole("button", { name: "2 Jul 2094: Closed" })).toBeVisible();
-    await expect(reopened.getByRole("button", { name: "6 Jul 2094: Unknown" })).toBeVisible();
-    await user.click(reopened.getByRole("button", { name: "5 Jul 2094: 10:00\u201316:00 @15:00" }));
-    const edited = within(reopened.getByRole("group", { name: "Edit 5 Jul 2094" }));
-    await user.click(edited.getByRole("button", { name: "Remove last admission" }));
-    await user.click(reopened.getByRole("button", { name: `Save ${mondayClosedLabel}` }));
+    await expect(
+      reopened.getByRole("button", { name: "2 Jul 2094: Closed" })
+    ).toBeVisible();
+    await expect(
+      reopened.getByRole("button", { name: "6 Jul 2094: Unknown" })
+    ).toBeVisible();
+    await user.click(
+      reopened.getByRole("button", {
+        name: "5 Jul 2094: 10:00\u201316:00 @15:00"
+      })
+    );
+    const edited = within(
+      reopened.getByRole("group", { name: "Edit 5 Jul 2094" })
+    );
+    await user.click(
+      edited.getByRole("button", { name: "Remove last admission" })
+    );
+    await user.click(
+      reopened.getByRole("button", { name: `Save ${mondayClosedLabel}` })
+    );
     await expect(boardHours).toHaveBeenCalledTimes(2);
     await expect(boardHours).toHaveBeenLastCalledWith({
       workingHours: {
         ...saved,
-        exceptions: { ...saved.exceptions, "2094-07-05": { periods: [{ opens: "10:00", closes: "16:00" }] } }
+        exceptions: {
+          ...saved.exceptions,
+          "2094-07-05": { periods: [{ opens: "10:00", closes: "16:00" }] }
+        }
       }
     });
   }
@@ -4466,42 +4900,70 @@ export const ReviewsReplacingDatedHoursAndKeepsTheDraftAfterRejection: Story = {
     await edit();
     await user.clear(card.getByRole("textbox", { name: "Working hours" }));
     await user.paste("Mon Closed; Tue 12-16; Wed-Sun 09-17");
-    const preview = "Mon Closed; Tue 12:00\u201316:00; Wed-Sun 09:00\u201317:00";
-    await expect(card.getByRole("button", { name: "6 Jul 2094: Unknown" })).toBeVisible();
-    await expect(card.getByText(
-      "Saving the week keeps the seasonal change from 1 Jul 2094 and the date exception for 6 Jul 2094."
-    )).toBeVisible();
+    const preview =
+      "Mon Closed; Tue 12:00\u201316:00; Wed-Sun 09:00\u201317:00";
+    await expect(
+      card.getByRole("button", { name: "6 Jul 2094: Unknown" })
+    ).toBeVisible();
+    await expect(
+      card.getByText(
+        "Saving the week keeps the seasonal change from 1 Jul 2094 and the date exception for 6 Jul 2094."
+      )
+    ).toBeVisible();
     await user.click(card.getByRole("button", { name: `Save ${preview}` }));
-    await waitFor(() => expect(card.getByTitle("Edit working hours")).toBeEnabled());
+    await waitFor(() =>
+      expect(card.getByTitle("Edit working hours")).toBeEnabled()
+    );
     const edited: WorkingHoursDto = {
       ...summerMuseumHours,
-      week: { ...summerMuseumHours.week, TUESDAY: { periods: [{ opens: "12:00", closes: "16:00" }] } }
+      week: {
+        ...summerMuseumHours.week,
+        TUESDAY: { periods: [{ opens: "12:00", closes: "16:00" }] }
+      }
     };
     await expect(boardHours).toHaveBeenCalledTimes(1);
     await expect(boardHours).toHaveBeenCalledWith({ workingHours: edited });
 
     await edit();
     await user.click(card.getByRole("button", { name: "Replace all hours" }));
-    const review = within(card.getByRole("group", { name: "Replace all hours" }));
+    const review = within(
+      card.getByRole("group", { name: "Replace all hours" })
+    );
     await expect(
-      review.getByText(/seasonal change from 1 Jul 2094 and the date exception for 6 Jul 2094/)
+      review.getByText(
+        /seasonal change from 1 Jul 2094 and the date exception for 6 Jul 2094/
+      )
     ).toBeVisible();
-    await user.click(review.getByRole("button", { name: "Replace with usual week" }));
+    await user.click(
+      review.getByRole("button", { name: "Replace with usual week" })
+    );
     await user.click(card.getByRole("button", { name: "Cancel" }));
     await expect(boardHours).toHaveBeenCalledTimes(1);
 
     await edit();
-    await expect(card.getByRole("button", { name: "6 Jul 2094: Unknown" })).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: "6 Jul 2094: Unknown" })
+    ).toBeVisible();
     await user.click(card.getByRole("button", { name: "Replace all hours" }));
-    await user.click(card.getByRole("button", { name: "Replace with usual week" }));
+    await user.click(
+      card.getByRole("button", { name: "Replace with usual week" })
+    );
     await user.click(card.getByRole("button", { name: `Save ${preview}` }));
-    await expect(await card.findByText("Working hours rejected.")).toBeVisible();
+    await expect(
+      await card.findByText("Working hours rejected.")
+    ).toBeVisible();
 
     await edit();
-    await expect(card.getByRole("button", { name: "Add seasonal change" })).toBeVisible();
-    await expect(card.queryByRole("button", { name: "6 Jul 2094: Unknown" })).not.toBeInTheDocument();
+    await expect(
+      card.getByRole("button", { name: "Add seasonal change" })
+    ).toBeVisible();
+    await expect(
+      card.queryByRole("button", { name: "6 Jul 2094: Unknown" })
+    ).not.toBeInTheDocument();
     await user.click(card.getByRole("button", { name: `Save ${preview}` }));
-    const replacement = { workingHours: { week: edited.week, season: null, exceptions: {} } };
+    const replacement = {
+      workingHours: { week: edited.week, season: null, exceptions: {} }
+    };
     await expect(boardHours.mock.calls).toEqual([
       [{ workingHours: edited }],
       [replacement],
@@ -4514,9 +4976,15 @@ export const ReviewsReplacingDatedHoursAndKeepsTheDraftAfterRejection: Story = {
     );
     await user.click(reopened.getByTitle("Edit working hours"));
     await user.click(reopened.getByRole("button", { name: "More options" }));
-    await expect(reopened.getByRole("textbox", { name: "Working hours" })).toHaveValue(preview);
-    await expect(reopened.getByRole("button", { name: "Add seasonal change" })).toBeVisible();
-    await expect(reopened.queryByRole("button", { name: "6 Jul 2094: Unknown" })).not.toBeInTheDocument();
+    await expect(
+      reopened.getByRole("textbox", { name: "Working hours" })
+    ).toHaveValue(preview);
+    await expect(
+      reopened.getByRole("button", { name: "Add seasonal change" })
+    ).toBeVisible();
+    await expect(
+      reopened.queryByRole("button", { name: "6 Jul 2094: Unknown" })
+    ).not.toBeInTheDocument();
   }
 };
 
@@ -4529,14 +4997,20 @@ export const ShowsWhichDatedRulesAWorkingHoursSuggestionKeeps: Story = {
       (await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!
     );
     await user.click(card.getByTitle("Edit working hours"));
-    await user.click(card.getByRole("button", { name: "Clear input and show examples" }));
-    await expect(card.getByText(
-      "Saving the week keeps the seasonal change from 20 Jun 2099 and the date exceptions for 21 Jun 2099, 25 Jun 2099."
-    )).toBeVisible();
+    await user.click(
+      card.getByRole("button", { name: "Clear input and show examples" })
+    );
+    await expect(
+      card.getByText(
+        "Saving the week keeps the seasonal change from 20 Jun 2099 and the date exceptions for 21 Jun 2099, 25 Jun 2099."
+      )
+    ).toBeVisible();
     const suggestion = card.getByRole("button", { name: "Open 24 hours" });
     const options = card.getByRole("button", { name: "More options" });
     await user.click(options);
-    fireEvent.change(card.getByLabelText("Effective from"), { target: { value: "" } });
+    fireEvent.change(card.getByLabelText("Effective from"), {
+      target: { value: "" }
+    });
     await user.click(options);
     await expect(suggestion).toBeDisabled();
     await expect(boardHours).not.toHaveBeenCalled();
@@ -4560,9 +5034,17 @@ export const TripDateChangesDoNotConfirmOrMoveWorkingHours: Story = {
   parameters: {
     configureTripServer: (server: Server) => {
       let trip = { ...summerMuseumTrip };
-      const saved = serveNightMuseum(server, trip.fromDate, trip.toDate, summerMuseumHours);
+      const saved = serveNightMuseum(
+        server,
+        trip.fromDate,
+        trip.toDate,
+        summerMuseumHours
+      );
       saved.days[0].note = "Museum tickets.";
-      const impacts: Pick<TripRangeImpactResponse, "intent" | "confirmation">[] = [
+      const impacts: Pick<
+        TripRangeImpactResponse,
+        "intent" | "confirmation"
+      >[] = [
         { intent: "KEEP_DATES" },
         { intent: "KEEP_DATES" },
         { intent: "KEEP_DATES" },
@@ -4570,45 +5052,76 @@ export const TripDateChangesDoNotConfirmOrMoveWorkingHours: Story = {
       ];
       const tripUrl = "http://localhost:8080/trips/1";
       server.get(tripUrl, () => trip, { timing: 0 });
-      server.get(`${tripUrl}/range/impact`, (): TripRangeImpactResponse => ({
-        currentFromDate: trip.fromDate,
-        currentToDate: trip.toDate,
-        intentRequired: false,
-        blockers: [],
-        movedDays: [],
-        ...impacts.shift()
-      }), { timing: 0 });
-      server.put(`${tripUrl}/range`, (_schema, request) => {
-        const { fromDate, toDate }: UpdateTripRangeRequest = JSON.parse(request.requestBody);
-        trip = { ...trip, fromDate, toDate };
-        const { days } = itineraryFixture(fromDate, toDate);
-        days[0].note = saved.days[0].note;
-        saved.days = days;
-        return new MirageResponse(204);
-      }, { timing: 0 });
+      server.get(
+        `${tripUrl}/range/impact`,
+        (): TripRangeImpactResponse => ({
+          currentFromDate: trip.fromDate,
+          currentToDate: trip.toDate,
+          intentRequired: false,
+          blockers: [],
+          movedDays: [],
+          ...impacts.shift()
+        }),
+        { timing: 0 }
+      );
+      server.put(
+        `${tripUrl}/range`,
+        (_schema, request) => {
+          const { fromDate, toDate }: UpdateTripRangeRequest = JSON.parse(
+            request.requestBody
+          );
+          trip = { ...trip, fromDate, toDate };
+          const { days } = itineraryFixture(fromDate, toDate);
+          days[0].note = saved.days[0].note;
+          saved.days = days;
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
     }
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = overlay(canvasElement);
     const user = setupUser();
-    const changeDates = async (fromDate: string, toDate: string): Promise<void> => {
-      await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
-      await user.click(await canvas.findByRole("button", { name: /Actions for .*Jun 24, 2094/ }));
-      await user.click(await body.findByRole("menuitem", { name: "Move plans to" }));
-      await user.click(await body.findByRole("menuitem", { name: "Change trip dates..." }));
+    const changeDates = async (
+      fromDate: string,
+      toDate: string
+    ): Promise<void> => {
+      await user.click(
+        await canvas.findByRole("button", { name: "Itinerary" })
+      );
+      await user.click(
+        await canvas.findByRole("button", {
+          name: /Actions for .*Jun 24, 2094/
+        })
+      );
+      await user.click(
+        await body.findByRole("menuitem", { name: "Move plans to" })
+      );
+      await user.click(
+        await body.findByRole("menuitem", { name: "Change trip dates..." })
+      );
       const dialog = await body.findByRole("dialog", { name: "Edit Italy" });
       const editor = within(dialog);
-      fireEvent.change(editor.getByLabelText("Start date"), { target: { value: fromDate } });
-      fireEvent.change(editor.getByLabelText("End date"), { target: { value: toDate } });
+      fireEvent.change(editor.getByLabelText("Start date"), {
+        target: { value: fromDate }
+      });
+      fireEvent.change(editor.getByLabelText("End date"), {
+        target: { value: toDate }
+      });
       await user.click(editor.getByRole("button", { name: "Review dates" }));
-      await user.click(await editor.findByRole("button", { name: "Confirm dates" }));
+      await user.click(
+        await editor.findByRole("button", { name: "Confirm dates" })
+      );
       await waitForModalToClose(canvasElement, dialog);
       await user.click(canvas.getByRole("button", { name: "Edit" }));
     };
     const openHours = async () => {
       const card = within(
-        (await canvas.findByRole("link", { name: "Night Museum" })).closest("li")!
+        (await canvas.findByRole("link", { name: "Night Museum" })).closest(
+          "li"
+        )!
       );
       await user.click(card.getByTitle("Edit working hours"));
       await user.click(card.getByRole("button", { name: "More options" }));
@@ -4617,15 +5130,33 @@ export const TripDateChangesDoNotConfirmOrMoveWorkingHours: Story = {
 
     await changeDates("2094-06-24", "2094-07-08");
     const extended = await openHours();
-    await expect(extended.getByText("Confirmed dates: 24 Jun 2094 to 6 Jul 2094")).toBeVisible();
-    await expect(extended.getByText(/Current trip: 24 Jun 2094 to 8 Jul 2094.*unconfirmed/)).toBeVisible();
-    const julySeventh = await addDateException(extended, user, "2094-07-07", "7 Jul 2094");
+    await expect(
+      extended.getByText("Confirmed dates: 24 Jun 2094 to 6 Jul 2094")
+    ).toBeVisible();
+    await expect(
+      extended.getByText(/Current trip: 24 Jun 2094 to 8 Jul 2094.*unconfirmed/)
+    ).toBeVisible();
+    const julySeventh = await addDateException(
+      extended,
+      user,
+      "2094-07-07",
+      "7 Jul 2094"
+    );
     await expect(julySeventh.getByText("Unknown")).toBeVisible();
-    await chooseWorkingDayOption(julySeventh, canvasElement, user, "Add opening");
+    await chooseWorkingDayOption(
+      julySeventh,
+      canvasElement,
+      user,
+      "Add opening"
+    );
     await user.type(julySeventh.getByRole("textbox", { name: "Opens" }), "11");
     await user.type(julySeventh.getByRole("textbox", { name: "Closes" }), "15");
-    await user.click(extended.getByRole("button", { name: `Save ${mondayClosedLabel}` }));
-    await waitFor(() => expect(extended.getByTitle("Edit working hours")).toBeEnabled());
+    await user.click(
+      extended.getByRole("button", { name: `Save ${mondayClosedLabel}` })
+    );
+    await waitFor(() =>
+      expect(extended.getByTitle("Edit working hours")).toBeEnabled()
+    );
     const exceptions = {
       ...summerMuseumHours.exceptions,
       "2094-07-07": { periods: [{ opens: "11:00", closes: "15:00" }] }
@@ -4636,42 +5167,72 @@ export const TripDateChangesDoNotConfirmOrMoveWorkingHours: Story = {
 
     await changeDates("2094-06-24", "2094-07-06");
     const shortened = await openHours();
-    await expect(shortened.getByRole("button", { name: "7 Jul 2094: 11:00\u201315:00" })).toBeVisible();
+    await expect(
+      shortened.getByRole("button", { name: "7 Jul 2094: 11:00\u201315:00" })
+    ).toBeVisible();
     await user.clear(shortened.getByRole("textbox", { name: "Working hours" }));
     await user.paste("Mon Closed; Tue 12-16; Wed-Sun 09-17");
-    const preview = "Mon Closed; Tue 12:00\u201316:00; Wed-Sun 09:00\u201317:00";
-    await user.click(shortened.getByRole("button", { name: `Save ${preview}` }));
-    await waitFor(() => expect(shortened.getByTitle("Edit working hours")).toBeEnabled());
+    const preview =
+      "Mon Closed; Tue 12:00\u201316:00; Wed-Sun 09:00\u201317:00";
+    await user.click(
+      shortened.getByRole("button", { name: `Save ${preview}` })
+    );
+    await waitFor(() =>
+      expect(shortened.getByTitle("Edit working hours")).toBeEnabled()
+    );
 
     await changeDates("2094-06-24", "2094-07-08");
     await changeDates("2094-06-25", "2094-07-09");
     await reopenTrip(canvas, user);
     const shifted = await openHours();
-    await expect(shifted.getByText("Confirmed dates: 24 Jun 2094 to 6 Jul 2094")).toBeVisible();
-    await expect(shifted.getByText(/Current trip: 25 Jun 2094 to 9 Jul 2094.*unconfirmed/)).toBeVisible();
-    await expect(shifted.getByRole("button", { name: "7 Jul 2094: 11:00\u201315:00" })).toBeVisible();
-    await expect(shifted.getByRole("button", { name: "6 Jul 2094: Unknown" })).toBeVisible();
-    await expect(shifted.getByLabelText("Effective from")).toHaveValue("2094-07-01");
+    await expect(
+      shifted.getByText("Confirmed dates: 24 Jun 2094 to 6 Jul 2094")
+    ).toBeVisible();
+    await expect(
+      shifted.getByText(/Current trip: 25 Jun 2094 to 9 Jul 2094.*unconfirmed/)
+    ).toBeVisible();
+    await expect(
+      shifted.getByRole("button", { name: "7 Jul 2094: 11:00\u201315:00" })
+    ).toBeVisible();
+    await expect(
+      shifted.getByRole("button", { name: "6 Jul 2094: Unknown" })
+    ).toBeVisible();
+    await expect(shifted.getByLabelText("Effective from")).toHaveValue(
+      "2094-07-01"
+    );
     await expect(boardHours).toHaveBeenCalledTimes(2);
-    await user.click(shifted.getByRole("button", { name: "Edit confirmed date range" }));
-    await expect(shifted.getByLabelText("Confirmed through")).toHaveValue("2094-07-06");
+    await user.click(
+      shifted.getByRole("button", { name: "Edit confirmed date range" })
+    );
+    await expect(shifted.getByLabelText("Confirmed through")).toHaveValue(
+      "2094-07-06"
+    );
     fireEvent.change(shifted.getByLabelText("Confirmed through"), {
       target: { value: "2094-07-08" }
     });
-    await expect(shifted.getByText("Confirmed dates: 24 Jun 2094 to 8 Jul 2094")).toBeVisible();
+    await expect(
+      shifted.getByText("Confirmed dates: 24 Jun 2094 to 8 Jul 2094")
+    ).toBeVisible();
     await expect(boardHours).toHaveBeenCalledTimes(2);
     await user.click(shifted.getByRole("button", { name: `Save ${preview}` }));
     await expect(boardHours).toHaveBeenLastCalledWith({
       workingHours: {
-        week: { ...summerMuseumHours.week, TUESDAY: { periods: [{ opens: "12:00", closes: "16:00" }] } },
+        week: {
+          ...summerMuseumHours.week,
+          TUESDAY: { periods: [{ opens: "12:00", closes: "16:00" }] }
+        },
         season: { ...summerMuseumHours.season!, coveredThrough: "2094-07-08" },
         exceptions
       }
     });
     await reopenTrip(canvas, user);
     const confirmed = await openHours();
-    await expect(confirmed.getByText("Confirmed dates: 24 Jun 2094 to 8 Jul 2094")).toBeVisible();
-    await expect(confirmed.getByRole("button", { name: "7 Jul 2094: 11:00\u201315:00" })).toBeVisible();
+    await expect(
+      confirmed.getByText("Confirmed dates: 24 Jun 2094 to 8 Jul 2094")
+    ).toBeVisible();
+    await expect(
+      confirmed.getByRole("button", { name: "7 Jul 2094: 11:00\u201315:00" })
+    ).toBeVisible();
   }
 };
 
@@ -4701,7 +5262,9 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
             {},
             { errorMessage: "Visit duration rejected." }
           ),
-        (visitDuration: UpdateTripAttractionVisitTimeRequest["visitDuration"]) => {
+        (
+          visitDuration: UpdateTripAttractionVisitTimeRequest["visitDuration"]
+        ) => {
           cafe.visitDuration = visitDuration ?? undefined;
           return new MirageResponse(503);
         }
@@ -4748,7 +5311,8 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
           );
           visitDurationPuts(change);
           return (
-            visitAttempts.shift()?.(change.visitDuration) ?? new MirageResponse(409)
+            visitAttempts.shift()?.(change.visitDuration) ??
+            new MirageResponse(409)
           );
         },
         { timing: 0 }
@@ -4861,9 +5425,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
     });
 
     await reopenTrip(canvas, user);
-    await expect(
-      await canvas.findByText(mondayClosedLabel)
-    ).toBeVisible();
+    await expect(await canvas.findByText(mondayClosedLabel)).toBeVisible();
     await expect(await canvas.findByText("50m", { exact: true })).toBeVisible();
     await user.click(canvas.getByRole("button", { name: "Itinerary" }));
     const group = within(
@@ -4877,9 +5439,7 @@ export const RecoversOneVisitDurationAfterRejectionAndALostReply: Story = {
       await overlay(canvasElement).findByRole("dialog", { name: "Luna Cafe" })
     );
     await waitFor(() =>
-      expect(
-        facts.getByText(mondayClosedLabel, { exact: true })
-      ).toBeVisible()
+      expect(facts.getByText(mondayClosedLabel, { exact: true })).toBeVisible()
     );
     await expect(facts.getByText("09:00-17:00", { exact: true })).toBeVisible();
     await expect(
@@ -5059,8 +5619,9 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
       server.put(
         "http://localhost:8080/trips/1/attractions/5/visit-time",
         (_schema, request) => {
-          const change: UpdateTripAttractionVisitTimeRequest =
-            JSON.parse(request.requestBody);
+          const change: UpdateTripAttractionVisitTimeRequest = JSON.parse(
+            request.requestBody
+          );
           visitDurationPuts(change);
           entry.visitDuration = change.visitDuration ?? undefined;
           return new MirageResponse(204);
@@ -5101,15 +5662,11 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     await expect(
       await canvas.findByText("1h 30m", { exact: true })
     ).toBeVisible();
-    await expect(
-      canvas.getByText(mondayClosedLabel)
-    ).toBeVisible();
+    await expect(canvas.getByText(mondayClosedLabel)).toBeVisible();
     await user.click(canvas.getByRole("button", { name: "Itinerary" }));
     await waitFor(() =>
       expect(
-        museum().getByText(
-          "Art museum \u00b7 1h 30m \u00b7 09:00-17:00"
-        )
+        museum().getByText("Art museum \u00b7 1h 30m \u00b7 09:00-17:00")
       ).toBeVisible()
     );
 
@@ -5122,7 +5679,9 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     await user.clear(visit);
     await user.type(visit, "00-24");
     await expect(
-      dialog.getByText("Enter a whole-minute duration or range", { exact: false })
+      dialog.getByText("Enter a whole-minute duration or range", {
+        exact: false
+      })
     ).toBeVisible();
     await user.keyboard("{Enter}");
     await expect(visit).toHaveValue("00-24");
@@ -5138,9 +5697,7 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     await user.click(dialog.getByRole("button", { name: "Save 2h-3h" }));
     await waitFor(() =>
       expect(
-        museum().getByText(
-          "Art museum \u00b7 2h-3h \u00b7 09:00-17:00"
-        )
+        museum().getByText("Art museum \u00b7 2h-3h \u00b7 09:00-17:00")
       ).toBeVisible()
     );
     await expect(
@@ -5175,12 +5732,16 @@ export const ShowsEditedVisitDurationInTheItinerary: Story = {
     await user.clear(clear.getByRole("textbox", { name: "Visit duration" }));
     await user.keyboard("{Enter}");
     await expect(visitDurationPuts).toHaveBeenCalledTimes(2);
-    await user.click(clear.getByRole("button", { name: "Remove visit duration" }));
+    await user.click(
+      clear.getByRole("button", { name: "Remove visit duration" })
+    );
     await waitFor(() =>
       expect(museum().getByText("Art museum \u00b7 09:00-17:00")).toBeVisible()
     );
     await expect(visitDurationPuts).toHaveBeenCalledTimes(3);
-    await expect(visitDurationPuts).toHaveBeenNthCalledWith(3, { visitDuration: null });
+    await expect(visitDurationPuts).toHaveBeenNthCalledWith(3, {
+      visitDuration: null
+    });
   }
 };
 
@@ -5236,7 +5797,10 @@ export const InspectsAnUnconfirmedVisitDurationWithoutResendingIt: Story = {
     await waitFor(() => expect(details).toHaveFocus());
     await expect(cafe.getByText("Visit duration: 45m")).toBeVisible();
     await expect(visitDurationPuts).toHaveBeenCalledTimes(1);
-    await expect(visitDurationPuts).toHaveBeenCalledWith({ minMinutes: 45, maxMinutes: 45 });
+    await expect(visitDurationPuts).toHaveBeenCalledWith({
+      minMinutes: 45,
+      maxMinutes: 45
+    });
   }
 };
 
@@ -8465,7 +9029,10 @@ export const MovedDaysUntilTheNextCheck: Story = {
               attractionGroup: "PRIMARY",
               mustVisit: true,
               contributionMinutes: 10,
-              workingHours: dailyWorkingHours({ opens: "10:00", closes: "16:00" }),
+              workingHours: dailyWorkingHours({
+                opens: "10:00",
+                closes: "16:00"
+              }),
               tripNote: "Visits by reservation",
               warnings: []
             },
@@ -8618,16 +9185,16 @@ export const MovedDaysUntilTheNextCheck: Story = {
     ).toBeVisible();
     await expect(card.getByText("Recheck for Sun 20 Jun")).toBeVisible();
     await expect(card.getByText("Vatican Museums: Closed")).toBeVisible();
-    await expect(
-      card.getByText("Sistine Chapel: 10:00-16:00")
-    ).toBeVisible();
+    await expect(card.getByText("Sistine Chapel: 10:00-16:00")).toBeVisible();
     await expect(card.getByText(/Bus.*15m/)).toBeVisible();
     await expect(
       card.getByText(/Termini to Tivoli.*08:30.*09:00/)
     ).toBeVisible();
     await expect(card.getByText(/Metro.*10m/)).toBeVisible();
     await expect(card.queryByText(/Walking/)).not.toBeInTheDocument();
-    await expect(card.queryByText(/St Peter's Square:/)).not.toBeInTheDocument();
+    await expect(
+      card.queryByText(/St Peter's Square:/)
+    ).not.toBeInTheDocument();
     await expect(
       canvas.getByRole("button", { name: "2 warnings" })
     ).toBeVisible();
@@ -9801,7 +10368,10 @@ export const ShowsTripFactChangesForHostAndMember: Story = {
       const [member] = host.groupedAttractions!;
       host.workingHours = nightMuseumHours;
       host.visitDuration = { minMinutes: 45, maxMinutes: 60 };
-      member.workingHours = dailyWorkingHours({ opens: "09:00", closes: "17:00" });
+      member.workingHours = dailyWorkingHours({
+        opens: "09:00",
+        closes: "17:00"
+      });
       delete member.visitDuration;
       member.warnings = ["UNUSABLE_SOURCE_DURATION"];
       saved.checkState = "CHANGED_SINCE_LAST_CHECK";
@@ -9867,10 +10437,14 @@ export const ShowsTripFactChangesForHostAndMember: Story = {
     );
     await waitFor(() => expect(changes.getByText("1h 30m")).toBeVisible());
     await expect(changes.getAllByText("Working hours")).toHaveLength(2);
-    await expect(changes.getByText("By appointment except Mondays")).toBeVisible();
+    await expect(
+      changes.getByText("By appointment except Mondays")
+    ).toBeVisible();
     await expect(changes.getByText(changedMuseumHoursLabel)).toBeVisible();
     await expect(changes.getAllByText("09:00-17:00")).toHaveLength(2);
-    await expect(changes.getByText("Changed in between and restored.")).toBeVisible();
+    await expect(
+      changes.getByText("Changed in between and restored.")
+    ).toBeVisible();
     await expect(changes.getAllByText("Visit duration")).toHaveLength(2);
     await expect(changes.getByText("45m-1h")).toBeVisible();
     await expect(changes.getByText("Luna Cafe")).toBeVisible();
@@ -10308,7 +10882,9 @@ export const ReopensWithOneAcceptedHoursWarning: Story = {
     const user = setupUser();
     await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
     const check = await openCheckDetails(canvasElement, user);
-    const checkItinerary = check.getByRole("button", { name: "Check itinerary" });
+    const checkItinerary = check.getByRole("button", {
+      name: "Check itinerary"
+    });
     await waitFor(() =>
       expect(checkItinerary).not.toHaveAttribute("aria-disabled", "true")
     );
@@ -11217,7 +11793,9 @@ export const InspectsSavedItineraryBeforeRetryingAnUnconfirmedEntry: Story = {
     await expect(schedulingPosts).toHaveBeenCalledTimes(3);
     await expect(schedulingPosts).toHaveBeenNthCalledWith(3, request);
     await user.click(canvas.getByRole("button", { name: "Edit" }));
-    await expect(await canvas.findByText("30m-45m", { exact: true })).toBeVisible();
+    await expect(
+      await canvas.findByText("30m-45m", { exact: true })
+    ).toBeVisible();
   }
 };
 
@@ -11670,9 +12248,7 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
     await expect(
       within(zoo).queryByText("Working hours: 09:00\u201317:00")
     ).not.toBeInTheDocument();
-    await expect(
-      within(zoo).getByText("Visit duration: 45m-1h")
-    ).toBeVisible();
+    await expect(within(zoo).getByText("Visit duration: 45m-1h")).toBeVisible();
     await expect(arcade).toHaveAccessibleName("Arcade");
     await expect(arcade).toHaveAccessibleDescription(/Worth seeing/);
     await expect(greenhouse).toHaveAccessibleName("Greenhouse");

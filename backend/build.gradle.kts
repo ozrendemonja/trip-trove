@@ -49,6 +49,12 @@ tasks.withType<Test> {
     useJUnitPlatform()
 }
 
+tasks.register<Sync>("copyDockerLibraries") {
+    val bootClasspath = checkNotNull(tasks.bootJar.get().classpath) { "bootJar has no classpath" }
+    from(bootClasspath - sourceSets.main.get().output)
+    into(layout.buildDirectory.dir("docker/lib"))
+}
+
 openApi {
     apiDocsUrl.set("http://localhost:8080/api-docs")
     outputDir.set(layout.buildDirectory.dir("openapi"))

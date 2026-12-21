@@ -1,6 +1,14 @@
 node_modules
+build
+storybook-static
+src/clients
+src/**/__tests__
+src/**/*.test.*
+src/**/*.stories.*
+src/shared/storybook
+src/ServerSetup.ts
 Dockerfile
 .dockerignore
 .git
 .gitignore
-.env
+.env*

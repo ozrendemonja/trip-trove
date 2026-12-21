@@ -7,6 +7,11 @@ These commands and `yarn build` generate the fetch client from
 API base URL. Run `yarn openapi-ts` before standalone type checks or tests
 on a fresh checkout.
 
+[Docker Compose](../backend/README.md#docker-compose) builds both applications
+without a local toolchain. The frontend image caches Yarn installation and
+OpenAPI generation separately from Vite. Local generated clients, stories
+and tests do not trigger a production rebuild.
+
 `yarn tsc --noEmit` uses the native TypeScript 7 compiler. The `typescript`
 alias provides the TypeScript 6 API for tools such as typescript-eslint.
 Keep `playwright` and `@playwright/test` on the same exact version so the

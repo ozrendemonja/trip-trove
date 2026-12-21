@@ -27,6 +27,27 @@ version: missing or unsupported values (including `1.0` and `v1`) do not match
 the v1 routes. Swagger UI, OpenAPI and browser preflight requests do not need
 this header.
 
+## Docker Compose
+
+From [docker](../docker), use Docker Compose with BuildKit to build and start
+both applications, including after source changes:
+
+```sh
+docker compose --env-file .env up -d --build
+```
+
+Set `DB_HOST`, `DB_NAME`, `DB_USER` and `DB_PASS` in `.env` for a PostgreSQL
+server reachable from the backend container. The Compose `db` service is
+for SonarQube, which uses `SONAR_DB_USERNAME` and `SONAR_DB_PASS`. Append
+`backend frontend` to the command to run only the two applications.
+
+Docker runs `./gradlew build -x test -x jar` from source. It uses `bootJar`,
+not the plain JAR or an IntelliJ build. Gradle reuses dependency and compiler
+caches; runtime libraries and the custom Java runtime are separate image
+layers. The local Compose builds disable provenance attestations so an
+unchanged build does not replace a container just because of new metadata.
+Run the full build below outside the image so Testcontainers can use Docker.
+
 ## Build and Test
 
 When upgrading an existing checkout, run `./gradlew clean` once so old

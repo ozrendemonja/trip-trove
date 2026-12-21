@@ -25,6 +25,8 @@ services:
     build:
       dockerfile: Dockerfile
       context: ../backend
+      # Pass the flag through to Buildx so unchanged local images keep their digest.
+      provenance: disabled=true
     ports:
       - "8080:8080"
     environment:
@@ -39,6 +41,7 @@ services:
     build:
       dockerfile: Dockerfile
       context: ../client-app
+      provenance: disabled=true
     ports:
       - "8085:8085"
 

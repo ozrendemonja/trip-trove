@@ -630,10 +630,11 @@ test.describe("Day stamps on a 320px touch screen", () => {
     await page.getByRole("button", { name: "Edit", exact: true }).tap();
   });
 
-  test("One selected day and the full week keep each day's clocks on a single row", async ({
+  test("A selected weekday accepts an entire range on its stamp row", async ({
     page
   }) => {
-    await page.getByTitle("Edit working hours").tap();
+    const edit = page.getByTitle("Edit working hours");
+    await edit.tap();
     const draft = page.getByRole("group", { name: "Working hours draft" });
     await draft.getByRole("textbox", { name: "Working hours" }).fill("09-17");
     await draft.getByRole("button", { name: "Details" }).tap();
@@ -641,14 +642,35 @@ test.describe("Day stamps on a 320px touch screen", () => {
     await details.getByRole("button", { name: "Monday" }).tap();
     const monday = details.getByRole("group", { name: "Edit Monday" });
     const top = (el: Element) => el.getBoundingClientRect().top;
-    const opening = monday.getByRole("textbox", { name: "Opens" });
+    const hours = monday.getByRole("textbox", { name: "Hours for Monday" });
+    const stamp = monday.getByRole("button", { name: "Monday", exact: true });
     const options = monday.getByRole("button", { name: "Options for Monday" });
+    await expect(monday.getByRole("textbox")).toHaveCount(1);
+    await expect(hours).toHaveValue("09:00\u201317:00");
+    const hoursTop = await hours.evaluate(top);
+    expect(Math.abs(hoursTop - (await stamp.evaluate(top)))).toBeLessThan(5);
     expect(
-      Math.abs((await opening.evaluate(top)) - (await options.evaluate(top)))
+      Math.abs(hoursTop - (await options.evaluate(top)))
     ).toBeLessThan(5);
+
+    await hours.fill("10-");
+    await expect(hours).toHaveAttribute("aria-invalid", "true");
+    await expect(
+      draft.getByRole("button", { name: "Save", exact: true })
+    ).toBeDisabled();
+    await details.getByRole("button", { name: "Tuesday" }).tap();
+    await details.getByRole("button", { name: "Monday" }).tap();
+    await expect(hours).toHaveValue("10-");
+    await hours.fill("10-18");
+    await expect(
+      draft.getByRole("button", { name: /^Save Mon 10:00.*Tue-Sun 09:00/ })
+    ).toBeEnabled();
 
     await draft.getByRole("button", { name: "More options" }).tap();
     await draft.getByRole("button", { name: "Show all fields" }).tap();
+    await expect(monday.getByRole("textbox", { name: "Opens" })).toHaveValue(
+      "10:00"
+    );
     await expect(
       details.getByRole("textbox", { name: "Last admission" })
     ).toHaveCount(7);
@@ -664,6 +686,15 @@ test.describe("Day stamps on a 320px touch screen", () => {
     expect(await draft.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
       true
     );
+
+    await draft.getByRole("button", { name: "More options" }).tap();
+    await draft.getByRole("button", { name: "Group matching days" }).tap();
+    await details.getByRole("button", { name: "Monday", exact: true }).tap();
+    await hours.press("Enter");
+    await edit.tap();
+    await draft.getByRole("button", { name: "Details" }).tap();
+    await details.getByRole("button", { name: "Monday", exact: true }).tap();
+    await expect(hours).toHaveValue("10:00\u201318:00");
   });
 
   test("Keyboard and touch can correct the chosen opening without clipping the card", async ({
@@ -689,6 +720,9 @@ test.describe("Day stamps on a 320px touch screen", () => {
     const options = day.getByRole("button", { name: "Options for Friday" });
     await options.focus();
     await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: "Opening details" }).press("Enter");
+    await options.focus();
+    await page.keyboard.press("Enter");
     await expect(
       page.getByRole("menuitem", { name: "Add opening" })
     ).toBeVisible();
@@ -698,6 +732,12 @@ test.describe("Day stamps on a 320px touch screen", () => {
 
     const first = day.getByRole("group", { name: "Opening 1" });
     const second = day.getByRole("group", { name: "Opening 2" });
+    const firstClockRows = await first
+      .getByRole("textbox")
+      .evaluateAll((fields) =>
+        fields.map((field) => field.getBoundingClientRect().top)
+      );
+    expect(new Set(firstClockRows).size).toBe(1);
     const cutoff = second.getByRole("textbox", { name: "Last admission" });
     await expect(cutoff).toHaveValue("");
     await cutoff.tap();

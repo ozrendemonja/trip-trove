@@ -119,6 +119,7 @@
   grid-template-columns: 50px minmax(0, 1fr) 16px minmax(0, 1fr) 24px;
 }
 .working-week-row[data-range="true"] > [aria-hidden] { text-align: center; color: var(--hours-accent); }
+.working-week-row.working-week-range-row { grid-template-columns: auto minmax(0, 1fr) 24px; }
 .working-week-header, .working-week-off > :nth-child(2) { color: var(--colorNeutralForeground2); }
 .working-week-header > :not(:first-child) { text-align: center; }
 .working-week-row.working-week-off { grid-template-columns: var(--day-width) 1fr auto 24px; }

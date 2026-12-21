@@ -2,6 +2,7 @@ import type {
   ItineraryTimingResponse,
   WorkingHoursDto
 } from "../../clients/manager";
+import { adjacentDate } from "../AI-table/utils/WorkingHours";
 import {
   clockDate,
   clockInstant,
@@ -14,7 +15,6 @@ import {
 } from "./itineraryClocks";
 import { formatShortItineraryDate } from "./itineraryDateLabel";
 import {
-  adjacentDate,
   resolveDatedWorkingHours,
   type DatedOpening
 } from "./itineraryWorkingHours";

@@ -4,7 +4,9 @@ import type {
   WorkingHoursDto
 } from "../../clients/manager";
 import {
+  adjacentDate,
   formatShortHoursDate,
+  isOvernightOpening,
   ruleStartingOn
 } from "../AI-table/utils/WorkingHours";
 import {
@@ -74,12 +76,6 @@ const timelineCopy: DatedHoursCopy = {
   }
 };
 
-export function adjacentDate(date: string, offset: number): string {
-  const day = new Date(date);
-  day.setUTCDate(day.getUTCDate() + offset);
-  return day.toISOString().slice(0, 10);
-}
-
 function onDate(
   { span, opens, closes, lastAdmission }: OpeningPeriodDto,
   date: string
@@ -94,7 +90,7 @@ function onDate(
     ? "all-day"
     : endsAtMidnight
       ? "until-midnight"
-      : close < open
+      : isOvernightOpening({ opens: open, closes: close })
         ? "overnight"
         : "same-day";
   const endDate = kind === "same-day" ? date : adjacentDate(date, 1);

@@ -1,4 +1,8 @@
-import type { TouristDestination } from "../components/Board.types";
+import {
+  destinationKey,
+  type BoardPlace,
+  type TouristDestination
+} from "../components/Board.types";
 import type { Attraction as BoardAttraction } from "../components/AttractionList.types";
 import {
   Attraction,
@@ -12,25 +16,37 @@ import type { Rating } from "../../my-trip/domain/Trip.types";
 import type { TripAttractionFromServer } from "../../my-trip/infra/TripApi";
 
 const GROUP_TO_COLUMN = {
-  PRIMARY: "Top Attractions",
-  SECONDARY: "Secondary Spots",
-  EXCLUDED: "Excluded Attractions"
+  PRIMARY: "top",
+  SECONDARY: "secondary",
+  EXCLUDED: "excluded"
 } as const;
+
+type DestinationTasks = BoardPlace & Record<ColumnTarget, BoardAttraction[]>;
+
+function tasksForDestination(
+  groups: Map<string, DestinationTasks>,
+  { cityName, regionName, countryName }: Attraction["destination"]
+): DestinationTasks {
+  const place: BoardPlace = {
+    name: cityName || regionName || countryName,
+    kind: cityName ? "CITY" : "REGION"
+  };
+  const key = destinationKey(place);
+  let tasks = groups.get(key);
+  if (!tasks) {
+    tasks = { ...place, top: [], secondary: [], excluded: [] };
+    groups.set(key, tasks);
+  }
+  return tasks;
+}
 
 export function mapSavedTripAttractionsToBoard(
   items: TripAttractionFromServer[]
 ): TouristDestination[] {
-  const cityColumnMap = new Map<string, Map<string, BoardAttraction[]>>();
+  const groups = new Map<string, DestinationTasks>();
   for (const item of items) {
-    const cityKey = item.cityName || item.regionName || item.countryName;
-    const columnTitle = GROUP_TO_COLUMN[item.attractionGroup];
-    let columns = cityColumnMap.get(cityKey);
-    if (!columns) {
-      columns = new Map();
-      cityColumnMap.set(cityKey, columns);
-    }
-    const tasks = columns.get(columnTitle) ?? [];
-    tasks.push({
+    const columns = tasksForDestination(groups, item);
+    columns[GROUP_TO_COLUMN[item.attractionGroup]].push({
       id: item.attractionId,
       mustVisit: item.mustVisit,
       stable: item.attractionType === "STABLE",
@@ -50,16 +66,8 @@ export function mapSavedTripAttractionsToBoard(
       workingHours: item.workingHours,
       visitDuration: item.visitDuration
     });
-    columns.set(columnTitle, tasks);
   }
-  return Array.from(cityColumnMap, ([name, columns]) => ({
-    name,
-    columns: Object.values(GROUP_TO_COLUMN).map((title) => ({
-      id: `${name.toLowerCase().replace(/\s+/g, "_")}_${title.toLowerCase().replace(/\s+/g, "_")}`,
-      title,
-      tasks: columns.get(title) ?? []
-    }))
-  }));
+  return toBoard(groups);
 }
 
 function toStableFlag(type: AttractionType): boolean {
@@ -161,54 +169,29 @@ export function mapServerResponseToTouristDestinations(
   items: Attraction[],
   visitHistoryMap?: VisitHistoryMap
 ): TouristDestination[] {
-  const groups = new Map<string, BoardAttraction[]>();
+  const groups = new Map<string, DestinationTasks>();
   for (const a of items) {
-    const key =
-      a.destination.cityName ||
-      a.destination.regionName ||
-      a.destination.countryName;
+    const columns = tasksForDestination(groups, a.destination);
     const task = mapAttractionToBoardTask(a);
-    const arr = groups.get(key) || [];
-    arr.push(task);
-    groups.set(key, arr);
+    const target = pickColumnForAttraction(task, visitHistoryMap?.get(task.id));
+    columns[target].push(task);
   }
-
-  const cities: TouristDestination[] = [];
-  for (const [cityName, items] of groups.entries()) {
-    const topTasks: BoardAttraction[] = [];
-    const secondaryTasks: BoardAttraction[] = [];
-    const excludedTasks: BoardAttraction[] = [];
-
-    for (const t of items) {
-      const visits = visitHistoryMap?.get(t.id);
-      const target = pickColumnForAttraction(t, visits);
-      if (target === "top") topTasks.push(t);
-      else if (target === "excluded") excludedTasks.push(t);
-      else secondaryTasks.push(t);
-    }
-
-    sortExcludedByRatingDesc(excludedTasks, visitHistoryMap);
-
-    const baseId = cityName.toLowerCase().replace(/\s+/g, "_");
-    const city: TouristDestination = {
-      name: cityName,
-      columns: [
-        { id: `${baseId}_top`, title: "Top Attractions", tasks: topTasks },
-        {
-          id: `${baseId}_secondary`,
-          title: "Secondary Spots",
-          tasks: secondaryTasks
-        },
-        {
-          id: `${baseId}_excluded`,
-          title: "Excluded Attractions",
-          tasks: excludedTasks
-        }
-      ]
-    };
-    cities.push(city);
+  for (const { excluded } of groups.values()) {
+    sortExcludedByRatingDesc(excluded, visitHistoryMap);
   }
-  return cities;
+  return toBoard(groups);
+}
+
+function toBoard(groups: Map<string, DestinationTasks>): TouristDestination[] {
+  return Array.from(groups, ([key, group]) => ({
+    name: group.name,
+    kind: group.kind,
+    columns: Object.values(GROUP_TO_COLUMN).map((target) => ({
+      id: `${key}_${target}`,
+      title: STANDARD_COLUMN_TITLES[target],
+      tasks: group[target]
+    }))
+  }));
 }
 
 const STANDARD_COLUMN_TITLES = {

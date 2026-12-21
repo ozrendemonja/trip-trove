@@ -50,6 +50,14 @@ import {
   type ReactElement
 } from "react";
 import type { GetItineraryResponse } from "../../clients/manager";
+import {
+  destinationKey,
+  type BoardPlace
+} from "../AI-table/components/Board.types";
+import {
+  DestinationBadge,
+  labelDestinations
+} from "../AI-table/components/DestinationBadge";
 import { formatVisitDuration } from "../AI-table/utils/AttractionTimes";
 import {
   attractionFactsTriggerId,
@@ -150,6 +158,7 @@ const AttractionCard = ({
   const factsId = useId();
   const addButton = useRef<HTMLButtonElement>(null);
   const { attractionId, name, place, visitDuration } = attraction;
+  const placeKind = attraction.cityId != null ? "city" : "region";
   const { Icon, tone, label } = attractionImportance(attraction);
   const { interaction } = useItineraryCardDrag({
     item: { kind: "pool", attraction },
@@ -231,7 +240,7 @@ const AttractionCard = ({
               size="small"
               icon={<Add16Regular />}
               aria-label={`Add ${name}`}
-              aria-description="Choose a day or reorder within this city."
+              aria-description={`Choose a day or reorder within this ${placeKind}.`}
               disabledFocusable={scheduleBlocked}
             />
           </MenuTrigger>
@@ -252,12 +261,12 @@ const AttractionCard = ({
               {(onMoveUp || onMoveDown) && <MenuDivider />}
               {onMoveUp && (
                 <MenuItem disabled={scheduleBlocked} onClick={onMoveUp}>
-                  Move up in this city
+                  Move up in this {placeKind}
                 </MenuItem>
               )}
               {onMoveDown && (
                 <MenuItem disabled={scheduleBlocked} onClick={onMoveDown}>
-                  Move down in this city
+                  Move down in this {placeKind}
                 </MenuItem>
               )}
             </MenuList>
@@ -268,37 +277,50 @@ const AttractionCard = ({
   );
 };
 
-type CityAttractions = { primary: Attraction[]; secondary: Attraction[] };
+interface PlaceAttractions extends BoardPlace {
+  primary: Attraction[];
+  secondary: Attraction[];
+}
+
+const poolPlace = ({ place, cityId }: Attraction): BoardPlace => ({
+  name: place,
+  kind: cityId != null ? "CITY" : "REGION"
+});
+
+const poolKey = (attraction: Attraction): string =>
+  destinationKey(poolPlace(attraction));
 
 const groupByPlace = (
   attractions: Attraction[],
   boardPlaceOrder: readonly string[]
-): [string, CityAttractions][] => {
-  const places = new Map<string, CityAttractions>();
+): PlaceAttractions[] => {
+  const places = new Map<string, PlaceAttractions>();
   for (const attraction of attractions) {
-    const { place, attractionGroup } = attraction;
+    const { attractionGroup } = attraction;
     if (attractionGroup === "EXCLUDED") continue;
-    const city = places.get(place) ?? { primary: [], secondary: [] };
-    city[attractionGroup === "PRIMARY" ? "primary" : "secondary"].push(
+    const place = poolPlace(attraction);
+    const key = destinationKey(place);
+    const group = places.get(key) ?? { ...place, primary: [], secondary: [] };
+    group[attractionGroup === "PRIMARY" ? "primary" : "secondary"].push(
       attraction
     );
-    places.set(place, city);
+    places.set(key, group);
   }
   // Keep the open board's place order; new places follow in server order.
   const position = new Map(
     boardPlaceOrder.map((place, index) => [place, index])
   );
-  return Array.from(places).sort(
-    ([left], [right]) =>
-      (position.get(left) ?? boardPlaceOrder.length) -
-      (position.get(right) ?? boardPlaceOrder.length)
+  return Array.from(places.values()).sort(
+    (left, right) =>
+      (position.get(destinationKey(left)) ?? boardPlaceOrder.length) -
+      (position.get(destinationKey(right)) ?? boardPlaceOrder.length)
   );
 };
 
 interface PoolSections {
   headingId: string;
   cityToggleId: (place: string) => string;
-  focusCity: (place: string) => void;
+  focusCity: (attraction: Attraction) => void;
   openItems: (sections: string[]) => string[];
   onToggle: AccordionToggleEventHandler<string>;
   reveal: (attraction: Attraction) => void;
@@ -312,9 +334,9 @@ export function usePoolSections(): PoolSections {
   return {
     headingId,
     cityToggleId,
-    focusCity: (place) => {
+    focusCity: (attraction) => {
       const heading =
-        document.getElementById(cityToggleId(place)) ??
+        document.getElementById(cityToggleId(poolKey(attraction))) ??
         document.getElementById(headingId);
       heading?.focus();
     },
@@ -325,8 +347,10 @@ export function usePoolSections(): PoolSections {
           ? current.filter((key) => key !== value)
           : [...current, value]
       ),
-    reveal: ({ place }) =>
-      setCollapsed((current) => current.filter((key) => key !== place))
+    reveal: (attraction) =>
+      setCollapsed((current) =>
+        current.filter((key) => key !== poolKey(attraction))
+      )
   };
 }
 
@@ -365,7 +389,7 @@ export const UnscheduledAttractions = ({
 }): ReactElement => {
   const classes = useClasses();
   const [insertion, setInsertion] = useState<{ id: number; side: DropSide }>();
-  const places = groupByPlace(attractions, boardPlaceOrder);
+  const places = labelDestinations(groupByPlace(attractions, boardPlaceOrder));
   const [lastLookupId, setLastLookupId] = useState<number>();
   const [copyFeedback, setCopyFeedback] = useState<{
     id: number;
@@ -473,25 +497,27 @@ export const UnscheduledAttractions = ({
       <Accordion
         multiple
         collapsible
-        openItems={sections.openItems(places.map(([place]) => place))}
+        openItems={sections.openItems(places.map(({ key }) => key))}
         onToggle={sections.onToggle}
         className={classes.unscheduledCityList}
       >
-        {places.map(([place, { primary, secondary }]) => {
+        {places.map(({ destination, key, badge }) => {
+          const { name, primary, secondary } = destination;
           const cards = [...primary, ...secondary];
           const mustSee = primary.filter(({ mustVisit }) => mustVisit).length;
           return (
-            <AccordionItem value={place} key={place}>
+            <AccordionItem value={key} key={key}>
               <AccordionHeader
                 as="h3"
                 size="small"
                 className={classes.unscheduledCityHeading}
                 button={{
-                  id: sections.cityToggleId(place),
+                  id: sections.cityToggleId(key),
                   className: classes.unscheduledToggle
                 }}
               >
-                <Body1Strong>{place}</Body1Strong>
+                <Body1Strong>{name}</Body1Strong>
+                {badge && <DestinationBadge kind={badge} />}
                 <Tag
                   as="span"
                   size="extra-small"
@@ -518,7 +544,7 @@ export const UnscheduledAttractions = ({
                       draggedAttraction &&
                       draggedAttraction.attractionId !== attractionId &&
                       draggedAttraction.attractionGroup === attractionGroup &&
-                      draggedAttraction.place === place;
+                      poolKey(draggedAttraction) === key;
                     return (
                       <li
                         key={attractionId}

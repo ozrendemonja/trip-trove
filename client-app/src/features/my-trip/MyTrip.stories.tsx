@@ -12178,9 +12178,11 @@ export const UnscheduledLookup: Story = {
       mustVisit: attraction.mustVisit
     })),
     configureTripServer: (server: Server) => {
-      const saved = itineraryFixture("2099-06-10", "2099-06-24", [
-        ...lookupAttractions
-      ]);
+      const saved = itineraryFixture(
+        "2099-06-10",
+        "2099-06-24",
+        lookupAttractions.map((attraction) => ({ ...attraction, cityId: 12 }))
+      );
       server.get(itineraryUrl, () => saved, { timing: 0 });
       server.get("http://localhost:8080/attractions/8", () => ({
         ...museumCatalogue,
@@ -12521,6 +12523,125 @@ export const SchedulesFourAttractionsWithoutReselectingPoznan: Story = {
   }
 };
 
+const sameNamedDestinations = [
+  ...SAVED_ATTRACTIONS,
+  {
+    ...SAVED_ATTRACTIONS[0],
+    attractionId: 6329,
+    attractionName: "City museum",
+    attractionGroup: "EXCLUDED"
+  },
+  {
+    ...SAVED_ATTRACTIONS[0],
+    cityName: undefined,
+    attractionId: 3259,
+    attractionName: "Coastal path"
+  }
+] satisfies TripAttractionFromServer[];
+
+export const MovesToExcludedOnlyInTheSameNamedRegion: Story = {
+  parameters: { savedAttractions: sameNamedDestinations },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const city = await canvas.findByRole("group", { name: "Monaco (City)" });
+    const region = canvas.getByRole("group", { name: "Monaco (Region)" });
+    await expect(within(city).getByText("City")).toBeVisible();
+    await expect(within(region).getByText("Region")).toBeVisible();
+    await expect(within(city).getAllByRole("region")).toHaveLength(3);
+    await expect(within(region).getAllByRole("region")).toHaveLength(3);
+    await user.click(
+      canvas.getByRole("button", { name: "Collapse Monaco (City)" })
+    );
+    await expect(within(city).queryByRole("link")).not.toBeInTheDocument();
+    await expect(
+      within(region).getByRole("link", { name: "Coastal path" })
+    ).toBeVisible();
+    await user.click(
+      canvas.getByRole("button", { name: "Expand Monaco (City)" })
+    );
+
+    const source = within(columnFor(region, "Top Attractions")).getByRole(
+      "listitem"
+    );
+    const cityTarget = columnFor(city, "Excluded Attractions");
+    const regionTarget = columnFor(region, "Excluded Attractions");
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(source, { dataTransfer });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.drop(cityTarget, { dataTransfer });
+    await expect(boardMoves).not.toHaveBeenCalled();
+
+    fireEvent.dragStart(source, { dataTransfer });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.drop(regionTarget, { dataTransfer });
+    await within(regionTarget).findByRole("link", { name: "Coastal path" });
+    await expect(boardMoves).toHaveBeenCalledTimes(1);
+    await expect(boardMoves).toHaveBeenCalledWith("1", "3259", {
+      targetGroup: "EXCLUDED",
+      previousAttractionId: null,
+      nextAttractionId: null
+    });
+    await user.click(canvas.getByRole("button", { name: "Plan" }));
+    await expect(
+      within(cityTarget).getByRole("link", { name: "City museum" })
+    ).toBeVisible();
+    await expect(
+      within(regionTarget).getByRole("link", { name: "Coastal path" })
+    ).toBeVisible();
+  }
+};
+
+export const SameNamedUnscheduledDestinationsFollowTheBoard: Story = {
+  parameters: {
+    savedAttractions: sameNamedDestinations,
+    configureTripServer: (server: Server) => {
+      const coast = {
+        attractionId: 3259,
+        name: "Coastal path",
+        place: "Monaco",
+        attractionGroup: "PRIMARY",
+        mustVisit: true,
+        category: "HISTORIC_SITE",
+        infoFrom: "Guide"
+      } as const;
+      const saved = itineraryFixture("2099-06-10", "2099-06-24", [
+        coast,
+        { ...coast, attractionId: 0, name: "Casino of Monte-Carlo", cityId: 0 }
+      ]);
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const pool = within(
+      await canvas.findByRole("region", { name: "Unscheduled attractions" })
+    );
+    const headings = pool.getAllByRole("heading", { level: 3 });
+    await expect(headings).toHaveLength(2);
+    await expect(headings[0]).toHaveAccessibleName("Monaco City 1 1 Must see");
+    await expect(headings[1]).toHaveAccessibleName(
+      "Monaco Region 1 1 Must see"
+    );
+    await user.click(within(headings[0]).getByRole("button"));
+    await waitFor(() =>
+      expect(
+        pool.queryByRole("article", { name: "Casino of Monte-Carlo" })
+      ).not.toBeInTheDocument()
+    );
+    await expect(
+      pool.getByRole("article", { name: "Coastal path" })
+    ).toBeVisible();
+    await user.click(pool.getByRole("button", { name: "Add Coastal path" }));
+    const menu = within(await overlay(canvasElement).findByRole("menu"));
+    await expect(
+      menu.queryByRole("menuitem", { name: /Move (up|down)/ })
+    ).not.toBeInTheDocument();
+  }
+};
+
 export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
   name: "Edit and Unscheduled share card order within each city",
   parameters: {
@@ -12555,6 +12676,7 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
       const colosseum = {
         attractionId: 7,
         name: "Colosseum",
+        cityId: 12,
         place: "Rome",
         attractionGroup: "PRIMARY",
         mustVisit: true,
@@ -12565,6 +12687,7 @@ export const CardMoveKeepsPlacesInOpenBoardOrder: Story = {
         ...colosseum,
         attractionId: 8,
         name: "Uffizi",
+        cityId: 13,
         place: "Florence"
       };
       const pantheon = { ...colosseum, attractionId: 9, name: "Pantheon" };
@@ -15798,10 +15921,44 @@ export const AddsAttractionsWhenSearchSubmitted: Story = {
         })
       ).not.toBeInTheDocument()
     );
-    await canvas.findByRole("heading", { name: "Monaco" }, { timeout: 8000 });
+    await expect(
+      await canvas.findAllByRole(
+        "heading",
+        { name: "Monaco" },
+        { timeout: 8000 }
+      )
+    ).toHaveLength(2);
     await expect(
       canvas.getByRole("button", { name: "Remove Casino Square from trip" })
     ).toBeInTheDocument();
+    await user.click(
+      canvas.getByRole("button", { name: "Collapse Monaco (City)" })
+    );
+    await expect(
+      canvas.queryByRole("link", { name: "Casino of Monte-Carlo" })
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("link", { name: "Casino Square" })
+    ).toBeVisible();
+    await user.click(
+      canvas.getByRole("button", {
+        name: "Remove all attractions from Monaco (Region)"
+      })
+    );
+    await user.click(
+      await overlay(canvasElement).findByRole("button", { name: "Delete" })
+    );
+    await user.click(
+      await canvas.findByRole("button", { name: "Expand Monaco" })
+    );
+    await expect(
+      canvas.getByRole("link", { name: "Casino of Monte-Carlo" })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("link", { name: "Casino Square" })
+    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText("City")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("Region")).not.toBeInTheDocument();
   }
 };
 
@@ -15959,8 +16116,18 @@ export const KeepsRejectedPrepareDraftForCorrection: Story = {
   }
 };
 
+const allMonacoAttractionsInCity = (server: Server): void => {
+  server.db.attractions.update(
+    { regionName: "Monaco" },
+    { cityName: "Monaco" }
+  );
+};
+
 export const RetriesPlacementWithoutAddingTheAttractionAgain: Story = {
-  parameters: { savedAttractions: SAVED_ATTRACTIONS },
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: allMonacoAttractionsInCity
+  },
   play: async ({ canvasElement }) => {
     const user = setupUser();
     const canvas = within(canvasElement);
@@ -16137,8 +16304,10 @@ export const ReaddingAStagedRemovalRestoresTripData: Story = {
     await user.click(removal.getByRole("button", { name: "Delete" }));
     await searchAndAddCountry(canvasElement, user, "Mon", "Monaco");
 
+    const city = canvas.getByRole("group", { name: "Monaco (City)" });
+    const region = canvas.getByRole("group", { name: "Monaco (Region)" });
     await expect(
-      within(columnFor(canvasElement, "Top Attractions")).getByRole("link", {
+      within(columnFor(city, "Top Attractions")).getByRole("link", {
         name: "Casino of Monte-Carlo"
       })
     ).toBeVisible();
@@ -16153,7 +16322,7 @@ export const ReaddingAStagedRemovalRestoresTripData: Story = {
     const dataTransfer = new DataTransfer();
     fireEvent.dragStart(square, { dataTransfer });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    fireEvent.drop(columnFor(canvasElement, "Secondary Spots"), {
+    fireEvent.drop(columnFor(region, "Secondary Spots"), {
       dataTransfer
     });
     await user.click(
@@ -16661,6 +16830,7 @@ export const InspectionRecognisesAnAlreadyCommittedPrepare: Story = {
 
 export const ReaddingACollectionRestoresSavedPlaceAndCardOrder: Story = {
   parameters: {
+    configureTripServer: allMonacoAttractionsInCity,
     savedAttractions: [
       {
         ...SAVED_ATTRACTIONS[0],
@@ -17140,24 +17310,24 @@ export const MarkedWouldVisitAgainAttractionsAreSuggestedInSecondaryColumn: Stor
         { timeout: 8000 }
       );
 
+      const city = canvas.getByRole("group", { name: "Monaco (City)" });
+      const region = canvas.getByRole("group", { name: "Monaco (Region)" });
       await expect(
-        within(columnFor(canvasElement, "Secondary Spots")).getByRole("link", {
+        within(columnFor(city, "Secondary Spots")).getByRole("link", {
           name: "Casino of Monte-Carlo"
         })
       ).toBeInTheDocument();
       await expect(
-        within(columnFor(canvasElement, "Excluded Attractions")).queryByRole(
-          "link",
-          { name: "Casino of Monte-Carlo" }
-        )
+        within(columnFor(city, "Excluded Attractions")).queryByRole("link", {
+          name: "Casino of Monte-Carlo"
+        })
       ).not.toBeInTheDocument();
       // A visited attraction that was NOT flagged still lands in Excluded, proving
       // the wouldVisitAgain flag is what decides the column.
       await expect(
-        within(columnFor(canvasElement, "Excluded Attractions")).getByRole(
-          "link",
-          { name: "Larvotto Beach" }
-        )
+        within(columnFor(region, "Excluded Attractions")).getByRole("link", {
+          name: "Larvotto Beach"
+        })
       ).toBeInTheDocument();
     }
   };

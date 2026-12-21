@@ -691,7 +691,7 @@ export const ItineraryContent = ({
       day,
       origin && {
         button: origin.button,
-        onScheduled: () => poolSections.focusCity(attraction.place)
+        onScheduled: () => poolSections.focusCity(attraction)
       },
       suggestion
     );

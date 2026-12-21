@@ -81,7 +81,7 @@ export const AddAttraction: React.FunctionComponent = () => {
   const [iteration, setIteration] = useState<number>(0);
   const [isSaving, setIsSaving] = useState(false);
   const nameFieldRef = useRef<InputFieldHandle>(null);
-  const addressFieldRef = useRef<InputFieldHandle>(null);
+  const categoryFieldRef = useRef<HTMLInputElement>(null);
   const googleMapsImportRef = useRef<GoogleMapsImportHandle>(null);
   const { nameConflict, saveError, handleSaveError, clearSaveErrors } =
     useSaveError({
@@ -288,7 +288,7 @@ export const AddAttraction: React.FunctionComponent = () => {
               ref={googleMapsImportRef}
               onImport={(payload) => {
                 applyGoogleMapsData(payload);
-                addressFieldRef.current?.focus();
+                categoryFieldRef.current?.focus();
               }}
             />
           </Flex>
@@ -320,7 +320,6 @@ export const AddAttraction: React.FunctionComponent = () => {
           <div className={`${classes.row} ${classes.addressRow}`}>
             <InputField
               {...formFields.address}
-              ref={addressFieldRef}
               className={classes.attractionName}
             />
             <InputField
@@ -331,6 +330,7 @@ export const AddAttraction: React.FunctionComponent = () => {
           <Flex gap={48} direction="row" className={classes.row}>
             <ComboBoxField
               {...formFields.category}
+              ref={categoryFieldRef}
               choices={categoryOptions}
               key={`Category-${iteration}`}
             />

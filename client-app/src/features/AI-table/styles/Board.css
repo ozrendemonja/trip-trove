@@ -47,6 +47,7 @@ html {
 }
 
 .board-toolbar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacingHorizontalS);

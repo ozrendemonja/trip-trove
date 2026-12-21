@@ -1,6 +1,28 @@
-import type { ComponentPropsWithoutRef, ReactElement } from "react";
+import {
+  createContext,
+  useContext,
+  type ComponentPropsWithoutRef,
+  type PropsWithChildren,
+  type ReactElement
+} from "react";
 
 export type BoardEditControlMode = "active" | "reserved" | "hidden";
+
+export const StarSavePending = createContext(false);
+
+// Native fieldsets lock edits without animating Fluent's disabled styles.
+export function BoardEditField({ children }: PropsWithChildren): ReactElement {
+  const pending = useContext(StarSavePending);
+  return (
+    <fieldset
+      className="board-edit-field"
+      role="presentation"
+      disabled={pending}
+    >
+      {children}
+    </fieldset>
+  );
+}
 
 type Props = ComponentPropsWithoutRef<"button"> & {
   mode: BoardEditControlMode;
@@ -25,8 +47,10 @@ export function BoardEditButton({
     );
   }
   return (
-    <button type="button" className={classes} {...props}>
-      {children}
-    </button>
+    <BoardEditField>
+      <button type="button" className={classes} {...props}>
+        {children}
+      </button>
+    </BoardEditField>
   );
 }

@@ -18,6 +18,14 @@ const useStyles = makeStyles({
     gap: tokens.spacingHorizontalXS,
     padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalS}`
   },
+  badge: {
+    position: "absolute",
+    insetBlockStart: tokens.spacingVerticalS,
+    insetInlineEnd: tokens.spacingHorizontalXS,
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalXXS
+  },
   problem: { color: tokens.colorPaletteRedForeground1 }
 });
 
@@ -31,6 +39,7 @@ interface Props {
   onReload?: () => void;
   onDiscard?: () => void;
   onReviewRemoval?: () => void;
+  asBadge?: boolean;
 }
 
 const labels = {
@@ -43,16 +52,18 @@ export const MarkedPlanningChange = ({
   feedback,
   onReload,
   onDiscard,
-  onReviewRemoval
+  onReviewRemoval,
+  asBadge
 }: Props): ReactElement => {
   const classes = useStyles();
   const { state, proposal, message, refreshing, unconfirmed } = feedback;
   const problem = state !== "saving" && state !== "saved";
+  const badge = asBadge && !problem;
   return (
     <div
       role="status"
       aria-label={`Marked change for ${proposal.subjectName}`}
-      className={classes.feedback}
+      className={badge ? classes.badge : classes.feedback}
     >
       {(state === "saving" || refreshing) && <Spinner size="extra-tiny" />}
       <Tooltip content={proposal.description} relationship="description">
@@ -65,7 +76,7 @@ export const MarkedPlanningChange = ({
           {unconfirmed ? "Unconfirmed" : labels[state]}
         </Text>
       </Tooltip>
-      <Text size={200}>{message ?? proposal.description}</Text>
+      {!badge && <Text size={200}>{message ?? proposal.description}</Text>}
       {unconfirmed && onReload && (
         <Tooltip content="Reload saved planning" relationship="label">
           <Button

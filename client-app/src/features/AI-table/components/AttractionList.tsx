@@ -1,5 +1,7 @@
 import React from "react";
 import AttractionItem from "./AttractionItem";
+import { RankedHoursContext } from "./AttractionTimeEditor";
+import { StarSavePending } from "./BoardEditButton";
 import "../styles/AttractionList.css";
 import type { AttractionListProps } from "./AttractionList.types";
 
@@ -24,7 +26,7 @@ const AttractionList: React.FC<AttractionListProps> = ({
   onDeleteTask,
   detailControls,
   removeControls,
-  planningDisabled,
+  editLock,
   correction,
   planStatusFor,
   renderPlanningFeedback,
@@ -33,7 +35,7 @@ const AttractionList: React.FC<AttractionListProps> = ({
   onReviewChange,
   visitHistory
 }) => {
-  return (
+  const list = (
     <ul className="attractions">
       {attractions.map((attraction, idx) => (
         <React.Fragment key={attraction.id}>
@@ -45,7 +47,7 @@ const AttractionList: React.FC<AttractionListProps> = ({
           )}
           <li
             className="attraction"
-            draggable={!planningDisabled}
+            draggable={!editLock}
             onDragStart={onDragStart(attraction.id)}
             data-column={columnId}
             data-id={attraction.id}
@@ -62,28 +64,15 @@ const AttractionList: React.FC<AttractionListProps> = ({
               planStatus={planStatusFor?.(attraction.id)}
               locationHint={locationHint}
               columnId={columnId}
-              index={idx}
-              onUpdateNote={(newNote) => onUpdateNote(columnId, idx, newNote)}
-              rankedHours={rankedHours}
+              onUpdateNote={onUpdateNote}
               tripDates={tripDates}
-              onUpdateTime={(edit) => onUpdateTime(attraction, edit)}
-              onToggleMustVisit={
-                onToggleMustVisit
-                  ? () => onToggleMustVisit(columnId, idx)
-                  : undefined
-              }
-              onTogglePermanentlyClosed={
-                onTogglePermanentlyClosed
-                  ? (isClosed) =>
-                      onTogglePermanentlyClosed(attraction.id, isClosed)
-                  : undefined
-              }
-              onDelete={
-                onDeleteTask ? () => onDeleteTask(attraction.id) : undefined
-              }
+              onUpdateTime={onUpdateTime}
+              onToggleMustVisit={onToggleMustVisit}
+              onTogglePermanentlyClosed={onTogglePermanentlyClosed}
+              onDelete={onDeleteTask}
               detailControls={detailControls}
               removeControls={removeControls}
-              planningDisabled={planningDisabled}
+              planningDisabled={editLock === "blocked"}
               correction={
                 correction && correction.attractionId === attraction.id
                   ? correction
@@ -105,6 +94,12 @@ const AttractionList: React.FC<AttractionListProps> = ({
         />
       )}
     </ul>
+  );
+
+  return (
+    <StarSavePending value={editLock === "star-save"}>
+      <RankedHoursContext value={rankedHours}>{list}</RankedHoursContext>
+    </StarSavePending>
   );
 };
 

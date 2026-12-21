@@ -1,3 +1,19 @@
+.board-edit-field {
+  display: contents;
+}
+
+:where(.board-edit-field:disabled button:not([disabled])) {
+  color: ButtonText;
+}
+
+:where(.board-edit-field:disabled textarea:not([disabled])) {
+  color: FieldText;
+}
+
+.board-edit-field:disabled :is(button, input, textarea):not([disabled]) {
+  cursor: progress;
+}
+
 .attractions {
   display: flex;
   flex-direction: column;
@@ -7,6 +23,7 @@
 }
 
 .attraction {
+  position: relative;
   background-color: var(--colorTransparentBackground);
   border: none;
   padding: 0;

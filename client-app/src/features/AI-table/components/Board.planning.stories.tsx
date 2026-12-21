@@ -45,6 +45,94 @@ export default meta;
 
 type Story = StoryObj<typeof Board>;
 
+export const RemovingAStarKeepsTheOtherCardsSteady: Story = {
+  args: {
+    initialCities: reviewBoard([
+      { ...makeAttraction(1, "Casino Square"), mustVisit: true },
+      makeAttraction(2, "Oceanographic Museum")
+    ])
+  },
+  play: async ({ canvasElement }) => {
+    const response = Promise.withResolvers<ResponseData>();
+    server.pretender.put(
+      "http://localhost:8080/trips/1/attractions/1/must-visit",
+      (request) => {
+        requests.push(JSON.parse(request.requestBody));
+        return response.promise;
+      },
+      false
+    );
+
+    const user = setupUser();
+    const casino = within(findAttractionCard(canvasElement, "Casino Square"));
+    const museum = findAttractionCard(canvasElement, "Oceanographic Museum");
+    const buttonColors = (): string[][] =>
+      within(museum)
+        .getAllByRole("button")
+        .map((button) => {
+          const { color, backgroundColor, borderColor } =
+            getComputedStyle(button);
+          return [color, backgroundColor, borderColor];
+        });
+    const before = buttonColors();
+    const top = museum.getBoundingClientRect().top;
+
+    try {
+      await user.click(casino.getByRole("button", { name: "Remove star" }));
+      await casino.findByText("Saving");
+      await expect(
+        within(museum).getByRole("button", { name: "Add star" })
+      ).toBeDisabled();
+      await expect(
+        within(museum).getByRole("button", { name: "Copy attraction name" })
+      ).toBeEnabled();
+      await expect(museum.getAnimations({ subtree: true })).toHaveLength(0);
+      await expect(buttonColors()).toEqual(before);
+      await expect(museum.getBoundingClientRect().top).toBe(top);
+    } finally {
+      response.resolve([204, {}, ""]);
+    }
+
+    await casino.findByText("Saved");
+    await expect(
+      casino.getByRole("button", { name: "Add star" })
+    ).toBeEnabled();
+    await expect(requests).toEqual([{ mustVisit: false }]);
+    await expect(
+      within(museum).getByRole("button", { name: "Add star" })
+    ).toBeEnabled();
+    await expect(buttonColors()).toEqual(before);
+    await expect(museum.getBoundingClientRect().top).toBe(top);
+  }
+};
+
+export const StarringAFilteredCardKeepsThePreviousCardInPlace: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    const casino = findAttractionCard(canvasElement, "Casino Square");
+    const first = within(casino);
+    const museum = findAttractionCard(canvasElement, "Oceanographic Museum");
+
+    await user.click(first.getByRole("button", { name: "+ Add note" }));
+    await user.type(first.getByRole("textbox"), "Before lunch");
+    await user.click(first.getByRole("button", { name: "Save" }));
+    await first.findByText("Saved");
+    await user.click(canvas.getByRole("button", { name: "Filters on demand" }));
+    await user.selectOptions(
+      canvas.getByRole("combobox", { name: "Star status" }),
+      "Not starred"
+    );
+    const before = casino.getBoundingClientRect();
+
+    await user.click(within(museum).getByRole("button", { name: "Add star" }));
+    await waitFor(() => expect(museum).not.toBeInTheDocument());
+    await expect(first.getByText("Before lunch")).toBeVisible();
+    await expect(casino.getBoundingClientRect().top).toBe(before.top);
+    await expect(casino.getBoundingClientRect().height).toBe(before.height);
+  }
+};
+
 export const ConfirmsOneSaveBeforeAllowingTheNext: Story = {
   play: async ({ canvasElement }) => {
     const noteResponse = Promise.withResolvers<ResponseData>();

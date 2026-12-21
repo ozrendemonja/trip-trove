@@ -1,19 +1,23 @@
 import React, { Fragment, useState, useRef, useEffect, useId } from "react";
-import { Button, Link, Text, Tooltip } from "@fluentui/react-components";
+import { Link, Text, Tooltip } from "@fluentui/react-components";
 import { Edit16Regular } from "@fluentui/react-icons";
 import "../styles/AttractionItem.css";
 import type { WorkingHoursDto } from "../../../clients/manager";
 import { usePlanningDraft } from "../../my-trip/useTripPlanningWorkspace";
 import type { AttractionItemProps } from "./AttractionItem.types";
-import { formatVisitDuration, type AttractionTimeField } from "../utils/AttractionTimes";
+import {
+  formatVisitDuration,
+  type AttractionTimeField
+} from "../utils/AttractionTimes";
 import { formatWeeklyHours } from "../utils/WorkingHours";
 import {
   AttractionTimeEditor,
+  TimeEditButton,
   attractionTimeCopy
 } from "./AttractionTimeEditor";
 import { isShortcut, keyComboFromEvent } from "../utils/Shortcuts";
 import { copyNameFormat } from "../utils/copyNameFormat";
-import { BoardEditButton } from "./BoardEditButton";
+import { BoardEditButton, BoardEditField } from "./BoardEditButton";
 import { BoardWorkingHours } from "./BoardWorkingHours";
 import { AttractionReview } from "./AttractionReview";
 import VisitHistoryBadge from "./VisitHistoryBadge";
@@ -45,7 +49,6 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   columnId,
   locationHint,
   onUpdateNote,
-  rankedHours,
   tripDates,
   onUpdateTime,
   onToggleMustVisit,
@@ -115,7 +118,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
     setDraft(attraction.note);
   };
   const saveEdit = (): void => {
-    if (onUpdateNote?.(draft.trim())) setEditing(false);
+    if (onUpdateNote?.(attraction, draft.trim())) setEditing(false);
   };
   const finishTimeEdit = (): void => {
     setTimeEdit(undefined);
@@ -167,7 +170,10 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
         <PermanentlyClosedStatus
           attractionName={attraction.name}
           closedAt={attraction.permanentlyClosedAt}
-          onChange={onTogglePermanentlyClosed}
+          onChange={
+            onTogglePermanentlyClosed &&
+            ((isClosed) => onTogglePermanentlyClosed(attraction.id, isClosed))
+          }
         />
         <button
           type="button"
@@ -242,7 +248,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
             className="mustvisit-toggle-btn"
             mode={detailControls}
             disabled={planningDisabled}
-            onClick={onToggleMustVisit}
+            onClick={() => onToggleMustVisit(attraction)}
             title={starAction}
             aria-label={starAction}
           >
@@ -266,7 +272,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
             className="attraction-delete-btn"
             mode={removeControls}
             disabled={planningDisabled}
-            onClick={onDelete}
+            onClick={() => onDelete(attraction.id)}
             title="Remove attraction from trip"
             aria-label={`Remove ${attraction.name} from trip`}
           >
@@ -316,8 +322,11 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
               field={timeEdit.field}
               initialDraft={timeEdit.draft}
               initialHours={timeEdit.workingHours}
-              savedHours={timeEdit.field === "working-hours" ? attraction.workingHours : undefined}
-              rankedHours={rankedHours}
+              savedHours={
+                timeEdit.field === "working-hours"
+                  ? attraction.workingHours
+                  : undefined
+              }
               tripDates={tripDates}
               tripNote={attraction.note}
               disabled={
@@ -329,12 +338,12 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                   : !!attraction.visitDuration
               }
               onSave={(change) => {
-                if (onUpdateTime?.(change)) finishTimeEdit();
+                if (onUpdateTime?.(attraction, change)) finishTimeEdit();
               }}
               onSaveNote={
                 onUpdateNote &&
                 ((note) => {
-                  if (onUpdateNote(note)) finishTimeEdit();
+                  if (onUpdateNote(attraction, note)) finishTimeEdit();
                 })
               }
               onCancel={() => {
@@ -364,7 +373,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                   {field === "visit-time" &&
                     attraction.workingHours &&
                     value && <span className="hours-separator">|</span>}
-                  <span className="attraction-time-segment">
+                  <div className="attraction-time-segment">
                     {hours && (
                       <BoardWorkingHours
                         hours={hours}
@@ -375,7 +384,7 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                       <span className="attraction-time-value">{value}</span>
                     )}
                     {showTimeControls && (
-                      <Button
+                      <TimeEditButton
                         ref={
                           field === "working-hours"
                             ? hoursTrigger
@@ -389,7 +398,9 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                         appearance={hasValue ? "subtle" : "secondary"}
                         icon={hasValue ? <Edit16Regular /> : undefined}
                         title={canEditTimes ? action : undefined}
-                        aria-label={canEditTimes && hasValue ? action : undefined}
+                        aria-label={
+                          canEditTimes && hasValue ? action : undefined
+                        }
                         aria-hidden={readOnly || undefined}
                         disabled={
                           readOnly ||
@@ -419,9 +430,9 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                         }}
                       >
                         {!hasValue && add}
-                      </Button>
+                      </TimeEditButton>
                     )}
-                  </span>
+                  </div>
                 </Fragment>
               );
             })
@@ -465,57 +476,63 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
                       Optimal visit time: {attraction.optimalVisitPeriod}
                     </div>
                   )}
-                  {!readOnly &&
-                    onUpdateNote &&
-                    (attraction.note ? (
-                      <button
-                        type="button"
-                        className="note-edit-btn"
-                        disabled={noteDisabled || !!timeEdit}
-                        onClick={startEdit}
-                        title="Edit note"
-                      >
-                        ✎
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="note-add-btn"
-                        disabled={noteDisabled || !!timeEdit}
-                        onClick={startAdd}
-                        title="Add note"
-                      >
-                        +
-                      </button>
-                    ))}
+                  {!readOnly && onUpdateNote && (
+                    <BoardEditField>
+                      {attraction.note ? (
+                        <button
+                          type="button"
+                          className="note-edit-btn"
+                          disabled={noteDisabled || !!timeEdit}
+                          onClick={startEdit}
+                          title="Edit note"
+                        >
+                          ✎
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="note-add-btn"
+                          disabled={noteDisabled || !!timeEdit}
+                          onClick={startAdd}
+                          title="Add note"
+                        >
+                          +
+                        </button>
+                      )}
+                    </BoardEditField>
+                  )}
                 </>
               )}
               {editing && (
                 <div className="note-edit-wrap">
-                  <textarea
-                    aria-label="Trip note"
-                    className="note-textarea"
-                    disabled={noteDisabled}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    rows={3}
-                    ref={textareaRef}
-                    onKeyDown={(e) => {
-                      if (isFormSubmit(e)) {
-                        e.preventDefault();
-                        saveEdit();
-                      }
-                    }}
-                  />
-                  <div className="note-edit-actions">
-                    <button
-                      type="button"
-                      onClick={saveEdit}
-                      className="note-save-btn"
+                  <BoardEditField>
+                    <textarea
+                      aria-label="Trip note"
+                      className="note-textarea"
                       disabled={noteDisabled}
-                    >
-                      Save
-                    </button>
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      rows={3}
+                      ref={textareaRef}
+                      onKeyDown={(e) => {
+                        if (isFormSubmit(e)) {
+                          e.preventDefault();
+                          saveEdit();
+                        }
+                      }}
+                    />
+                  </BoardEditField>
+                  <div className="note-edit-actions">
+                    <BoardEditField>
+                      <button
+                        type="button"
+                        onClick={saveEdit}
+                        className="note-save-btn"
+                        disabled={noteDisabled}
+                      >
+                        Save
+                      </button>
+                    </BoardEditField>
                     <button
                       type="button"
                       onClick={cancelEdit}
@@ -561,4 +578,4 @@ const AttractionItem: React.FC<AttractionItemProps> = ({
   );
 };
 
-export default AttractionItem;
+export default React.memo(AttractionItem);

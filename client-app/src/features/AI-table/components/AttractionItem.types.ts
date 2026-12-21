@@ -7,7 +7,6 @@ import type {
 } from "./AttractionList.types";
 import type { TripDates } from "../../my-trip/domain/Trip.types";
 import type { VisitHistoryEntry } from "../../my-trip/domain/VisitHistory.types";
-import type { AttractionTimeEdit } from "../utils/AttractionTimes";
 import type { BoardEditControlMode } from "./BoardEditButton";
 
 export interface AttractionItemProps {
@@ -15,15 +14,13 @@ export interface AttractionItemProps {
   planStatus?: PlanAttractionStatus;
   placeholderHeight?: number;
   columnId?: string; // not used directly but reserved
-  index?: number; // not used directly but reserved
   locationHint?: string; // city name or region name for search
-  onUpdateNote?: (newNote: string) => boolean;
-  rankedHours: readonly string[];
+  onUpdateNote?: AttractionListProps["onUpdateNote"];
   tripDates?: TripDates;
-  onUpdateTime?: (edit: AttractionTimeEdit) => boolean;
-  onToggleMustVisit?: () => void;
-  onTogglePermanentlyClosed?: (isClosed: boolean) => void;
-  onDelete?: () => void;
+  onUpdateTime?: AttractionListProps["onUpdateTime"];
+  onToggleMustVisit?: AttractionListProps["onToggleMustVisit"];
+  onTogglePermanentlyClosed?: AttractionListProps["onTogglePermanentlyClosed"];
+  onDelete?: AttractionListProps["onDeleteTask"];
   detailControls: BoardEditControlMode;
   removeControls: BoardEditControlMode;
   planningDisabled?: boolean;

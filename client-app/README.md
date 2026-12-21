@@ -30,7 +30,9 @@ starred and unstarred cases, even if the column is empty. Top Attractions
 take priority over Secondary Spots; a star adds priority within a column.
 
 Use the **Star status** filter to show **Starred**, **Not starred** or **Any**.
-In Edit, use **Add star** or **Remove star** on the card.
+In Edit, use **Add star** or **Remove star** on the card. The save status
+appears on that card without dimming the others. If the card no longer
+matches the filter, it leaves the view.
 
 A card's working hours describe its usual week and any trip-specific rules,
 not a particular visit. A seasonal closure shows its confirmed dates.

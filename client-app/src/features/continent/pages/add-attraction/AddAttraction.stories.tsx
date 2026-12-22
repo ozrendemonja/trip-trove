@@ -1,5 +1,12 @@
 import { Decorator, Meta, StoryObj } from "@storybook/react";
-import { expect, screen, userEvent, waitFor, within } from "storybook/test";
+import {
+  expect,
+  screen,
+  spyOn,
+  userEvent,
+  waitFor,
+  within
+} from "storybook/test";
 import { MemoryRouter } from "react-router";
 import makeServer from "../../../../ServerSetup";
 import AddAttraction from "./AddAttraction";
@@ -243,6 +250,38 @@ export const SaveDisabledOnEmptyForm: Story = {
   decorators: [withServer()],
   play: async () => {
     await expectSaveDisabled();
+  }
+};
+
+export const FocusesCategoryAfterGoogleMapsImport: Story = {
+  decorators: [withServer()],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = setupUser();
+    await user.click(canvas.getByLabelText("Import from Google Maps"));
+    await user.paste(
+      "https://www.google.com/maps/place/Eiffel+Tower/@48.85837,2.29229,17z"
+    );
+
+    const response = new Response(
+      JSON.stringify({ display_name: "Champ de Mars, Paris" }),
+      { headers: { "Content-Type": "application/json" } }
+    );
+    const lookup = spyOn(globalThis, "fetch").mockResolvedValueOnce(response);
+    try {
+      await user.click(canvas.getByRole("button", { name: "Import" }));
+
+      await waitFor(() =>
+        expect(canvas.getByLabelText("Attraction address")).toHaveValue(
+          "Champ de Mars, Paris"
+        )
+      );
+      await expect(
+        canvas.getByRole("combobox", { name: "Attraction category" })
+      ).toHaveFocus();
+    } finally {
+      lookup.mockRestore();
+    }
   }
 };
 

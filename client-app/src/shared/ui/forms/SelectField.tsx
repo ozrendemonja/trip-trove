@@ -30,7 +30,9 @@ type SharedSelectProps = {
 };
 
 export type SelectFieldProps = SharedSelectProps;
-export type ComboBoxFieldProps = SharedSelectProps;
+export type ComboBoxFieldProps = SharedSelectProps & {
+  ref?: React.Ref<HTMLInputElement>;
+};
 
 const getSelectedChoice = (
   choices: SelectChoice[],
@@ -39,7 +41,7 @@ const getSelectedChoice = (
   choices.find((choice) => String(choice.value) === String(selectedValue));
 
 const SelectFieldControl: React.FC<
-  SharedSelectProps & { editable?: boolean }
+  ComboBoxFieldProps & { editable?: boolean }
 > = ({
   choices = [],
   label,
@@ -55,7 +57,8 @@ const SelectFieldControl: React.FC<
   errorMessage,
   allowFreeform,
   onOptionSelect,
-  editable
+  editable,
+  ref
 }) => {
   const selectedChoice = getSelectedChoice(choices, selectedValue);
   const [comboboxValue, setComboboxValue] = useState<string>(
@@ -73,6 +76,7 @@ const SelectFieldControl: React.FC<
         style={style}
       >
         <Combobox
+          ref={ref}
           aria-label={label ?? ariaLabel}
           placeholder={placeholder}
           disabled={disabled}

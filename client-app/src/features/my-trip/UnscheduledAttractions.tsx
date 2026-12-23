@@ -22,6 +22,7 @@ import {
   Menu,
   MenuDivider,
   MenuItem,
+  MenuItemRadio,
   MenuList,
   MenuPopover,
   MenuTrigger,
@@ -29,12 +30,13 @@ import {
   Tag,
   Text,
   Tooltip,
-  mergeClasses,
-  type AccordionToggleEventHandler
+  mergeClasses
 } from "@fluentui/react-components";
 import {
   Add16Regular,
   Checkmark16Regular,
+  ChevronDown16Regular,
+  ChevronUp16Regular,
   Circle16Regular,
   Copy16Regular,
   Food16Regular,
@@ -42,8 +44,10 @@ import {
   Star16Regular
 } from "@fluentui/react-icons";
 import {
+  useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -59,6 +63,7 @@ import {
   labelDestinations
 } from "../AI-table/components/DestinationBadge";
 import { formatVisitDuration } from "../AI-table/utils/AttractionTimes";
+import { readableFactValue } from "./AttractionFactsDialog";
 import {
   attractionFactsTriggerId,
   useItineraryCardDrag,
@@ -67,6 +72,10 @@ import {
 } from "./ItineraryDrag";
 import { useClasses } from "./Itinerary.styles";
 import type { ItineraryScheduling } from "./useItineraryScheduling";
+import {
+  useUnscheduledWalk,
+  type UnscheduledWalkSections
+} from "./useUnscheduledWalk";
 
 type Attraction = GetItineraryResponse["unscheduledAttractions"][number];
 type DropSide = "before" | "after";
@@ -134,6 +143,7 @@ const AttractionCard = ({
   onRelease,
   onOpenFacts,
   lastLookedUp,
+  match,
   onSearch,
   copied,
   onCopyName
@@ -149,6 +159,7 @@ const AttractionCard = ({
   onRelease: () => void;
   onOpenFacts: OpenAttractionFacts;
   lastLookedUp: boolean;
+  match?: "current" | "match" | "other";
   onSearch: () => void;
   copied: boolean;
   onCopyName: (trigger: HTMLButtonElement) => void;
@@ -174,7 +185,11 @@ const AttractionCard = ({
       focusMode="off"
       aria-labelledby={nameId}
       aria-describedby={factsId}
-      aria-current={lastLookedUp || undefined}
+      aria-current={
+        match === "current" || (!match && lastLookedUp) || undefined
+      }
+      data-current-match={match === "current" || undefined}
+      data-last-looked-up={lastLookedUp || undefined}
       className={classes.unscheduledCard}
       {...interaction}
     >
@@ -215,8 +230,20 @@ const AttractionCard = ({
       <div className={classes.unscheduledFacts}>
         <span id={factsId}>
           <Caption1 className={classes.visuallyHidden}>{label}</Caption1>
+          <Caption1Strong
+            block
+            className={
+              match === "match" || match === "current"
+                ? classes.unscheduledMatchCategory
+                : undefined
+            }
+          >
+            {readableFactValue(attraction.category)}
+          </Caption1Strong>
           {visitDuration && (
-            <Caption1>Visit duration: {formatVisitDuration(visitDuration)}</Caption1>
+            <Caption1>
+              Visit duration: {formatVisitDuration(visitDuration)}
+            </Caption1>
           )}
         </span>
         <Button
@@ -317,40 +344,42 @@ const groupByPlace = (
   );
 };
 
-interface PoolSections {
+interface PoolSections extends UnscheduledWalkSections {
   headingId: string;
-  cityToggleId: (place: string) => string;
   focusCity: (attraction: Attraction) => void;
-  openItems: (sections: string[]) => string[];
-  onToggle: AccordionToggleEventHandler<string>;
   reveal: (attraction: Attraction) => void;
 }
 
 export function usePoolSections(): PoolSections {
   const headingId = useId();
-  const cityToggleId = (place: string): string =>
-    `${headingId}-${encodeURIComponent(place)}`;
-  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const cityToggleId = useCallback(
+    (place: string): string => `${headingId}-${encodeURIComponent(place)}`,
+    [headingId]
+  );
+  const [collapsed, setCollapsed] = useState<readonly string[]>([]);
+  const openPlace = (place: string): void =>
+    setCollapsed((current) =>
+      current.includes(place) ? current.filter((key) => key !== place) : current
+    );
   return {
     headingId,
     cityToggleId,
+    collapsed,
+    openPlace,
+    restoreCollapsed: setCollapsed,
     focusCity: (attraction) => {
       const heading =
         document.getElementById(cityToggleId(poolKey(attraction))) ??
         document.getElementById(headingId);
       heading?.focus();
     },
-    openItems: (sections) => sections.filter((key) => !collapsed.includes(key)),
     onToggle: (_event, { value, openItems }) =>
       setCollapsed((current) =>
         openItems.includes(value)
           ? current.filter((key) => key !== value)
           : [...current, value]
       ),
-    reveal: (attraction) =>
-      setCollapsed((current) =>
-        current.filter((key) => key !== poolKey(attraction))
-      )
+    reveal: (attraction) => openPlace(poolKey(attraction))
   };
 }
 
@@ -359,6 +388,7 @@ export const UnscheduledAttractions = ({
   draggedAttraction,
   onReorder,
   sections,
+  focusAttractionId,
   boardPlaceOrder,
   prepareBlocked,
   onPrepare,
@@ -375,6 +405,7 @@ export const UnscheduledAttractions = ({
   draggedAttraction?: Attraction;
   onReorder: (attraction: Attraction, anchorId: number, side: DropSide) => void;
   sections: PoolSections;
+  focusAttractionId?: number;
   boardPlaceOrder: readonly string[];
   prepareBlocked: boolean;
   onPrepare: () => void;
@@ -389,7 +420,44 @@ export const UnscheduledAttractions = ({
 }): ReactElement => {
   const classes = useClasses();
   const [insertion, setInsertion] = useState<{ id: number; side: DropSide }>();
-  const places = labelDestinations(groupByPlace(attractions, boardPlaceOrder));
+  const places = useMemo(
+    () =>
+      labelDestinations(groupByPlace(attractions, boardPlaceOrder)).map(
+        ({ destination: { name, kind, primary, secondary }, ...place }) => ({
+          ...place,
+          name,
+          kind,
+          cards: [...primary, ...secondary],
+          mustSee: primary.filter(({ mustVisit }) => mustVisit).length
+        })
+      ),
+    [attractions, boardPlaceOrder]
+  );
+  const {
+    list,
+    kindButton,
+    rows,
+    virtualized,
+    placeId,
+    openItems,
+    togglePlace,
+    toggleAll,
+    jumpToPlace,
+    category,
+    categories,
+    matches,
+    selectedId,
+    cursor,
+    canStep,
+    browsing,
+    chooseCategory,
+    step,
+    finish,
+    setFocusedId
+  } = useUnscheduledWalk(places, sections, [
+    draggedAttraction?.attractionId,
+    focusAttractionId
+  ]);
   const [lastLookupId, setLastLookupId] = useState<number>();
   const [copyFeedback, setCopyFeedback] = useState<{
     id: number;
@@ -462,7 +530,10 @@ export const UnscheduledAttractions = ({
             tabIndex={-1}
             className={classes.unscheduledTitle}
           >
-            Unscheduled <Badge color="informative">{attractions.length}</Badge>
+            Unscheduled{" "}
+            <Badge color="informative">
+              {attractions.length.toLocaleString("en-US")}
+            </Badge>
           </Subtitle2>
         }
         description={
@@ -489,142 +560,347 @@ export const UnscheduledAttractions = ({
           </Button>
         </>
       )}
+      {places.length > 0 && (
+        <div className={classes.unscheduledBrowse}>
+          <div className={classes.unscheduledTools}>
+            <Menu checkedValues={{ category: category ? [category] : [] }}>
+              <MenuTrigger disableButtonEnhancement>
+                <Button
+                  ref={kindButton}
+                  size="small"
+                  aria-label={
+                    category
+                      ? `Kind of stop: ${readableFactValue(category)}`
+                      : "Kind of stop"
+                  }
+                  icon={<ChevronDown16Regular />}
+                  iconPosition="after"
+                  className={classes.unscheduledKind}
+                >
+                  {category ? readableFactValue(category) : "Kind of stop"}
+                </Button>
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList className={classes.dateList}>
+                  {categories.map((option) => (
+                    <MenuItemRadio
+                      name="category"
+                      value={option}
+                      key={option}
+                      onClick={() => chooseCategory(option)}
+                    >
+                      {readableFactValue(option)}
+                    </MenuItemRadio>
+                  ))}
+                </MenuList>
+              </MenuPopover>
+            </Menu>
+            {browsing && (
+              <Button
+                size="small"
+                appearance="subtle"
+                onClick={() => finish("back")}
+              >
+                Back
+              </Button>
+            )}
+          </div>
+          <div
+            className={mergeClasses(
+              classes.unscheduledTools,
+              classes.unscheduledNavigation
+            )}
+          >
+            {category && openItems.length > 0 ? (
+              <>
+                <Button
+                  size="small"
+                  aria-label="Previous match"
+                  title="Previous match"
+                  icon={<ChevronUp16Regular />}
+                  disabled={!canStep}
+                  onClick={() => step(-1)}
+                />
+                <Caption1Strong role="status">
+                  {cursor >= 0
+                    ? `${cursor + 1} of ${matches.ordered.length}`
+                    : `${matches.ordered.length} matches`}
+                </Caption1Strong>
+                <Button
+                  size="small"
+                  aria-label="Next match"
+                  title="Next match"
+                  icon={<ChevronDown16Regular />}
+                  disabled={!canStep}
+                  onClick={() => step(1)}
+                />
+              </>
+            ) : category ? (
+              <Caption1Strong role="status">
+                {matches.ordered.length} matches
+              </Caption1Strong>
+            ) : (
+              <Caption1>
+                {browsing
+                  ? "All stops in board order"
+                  : "Pick a kind to jump between stops."}
+              </Caption1>
+            )}
+            {browsing && openItems.length > 0 && (
+              <Button
+                size="small"
+                appearance="subtle"
+                onClick={() => finish("stay")}
+              >
+                Stay here
+              </Button>
+            )}
+          </div>
+          <div className={classes.unscheduledTools}>
+            <Menu>
+              <MenuTrigger disableButtonEnhancement>
+                <Button
+                  size="small"
+                  icon={<ChevronDown16Regular />}
+                  iconPosition="after"
+                >
+                  Jump to place
+                </Button>
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList className={classes.dateList}>
+                  {places.map(({ key, name, kind, cards }) => {
+                    const count = matches.counts.get(key) ?? 0;
+                    return (
+                      <MenuItem
+                        key={key}
+                        disabled={!!category && count === 0}
+                        secondaryContent={
+                          category
+                            ? `${count} of ${cards.length}`
+                            : `${cards.length}`
+                        }
+                        onClick={() => jumpToPlace(key)}
+                      >
+                        {name}{" "}
+                        <DestinationBadge
+                          kind={kind === "CITY" ? "City" : "Region"}
+                        />
+                      </MenuItem>
+                    );
+                  })}
+                </MenuList>
+              </MenuPopover>
+            </Menu>
+            <Button appearance="subtle" size="small" onClick={toggleAll}>
+              {openItems.length ? "Collapse all" : "Expand all"}
+            </Button>
+          </div>
+        </div>
+      )}
       <span role="status" className={classes.visuallyHidden}>
         {copyFeedback && (
           <span key={copyFeedback.sequence}>Copied {copyFeedback.name}.</span>
         )}
       </span>
-      <Accordion
-        multiple
-        collapsible
-        openItems={sections.openItems(places.map(({ key }) => key))}
-        onToggle={sections.onToggle}
-        className={classes.unscheduledCityList}
+      <div
+        ref={list}
+        role="group"
+        aria-label="Board order"
+        className={classes.unscheduledScroll}
       >
-        {places.map(({ destination, key, badge }) => {
-          const { name, primary, secondary } = destination;
-          const cards = [...primary, ...secondary];
-          const mustSee = primary.filter(({ mustVisit }) => mustVisit).length;
-          return (
-            <AccordionItem value={key} key={key}>
-              <AccordionHeader
-                as="h3"
-                size="small"
-                className={classes.unscheduledCityHeading}
-                button={{
-                  id: sections.cityToggleId(key),
-                  className: classes.unscheduledToggle
-                }}
-              >
-                <Body1Strong>{name}</Body1Strong>
-                {badge && <DestinationBadge kind={badge} />}
-                <Tag
-                  as="span"
-                  size="extra-small"
-                  shape="circular"
-                  appearance="brand"
+        <Accordion
+          multiple
+          collapsible
+          openItems={openItems}
+          onToggle={togglePlace}
+          className={mergeClasses(
+            classes.unscheduledCityList,
+            virtualized && classes.unscheduledVirtualList
+          )}
+        >
+          {places.map(({ name, key, badge, cards, mustSee }) => {
+            const layout = rows.placeLayout(key);
+            return (
+              <AccordionItem value={key} key={key} id={placeId(key)}>
+                <AccordionHeader
+                  as="h3"
+                  size="small"
+                  className={classes.unscheduledCityHeading}
+                  ref={layout && rows.measure}
+                  data-index={layout?.headingIndex}
+                  button={{
+                    id: sections.cityToggleId(key),
+                    className: classes.unscheduledToggle
+                  }}
                 >
-                  {cards.length}
-                </Tag>
-                {mustSee > 0 && (
-                  <Caption1Strong className={classes.unscheduledMustSee}>
-                    <Star16Filled aria-hidden /> {mustSee} Must see
-                  </Caption1Strong>
-                )}
-              </AccordionHeader>
-              <AccordionPanel className={classes.unscheduledPanel}>
-                {/* Fluent List expects grid navigation for focusable children. */}
-                <ul className={classes.unscheduledCards}>
-                  {cards.map((attraction, index) => {
-                    const { attractionId, attractionGroup } = attraction;
-                    const previous = cards[index - 1];
-                    const next = cards[index + 1];
-                    const canDrop =
-                      !scheduleBlocked &&
-                      draggedAttraction &&
-                      draggedAttraction.attractionId !== attractionId &&
-                      draggedAttraction.attractionGroup === attractionGroup &&
-                      poolKey(draggedAttraction) === key;
-                    return (
-                      <li
-                        key={attractionId}
-                        data-pool-insert={
-                          canDrop && insertion?.id === attractionId
-                            ? insertion.side
-                            : undefined
+                  <Body1Strong
+                    className={classes.unscheduledPlaceName}
+                    title={name}
+                  >
+                    {name}
+                  </Body1Strong>
+                  {badge && <DestinationBadge kind={badge} />}
+                  <Tag
+                    as="span"
+                    size="extra-small"
+                    shape="circular"
+                    appearance="brand"
+                    className={classes.unscheduledPlaceCount}
+                  >
+                    {category
+                      ? `${matches.counts.get(key) ?? 0} of ${cards.length}`
+                      : cards.length}
+                  </Tag>
+                  {mustSee > 0 && (
+                    <Caption1Strong
+                      className={classes.unscheduledMustSee}
+                      title={`${mustSee} Must see`}
+                    >
+                      <Star16Filled aria-hidden /> {mustSee}{" "}
+                      <span
+                        className={
+                          category ? classes.visuallyHidden : undefined
                         }
-                        onDragOver={(event) => {
-                          if (!canDrop) return;
-                          event.preventDefault();
-                          event.dataTransfer.dropEffect = "move";
-                          setInsertion({
-                            id: attractionId,
-                            side: dropSide(event)
-                          });
-                        }}
-                        onDragLeave={(event) => {
-                          if (!(
-                            event.relatedTarget instanceof Node &&
-                            event.currentTarget.contains(event.relatedTarget)
-                          ))
-                            setInsertion(undefined);
-                        }}
-                        onDrop={(event) => {
-                          if (!canDrop) return;
-                          event.preventDefault();
-                          setInsertion(undefined);
-                          onReorder(
-                            draggedAttraction,
-                            attractionId,
-                            dropSide(event)
-                          );
-                        }}
                       >
-                        <AttractionCard
-                          attraction={attraction}
-                          days={days}
-                          formatDate={formatDate}
-                          scheduleBlocked={scheduleBlocked}
-                          onSchedule={onSchedule}
-                          onMoveUp={
-                            previous?.attractionGroup === attractionGroup
-                              ? () =>
-                                  onReorder(
-                                    attraction,
-                                    previous.attractionId,
-                                    "before"
-                                  )
-                              : undefined
-                          }
-                          onMoveDown={
-                            next?.attractionGroup === attractionGroup
-                              ? () =>
-                                  onReorder(
-                                    attraction,
-                                    next.attractionId,
-                                    "after"
-                                  )
-                              : undefined
-                          }
-                          onGrab={onGrab}
-                          onRelease={onRelease}
-                          onOpenFacts={onOpenFacts}
-                          lastLookedUp={lastLookupId === attractionId}
-                          onSearch={() => setLastLookupId(attractionId)}
-                          copied={copyFeedback?.id === attractionId}
-                          onCopyName={(trigger) =>
-                            void copyName(attraction, trigger)
-                          }
-                        />
-                      </li>
-                    );
-                  })}
-                </ul>
-              </AccordionPanel>
-            </AccordionItem>
-          );
-        })}
-      </Accordion>
+                        Must see
+                      </span>
+                    </Caption1Strong>
+                  )}
+                </AccordionHeader>
+                {openItems.includes(key) && (
+                  <AccordionPanel
+                    className={classes.unscheduledPanel}
+                    collapseMotion={null}
+                  >
+                    {/* Fluent List expects grid navigation for focusable children. */}
+                    <ul
+                      className={mergeClasses(
+                        classes.unscheduledCards,
+                        layout && classes.unscheduledVirtualCards
+                      )}
+                      style={layout && { height: layout.height }}
+                    >
+                      {(
+                        layout?.cards ??
+                        cards.map((_card, cardIndex) => ({
+                          cardIndex,
+                          virtualIndex: undefined,
+                          top: undefined
+                        }))
+                      ).map(({ cardIndex, virtualIndex, top }) => {
+                        const attraction = cards[cardIndex];
+                        const { attractionId, attractionGroup } = attraction;
+                        const previous = cards[cardIndex - 1];
+                        const next = cards[cardIndex + 1];
+                        const canDrop =
+                          !scheduleBlocked &&
+                          draggedAttraction &&
+                          draggedAttraction.attractionId !== attractionId &&
+                          draggedAttraction.attractionGroup ===
+                            attractionGroup &&
+                          poolKey(draggedAttraction) === key;
+                        return (
+                          <li
+                            key={attractionId}
+                            ref={layout && rows.measure}
+                            data-index={virtualIndex}
+                            data-attraction-id={attractionId}
+                            aria-posinset={layout && cardIndex + 1}
+                            aria-setsize={layout && cards.length}
+                            style={layout && { top }}
+                            onFocus={
+                              layout && (() => setFocusedId(attractionId))
+                            }
+                            data-pool-insert={
+                              canDrop && insertion?.id === attractionId
+                                ? insertion.side
+                                : undefined
+                            }
+                            onDragOver={(event) => {
+                              if (!canDrop) return;
+                              event.preventDefault();
+                              event.dataTransfer.dropEffect = "move";
+                              setInsertion({
+                                id: attractionId,
+                                side: dropSide(event)
+                              });
+                            }}
+                            onDragLeave={(event) => {
+                              if (!(
+                                event.relatedTarget instanceof Node &&
+                                event.currentTarget.contains(
+                                  event.relatedTarget
+                                )
+                              ))
+                                setInsertion(undefined);
+                            }}
+                            onDrop={(event) => {
+                              if (!canDrop) return;
+                              event.preventDefault();
+                              setInsertion(undefined);
+                              onReorder(
+                                draggedAttraction,
+                                attractionId,
+                                dropSide(event)
+                              );
+                            }}
+                          >
+                            <AttractionCard
+                              attraction={attraction}
+                              days={days}
+                              formatDate={formatDate}
+                              scheduleBlocked={scheduleBlocked}
+                              onSchedule={onSchedule}
+                              onMoveUp={
+                                previous?.attractionGroup === attractionGroup
+                                  ? () =>
+                                      onReorder(
+                                        attraction,
+                                        previous.attractionId,
+                                        "before"
+                                      )
+                                  : undefined
+                              }
+                              onMoveDown={
+                                next?.attractionGroup === attractionGroup
+                                  ? () =>
+                                      onReorder(
+                                        attraction,
+                                        next.attractionId,
+                                        "after"
+                                      )
+                                  : undefined
+                              }
+                              onGrab={onGrab}
+                              onRelease={onRelease}
+                              onOpenFacts={onOpenFacts}
+                              lastLookedUp={lastLookupId === attractionId}
+                              match={
+                                category &&
+                                (selectedId === attractionId
+                                  ? "current"
+                                  : matches.ids.has(attractionId)
+                                    ? "match"
+                                    : "other")
+                              }
+                              onSearch={() => setLastLookupId(attractionId)}
+                              copied={copyFeedback?.id === attractionId}
+                              onCopyName={(trigger) =>
+                                void copyName(attraction, trigger)
+                              }
+                            />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </AccordionPanel>
+                )}
+              </AccordionItem>
+            );
+          })}
+        </Accordion>
+      </div>
       {copyFallback && (
         <Dialog
           open

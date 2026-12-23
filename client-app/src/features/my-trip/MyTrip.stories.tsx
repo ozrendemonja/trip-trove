@@ -12322,6 +12322,301 @@ export const ShowsUnscheduledAttractionsInBoardOrder: Story = {
   }
 };
 
+export const BrowsesCategoriesWithoutChangingBoardOrder: Story = {
+  parameters: ShowsUnscheduledAttractionsInBoardOrder.parameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const menus = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const unscheduled = within(
+      await canvas.findByRole("region", { name: "Unscheduled attractions" })
+    );
+    const arcade = await unscheduled.findByRole("article", { name: "Arcade" });
+    await expect(within(arcade).getByText("Historic site")).toBeVisible();
+    await expect(
+      within(unscheduled.getByRole("article", { name: "Bistro" })).getByText(
+        "Eatery"
+      )
+    ).toBeVisible();
+
+    await user.click(unscheduled.getByRole("button", { name: "Kind of stop" }));
+    await user.click(
+      await menus.findByRole("menuitemradio", { name: "Historic site" })
+    );
+    await expect(unscheduled.getByText("1 of 2")).toBeVisible();
+    await expect(arcade).toHaveAttribute("aria-current", "true");
+    await expect(
+      unscheduled.getByRole("button", { name: "Zurich 1 of 4 2 Must see" })
+    ).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(unscheduled.getByRole("button", { name: "Next match" }));
+    await expect(unscheduled.getByText("2 of 2")).toBeVisible();
+    await expect(
+      unscheduled.getByRole("article", { name: "Temple" })
+    ).toHaveAttribute("aria-current", "true");
+    await user.click(
+      unscheduled.getByRole("button", { name: "Previous match" })
+    );
+    await expect(arcade).toHaveAttribute("aria-current", "true");
+    await expect(
+      unscheduled
+        .getAllByRole("article")
+        .map((card) => within(card).getByRole("link").textContent)
+    ).toEqual([
+      "Zurich Zoo",
+      "Arcade",
+      "Greenhouse",
+      "Viewpoint",
+      "Temple",
+      "Bistro"
+    ]);
+    await expect(boardMoves).not.toHaveBeenCalled();
+  }
+};
+
+export const JumpsToCollapsedPlacesAndReturns: Story = {
+  parameters: ShowsUnscheduledAttractionsInBoardOrder.parameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const menus = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const unscheduled = within(
+      await canvas.findByRole("region", { name: "Unscheduled attractions" })
+    );
+    await user.click(unscheduled.getByRole("button", { name: "Collapse all" }));
+    await expect(unscheduled.queryAllByRole("article")).toHaveLength(0);
+    await user.click(unscheduled.getByRole("button", { name: "Kind of stop" }));
+    await user.click(
+      await menus.findByRole("menuitemradio", { name: "Historic site" })
+    );
+    await expect(unscheduled.getByText("2 matches")).toBeVisible();
+    const zurich = unscheduled.getByRole("button", {
+      name: "Zurich 1 of 4 2 Must see"
+    });
+    const athens = unscheduled.getByRole("button", { name: "Athens 1 of 1" });
+    await expect(zurich).toHaveAttribute("aria-expanded", "false");
+    await user.click(zurich);
+    await expect(
+      unscheduled.getByRole("article", { name: "Arcade" })
+    ).toHaveAttribute("aria-current", "true");
+    await expect(athens).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(
+      unscheduled.getByRole("button", { name: "Jump to place" })
+    );
+    await expect(
+      await menus.findByRole("menuitem", { name: /Florence/ })
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.click(menus.getByRole("menuitem", { name: /Athens/ }));
+    await expect(
+      unscheduled.getByRole("article", { name: "Temple" })
+    ).toHaveAttribute("aria-current", "true");
+    await expect(zurich).toHaveAttribute("aria-expanded", "true");
+    await user.click(unscheduled.getByRole("button", { name: "Back" }));
+    await expect(unscheduled.queryAllByRole("article")).toHaveLength(0);
+
+    await user.click(
+      unscheduled.getByRole("button", { name: "Jump to place" })
+    );
+    await user.click(await menus.findByRole("menuitem", { name: /Florence/ }));
+    await user.click(unscheduled.getByRole("button", { name: "Stay here" }));
+    await expect(
+      unscheduled.getByRole("article", { name: "Bistro" })
+    ).toBeVisible();
+    await expect(unscheduled.queryAllByRole("article")).toHaveLength(1);
+    await user.click(unscheduled.getByRole("button", { name: "Collapse all" }));
+    await user.click(unscheduled.getByRole("button", { name: "Expand all" }));
+    await expect(unscheduled.getAllByRole("article")).toHaveLength(6);
+  }
+};
+
+const largeWalkPlaces = [
+  { place: "Tokyo", cityId: 1, primary: 400, secondary: 320 },
+  { place: "Yokohama", cityId: 2, primary: 150, secondary: 110 },
+  { place: "Kanto", primary: 20, secondary: 15 },
+  { place: "Nagoya", cityId: 3, primary: 130, secondary: 120 },
+  { place: "Chubu", primary: 20, secondary: 15 },
+  { place: "Kyoto", cityId: 4, primary: 240, secondary: 190 },
+  { place: "Osaka", cityId: 5, primary: 230, secondary: 190 },
+  { place: "Nara", cityId: 6, primary: 120, secondary: 105 },
+  { place: "Kansai", primary: 15, secondary: 10 }
+];
+const largeWalkKinds = [
+  { name: "market", category: "SHOPPING" },
+  { name: "temple and garden", category: "RELIGIOUS_SITE" },
+  { name: "local art museum", category: "ART_MUSEUM" },
+  { name: "noodle shop", category: "EATERY" },
+  { name: "tea room", category: "BEVERAGE_SPOT" },
+  { name: "regional history museum", category: "HISTORY_MUSEUM" }
+] as const;
+const largeWalkNamedStops = new Map<
+  string,
+  Pick<UnscheduledAttraction, "name" | "category">
+>([
+  ["Tokyo 8", { name: "Ueno Onshi Koen", category: "PARK" }],
+  ["Tokyo 431", { name: "Edo-Tokyo Museum Annex", category: "HISTORY_MUSEUM" }],
+  ["Tokyo 432", { name: "Kiyosumi Teien", category: "PARK" }],
+  ["Kanto 14", { name: "Showa Kinen Park", category: "PARK" }],
+  ["Kyoto 1", { name: "Kennin-ji", category: "RELIGIOUS_SITE" }],
+  ["Kyoto 248", { name: "Maruyama Park", category: "PARK" }]
+]);
+
+function largeWalkAttractions(): UnscheduledAttraction[] {
+  let attractionId = 0;
+  return largeWalkPlaces.flatMap(({ primary, secondary, ...place }) =>
+    (
+      [
+        { count: primary, start: 0, attractionGroup: "PRIMARY" },
+        { count: secondary, start: primary, attractionGroup: "SECONDARY" }
+      ] as const
+    ).flatMap(({ count, start, attractionGroup }) =>
+      Array.from({ length: count }, (_, index) => {
+        const number = start + index + 1;
+        const kind = largeWalkKinds[number % largeWalkKinds.length];
+        const namedStop = largeWalkNamedStops.get(`${place.place} ${number}`);
+        return {
+          ...place,
+          ...(namedStop ?? {
+            name: `${place.place} ${kind.name} ${number}`,
+            category: kind.category
+          }),
+          attractionId: ++attractionId,
+          attractionGroup,
+          mustVisit: number % 11 === 0,
+          infoFrom: "Example trip",
+          visitDuration: [undefined, { minMinutes: 20, maxMinutes: 45 }][
+            number % 2
+          ]
+        };
+      })
+    )
+  );
+}
+
+export const ReturnsToTheSameSpotInALargeWalk: Story = {
+  parameters: {
+    trip: { ...ITINERARY_TRIP, tripName: "Japan in autumn" },
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = itineraryFixture(
+        ITINERARY_TRIP.fromDate,
+        ITINERARY_TRIP.toDate,
+        largeWalkAttractions()
+      );
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const menus = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const unscheduled = within(
+      await canvas.findByRole("region", { name: "Unscheduled attractions" })
+    );
+    await expect(
+      unscheduled.getByRole("heading", { name: "Unscheduled 2,400" })
+    ).toBeVisible();
+    const walk = unscheduled.getByRole("group", { name: "Board order" });
+    await user.click(unscheduled.getByRole("button", { name: "Collapse all" }));
+    await user.click(unscheduled.getByRole("button", { name: /^Tokyo / }));
+    walk.scrollTop = 155;
+    const originTop = walk.scrollTop;
+    await expect(originTop).toBeGreaterThan(0);
+
+    await user.click(unscheduled.getByRole("button", { name: "Kind of stop" }));
+    await user.click(await menus.findByRole("menuitemradio", { name: "Park" }));
+    await expect(
+      unscheduled.getByText("1 of 4", { exact: true })
+    ).toBeVisible();
+    await user.click(unscheduled.getByRole("button", { name: "Next match" }));
+    const park = await unscheduled.findByRole("article", {
+      name: "Kiyosumi Teien"
+    });
+    await expect(park).toHaveAttribute("aria-current", "true");
+    await waitFor(() => {
+      const bounds = walk.getBoundingClientRect();
+      const target = park.getBoundingClientRect();
+      expect(target.top).toBeGreaterThan(bounds.top);
+      expect(target.bottom).toBeLessThan(bounds.bottom);
+    });
+    await expect(
+      unscheduled.getByRole("article", { name: "Edo-Tokyo Museum Annex" })
+    ).toBeVisible();
+
+    await user.click(
+      unscheduled.getByRole("button", { name: "Jump to place" })
+    );
+    await user.click(await menus.findByRole("menuitem", { name: /Kyoto/ }));
+    await expect(
+      await unscheduled.findByRole("article", { name: "Maruyama Park" })
+    ).toHaveAttribute("aria-current", "true");
+    await user.click(unscheduled.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(walk.scrollTop).toBe(originTop));
+    await expect(
+      unscheduled.getByRole("button", { name: /^Tokyo / })
+    ).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      unscheduled.getByRole("button", { name: /^Kyoto / })
+    ).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(unscheduled.getByRole("button", { name: "Kind of stop" }));
+    await user.click(await menus.findByRole("menuitemradio", { name: "Park" }));
+    await user.click(unscheduled.getByRole("button", { name: "Next match" }));
+    const here = await unscheduled.findByRole("article", {
+      name: "Kiyosumi Teien"
+    });
+    const currentTop = walk.scrollTop;
+    await user.click(unscheduled.getByRole("button", { name: "Stay here" }));
+    await expect(here).not.toHaveAttribute("aria-current");
+    await expect(walk.scrollTop).toBe(currentTop);
+
+    await user.click(unscheduled.getByRole("button", { name: "Collapse all" }));
+    await user.click(unscheduled.getByRole("button", { name: "Expand all" }));
+    await user.click(
+      unscheduled.getByRole("button", { name: "Jump to place" })
+    );
+    await user.click(await menus.findByRole("menuitem", { name: /Kyoto/ }));
+    const kyotoStop = await unscheduled.findByRole("article", {
+      name: "Kennin-ji"
+    });
+    const kyotoHeading = unscheduled.getByRole("heading", { name: /^Kyoto / });
+    await waitFor(() => {
+      const bounds = walk.getBoundingClientRect();
+      const heading = kyotoHeading.getBoundingClientRect();
+      expect(Math.abs(heading.top - bounds.top)).toBeLessThanOrEqual(1);
+      expect(kyotoStop.getBoundingClientRect().bottom).toBeLessThan(
+        bounds.bottom
+      );
+    });
+    await user.click(unscheduled.getByRole("button", { name: "Stay here" }));
+
+    await user.click(unscheduled.getByRole("button", { name: "Kind of stop" }));
+    await user.click(await menus.findByRole("menuitemradio", { name: "Park" }));
+    await user.click(unscheduled.getByRole("button", { name: "Collapse all" }));
+    await user.click(
+      unscheduled.getByRole("button", { name: "Jump to place" })
+    );
+    await user.click(await menus.findByRole("menuitem", { name: /Tokyo/ }));
+    await user.click(unscheduled.getByRole("button", { name: "Back" }));
+    await waitFor(() => {
+      const restored = unscheduled.getByRole("article", {
+        name: "Kennin-ji"
+      });
+      const bounds = walk.getBoundingClientRect();
+      const card = restored.getBoundingClientRect();
+      expect(card.top).toBeGreaterThanOrEqual(bounds.top);
+      expect(card.bottom).toBeLessThan(bounds.bottom);
+    });
+    await expect(
+      unscheduled.getByRole("button", { name: /^Kansai / })
+    ).toHaveAttribute("aria-expanded", "true");
+    await expect(boardMoves).not.toHaveBeenCalled();
+  }
+};
+
 export const CollapsesUnscheduledCitiesIndependently: Story = {
   parameters: ShowsUnscheduledAttractionsInBoardOrder.parameters,
   play: async ({ canvasElement }) => {
@@ -12589,6 +12884,50 @@ export const MovesToExcludedOnlyInTheSameNamedRegion: Story = {
     await expect(
       within(regionTarget).getByRole("link", { name: "Coastal path" })
     ).toBeVisible();
+  }
+};
+
+export const ContinuesInBoardOrderAfterSchedulingAMatch: Story = {
+  parameters: SchedulesFourAttractionsWithoutReselectingPoznan.parameters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const menus = overlay(canvasElement);
+    const user = setupUser();
+    await user.click(await canvas.findByRole("button", { name: "Itinerary" }));
+    const unscheduled = within(
+      await canvas.findByRole("region", { name: "Unscheduled attractions" })
+    );
+    await user.click(unscheduled.getByRole("button", { name: "Kind of stop" }));
+    await user.click(
+      await menus.findByRole("menuitemradio", { name: "Historic site" })
+    );
+    const next = unscheduled.getByRole("button", { name: "Next match" });
+    await user.click(next);
+    await user.click(next);
+    await expect(
+      unscheduled.getByRole("article", { name: "Town Hall" })
+    ).toHaveAttribute("aria-current", "true");
+    await user.click(
+      unscheduled.getByRole("button", { name: "Add Town Hall" })
+    );
+    await user.click(
+      await menus.findByRole("menuitem", { name: /Jun 10, 2099/ })
+    );
+    const draft = within(
+      await canvas.findByRole("form", { name: "Add Town Hall" })
+    );
+    const start = draft.getByLabelText("Start clock");
+    await waitFor(() => expect(start).toHaveFocus());
+    await user.clear(start);
+    await user.type(start, "09:00");
+    await user.keyboard("{Enter}");
+    await expect(
+      await canvas.findByRole("listitem", { name: "Town Hall" })
+    ).toBeVisible();
+    await user.click(next);
+    await expect(
+      unscheduled.getByRole("article", { name: "Pozna\u0144 Cathedral" })
+    ).toHaveAttribute("aria-current", "true");
   }
 };
 
@@ -15093,7 +15432,13 @@ export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
       const returned = { ...cafe, place: "Rome" };
       saved.unscheduledAttractions = [
         { ...returned, attractionId: 9, name: "Market" },
-        { ...returned, attractionId: 10, place: "Florence", name: "Bakery" }
+        { ...returned, attractionId: 10, place: "Florence", name: "Bakery" },
+        // The returned card must be beyond the rendered rows when Rome reopens.
+        ...Array.from({ length: 105 }, (_, index) => ({
+          ...returned,
+          attractionId: 100 + index,
+          name: `Rome cafe ${index + 1}`
+        }))
       ];
       server.get(itineraryUrl, () => saved, { timing: 0 });
       server.delete(
@@ -15117,7 +15462,7 @@ export const RemovingAGroupMemberRevealsItsCollapsedCity: Story = {
       await canvas.findByRole("region", { name: "Unscheduled attractions" })
     );
     await expect(canvas.getByText("Definite conflict:")).toBeVisible();
-    await user.click(pool.getByRole("button", { name: "Rome 1" }));
+    await user.click(pool.getByRole("button", { name: "Rome 106" }));
     await user.click(pool.getByRole("button", { name: "Florence 1" }));
     await user.click(
       canvas.getByRole("button", { name: "Actions for Luna Cafe" })

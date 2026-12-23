@@ -208,6 +208,7 @@ interface ItineraryView {
   visibleDays: GetItineraryResponse["days"];
   showDate: (date: string) => void;
   focusItineraryTarget: (target: ItineraryTarget) => void;
+  focusAttractionId?: number;
   dragged?: DraggedItineraryItem;
   setDragged: (item?: DraggedItineraryItem) => void;
   scheduling: ItineraryScheduling;
@@ -215,7 +216,10 @@ interface ItineraryView {
   dayNotes: ReturnType<typeof useItineraryDayNotes>;
   dayMove: ReturnType<typeof useItineraryDayMove>;
   dayContentsRemoval: ReturnType<typeof useItineraryDayContentsRemoval>;
-  onDurationCorrected: (attractionId: number, duration: VisitDurationDto | null) => void;
+  onDurationCorrected: (
+    attractionId: number,
+    duration: VisitDurationDto | null
+  ) => void;
 }
 
 const weekday = new Intl.DateTimeFormat("en-US", {
@@ -230,7 +234,10 @@ export const useItinerary = (
   tripId: number | undefined,
   open: boolean,
   workspace: PlanningWorkspace,
-  onDurationCorrected: (attractionId: number, duration: VisitDurationDto | null) => void,
+  onDurationCorrected: (
+    attractionId: number,
+    duration: VisitDurationDto | null
+  ) => void,
   returnAttractionId?: number
 ): ItineraryView => {
   const [load, setLoad] = useState<LoadState>();
@@ -373,10 +380,12 @@ export const useItinerary = (
   const showDate = (date: string): void => {
     if (tripId !== undefined) setAnchor({ tripId, date });
   };
-  const [focusTarget, setFocusTarget] = useState<{
-    tripId: number;
-    id: string;
-  }>();
+  const [focusTarget, setFocusTarget] = useState<
+    { tripId: number } & (
+      | { id: string; attractionId?: never }
+      | { attractionId: number; id?: never }
+    )
+  >();
   const focusItineraryTarget = ({
     date,
     entryId,
@@ -384,15 +393,15 @@ export const useItinerary = (
   }: ItineraryTarget): void => {
     if (tripId === undefined) return;
     if (!open || !visibleDays.some((day) => day.date === date)) showDate(date);
-    setFocusTarget({
-      tripId,
-      id:
-        focusAttractionId !== undefined
-          ? attractionFactsTriggerId(focusAttractionId)
-          : entryId === undefined
-            ? dayTargetId(date)
-            : entryTargetId(entryId)
-    });
+    setFocusTarget(
+      focusAttractionId !== undefined
+        ? { tripId, attractionId: focusAttractionId }
+        : {
+            tripId,
+            id:
+              entryId === undefined ? dayTargetId(date) : entryTargetId(entryId)
+          }
+    );
   };
   const focusReturnedAttraction = useEffectEvent(
     (attractionId: number, saved: GetItineraryResponse | undefined): void => {
@@ -403,7 +412,7 @@ export const useItinerary = (
         if (date && !visibleDays.some((day) => day.date === date)) {
           showDate(date);
         }
-        setFocusTarget({ tripId, id: attractionFactsTriggerId(attractionId) });
+        setFocusTarget({ tripId, attractionId });
       } else if (visibleDays[0]) {
         setFocusTarget({ tripId, id: dayTargetId(visibleDays[0].date) });
       }
@@ -428,7 +437,14 @@ export const useItinerary = (
     if (!open || !focusTarget || focusTarget.tripId !== tripId) return;
     // Let the dialog restore focus before moving it to the revealed target.
     const frame = requestAnimationFrame(() => {
-      document.getElementById(focusTarget.id)?.focus();
+      const { id, attractionId } = focusTarget;
+      document
+        .getElementById(
+          attractionId === undefined
+            ? id
+            : attractionFactsTriggerId(attractionId)
+        )
+        ?.focus();
       setFocusTarget(undefined);
     });
     return () => cancelAnimationFrame(frame);
@@ -486,6 +502,10 @@ export const useItinerary = (
     visibleDays,
     showDate,
     focusItineraryTarget,
+    focusAttractionId:
+      open && focusTarget?.tripId === tripId
+        ? focusTarget?.attractionId
+        : undefined,
     dragged,
     setDragged,
     scheduling,
@@ -653,6 +673,7 @@ export const ItineraryContent = ({
     dayMove,
     dayContentsRemoval,
     focusItineraryTarget,
+    focusAttractionId,
     dragged,
     setDragged
   } = itinerary;
@@ -1439,6 +1460,7 @@ export const ItineraryContent = ({
         <UnscheduledAttractions
           attractions={unscheduledAttractions}
           sections={poolSections}
+          focusAttractionId={focusAttractionId}
           boardPlaceOrder={boardPlaceOrder}
           draggedAttraction={
             dragged?.kind === "pool" ? dragged.attraction : undefined

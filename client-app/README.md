@@ -180,6 +180,14 @@ alternative path still have one mode.
 total and any remaining **Must see** attractions. Sections start expanded and
 collapse independently; the current heading stays visible as you scroll
 through its **Top Attractions** followed by its **Secondary Spots**.
+Each card shows its catalogue category. Choose **Kind of stop**, then use
+**Previous match** and **Next match** to step through that category without
+hiding other stops or changing board order. If you schedule a highlighted
+stop, continue from its place in the walk. The headings show how many
+attractions match in each place. Use **Collapse all**, **Expand all**, or
+**Jump to place** to move around the trip. **Back** restores your previous
+scroll position and open places; **Stay here** clears the search where you are.
+
 Drag a card onto a day or between two entries; a line marks where it will land.
 To add a card without dragging, hover over it or tab to its **+** and choose a
 day. The draft shows its planned length before saving: the upper bound of

@@ -57,12 +57,35 @@ export const useClasses = makeStyles({
     maxWidth: "100%",
     whiteSpace: "normal"
   },
+  unscheduledBrowse: {
+    display: "grid",
+    rowGap: tokens.spacingVerticalXS
+  },
+  unscheduledTools: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: tokens.spacingHorizontalXS
+  },
+  unscheduledNavigation: {
+    minHeight: "24px",
+    fontVariantNumeric: "tabular-nums"
+  },
+  unscheduledKind: {
+    maxWidth: "100%",
+    minWidth: 0,
+    textAlign: "start",
+    whiteSpace: "normal"
+  },
   unscheduledCityList: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     alignContent: "start",
-    rowGap: tokens.spacingVerticalS,
+    rowGap: tokens.spacingVerticalS
+  },
+  unscheduledScroll: {
     overflowY: "auto",
+    overflowAnchor: "none",
     minHeight: 0
   },
   unscheduledCityHeading: {
@@ -71,9 +94,34 @@ export const useClasses = makeStyles({
     zIndex: 1,
     backgroundColor: tokens.colorNeutralBackground1
   },
+  unscheduledVirtualList: {
+    rowGap: 0,
+    "& > .fui-AccordionItem > .fui-AccordionHeader": {
+      paddingBlockEnd: tokens.spacingVerticalXS
+    }
+  },
+  unscheduledVirtualCards: {
+    position: "relative",
+    "& > li": {
+      position: "absolute",
+      insetInline: 0,
+      boxSizing: "border-box",
+      paddingBlockEnd: tokens.spacingVerticalXS
+    }
+  },
   unscheduledToggle: {
     paddingInline: tokens.spacingHorizontalXXS,
     columnGap: tokens.spacingHorizontalXS
+  },
+  unscheduledPlaceName: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap"
+  },
+  unscheduledPlaceCount: {
+    flexShrink: 0,
+    whiteSpace: "nowrap"
   },
   unscheduledMustSee: {
     display: "inline-flex",
@@ -105,8 +153,12 @@ export const useClasses = makeStyles({
     padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalXS} ${tokens.spacingVerticalSNudge} ${tokens.spacingHorizontalS}`,
     rowGap: tokens.spacingVerticalXXS,
     boxShadow: "none",
-    "&[aria-current=true]": {
+    "&[data-last-looked-up]": {
       boxShadow: `inset 3px 0 ${tokens.colorBrandStroke1}`
+    },
+    "&[data-current-match]": {
+      backgroundColor: tokens.colorBrandBackground2,
+      boxShadow: `inset 3px 0 ${tokens.colorBrandStroke1}, inset 0 0 0 1px ${tokens.colorBrandStroke1}`
     },
     ":focus-visible": {
       outline: `2px solid ${tokens.colorStrokeFocus2}`,
@@ -175,6 +227,9 @@ export const useClasses = makeStyles({
       minWidth: 0,
       paddingInline: tokens.spacingHorizontalXS
     }
+  },
+  unscheduledMatchCategory: {
+    color: tokens.colorBrandForeground1
   },
   factsSections: {
     display: "grid",

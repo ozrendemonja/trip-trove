@@ -34,10 +34,16 @@ import {
 
 const useRecordingDateField = (
   value: Date | undefined,
-  today: Date,
   onChange: (date: Date | undefined) => void
 ): { field: DateInputProps; clearError: () => void } => {
+  const [today, setToday] = useState(() => new Date());
   const [outOfBounds, setOutOfBounds] = useState(false);
+  const refreshToday = (): void => {
+    const now = new Date();
+    if (now.toDateString() !== today.toDateString()) {
+      setToday(now);
+    }
+  };
   const field: DateInputProps = {
     placeholder: "Select recorded date...",
     "aria-label": "Select recorded date...",
@@ -49,6 +55,9 @@ const useRecordingDateField = (
     errorMessage: outOfBounds ? "Date must be today or earlier" : undefined,
     required: true,
     strings: defaultDatePickerStrings,
+    onOpenChange: refreshToday,
+    onInput: refreshToday,
+    initialPickerDate: today,
     maxDate: today,
     allowTextInput: true
   };
@@ -270,7 +279,6 @@ export const useAttractionFormField = (): AttractionFormFieldProps => {
 
   const { field: sourceFromField } = useRecordingDateField(
     values.sourceFrom,
-    today,
     (sourceFrom) => setValues((current) => ({ ...current, sourceFrom }))
   );
 
@@ -579,7 +587,6 @@ export const useAttractionInfoFromFormField = (): AttractionEditFields<
 
   const [touched, setTouched] = useState(initialTouched);
   const [values, setValues] = useState(initialValues);
-  const [today] = useState(() => new Date());
   const { isValid, errorMessage } = validator.validate(values);
 
   const sourceField: ValueAutocompleteFieldProps = {
@@ -602,7 +609,7 @@ export const useAttractionInfoFromFormField = (): AttractionEditFields<
   };
 
   const { field: sourceFromField, clearError: clearDateError } =
-    useRecordingDateField(values.sourceFrom, today, (sourceFrom) =>
+    useRecordingDateField(values.sourceFrom, (sourceFrom) =>
       setValues((current) => ({ ...current, sourceFrom }))
     );
 

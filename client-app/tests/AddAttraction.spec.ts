@@ -14,6 +14,55 @@ test("Save button is disabled when no data is provided", async ({ page }) => {
   await expect(page).toHaveScreenshot({ fullPage: true });
 });
 
+test.describe("Recording dates in a series", () => {
+  test.use({ timezoneId: "Europe/Belgrade" });
+
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-06-10T00:30:00+02:00"));
+    await page.reload();
+    await page.getByLabel("add one attraction").check();
+  });
+
+  test("the calendar allows dates through today after five days without reloading", async ({
+    page
+  }) => {
+    const date = page.getByRole("combobox", {
+      name: "Date of information recording"
+    });
+    await date.fill("Jun 10 2026");
+    await date.press("Tab");
+    await expect(date).toHaveValue("Wed Jun 10 2026");
+
+    await page.clock.setFixedTime(new Date("2026-06-15T00:30:00+02:00"));
+    await date.click();
+    await expect(date).toHaveValue("Wed Jun 10 2026");
+    const today = page.getByRole("gridcell", { name: "15, June, 2026" });
+    await expect(today).toBeEnabled();
+    await expect(
+      page.getByRole("gridcell", { name: "16, June, 2026" })
+    ).toBeDisabled();
+    await today.click();
+    await expect(date).toHaveValue("Mon Jun 15 2026");
+  });
+
+  test("typing into the focused field accepts the new local day but not tomorrow", async ({
+    page
+  }) => {
+    const date = page.getByRole("combobox", {
+      name: "Date of information recording"
+    });
+    await date.focus();
+    await page.clock.setFixedTime(new Date("2026-06-15T00:30:00+02:00"));
+    await date.fill("Jun 15 2026");
+    await date.press("Tab");
+    await expect(date).toHaveValue("Mon Jun 15 2026");
+
+    await date.fill("Jun 16 2026");
+    await date.press("Tab");
+    await expect(page.getByText("Date must be today or earlier")).toBeVisible();
+  });
+});
+
 test("Error is shown when attraction name is too long", async ({ page }) => {
   await page.getByLabel("Attraction name").fill("abcd".repeat(512) + "a");
   await page.getByRole("button", { name: "Cancel" }).focus();

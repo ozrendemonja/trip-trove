@@ -177,6 +177,10 @@ const completeRequiredFields = async (user: User): Promise<void> => {
   await pickRecordedDateToday(user);
 };
 
+export const Primary: Story = {
+  decorators: [withServer()]
+};
+
 export const ShowsInlineNameConflictErrorWhenAttractionAlreadyExists: Story = {
   decorators: [withServer({ saveAttractionStatus: 409 })],
   play: async () => {

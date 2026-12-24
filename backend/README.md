@@ -48,6 +48,43 @@ layers. The local Compose builds disable provenance attestations so an
 unchanged build does not replace a container just because of new metadata.
 Run the full build below outside the image so Testcontainers can use Docker.
 
+## Observability
+
+Spring Boot Actuator uses Micrometer to collect JVM, process, and HTTP metrics
+locally. Its separate management listener exposes only `health` and `metrics`
+on port 8081, without `x-api-version`. These endpoints are not served on the
+application port (8080). Compose publishes port 8081 only on host loopback.
+Other containers on the same Compose network can still reach it. Keep the
+management listener off public networks.
+
+```sh
+curl -fsS http://127.0.0.1:8081/actuator/health
+curl -fsS http://127.0.0.1:8081/actuator/metrics/jvm.memory.used
+```
+
+By default, the backend sends no telemetry. To export metrics and traces,
+add `otlp` to the active profiles and point `OTEL_EXPORTER_OTLP_ENDPOINT` at
+an OpenTelemetry Collector accepting OTLP over HTTP/protobuf:
+
+```sh
+SPRING_PROFILES_ACTIVE=dev,otlp \
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
+./gradlew bootRun
+```
+
+Use the base URL without `/v1/metrics` or `/v1/traces`; Spring Boot appends the
+signal paths. The base URL defaults to `http://127.0.0.1:4318`. In Compose,
+set `SPRING_PROFILES_ACTIVE=prod,otlp` and use a collector address reachable
+from the backend container, such as `http://otel-collector:4318` on a shared
+private network. The collector is not part of this Compose stack.
+
+Both signals use `service.name=trip-trove` by default. Metrics are sent every
+minute and new traces are sampled at 10% by default. Log export is not enabled.
+For Prometheus scraping later, add `micrometer-registry-prometheus` and expose
+`prometheus` on the management listener; the Actuator `metrics` endpoint is
+diagnostic JSON, not a scrape target. Grafana can query Prometheus for metrics
+and Tempo or Zipkin for traces routed through the collector.
+
 ## Build and Test
 
 When upgrading an existing checkout, run `./gradlew clean` once so old

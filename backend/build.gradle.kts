@@ -21,6 +21,8 @@ repositories {
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
+    implementation("org.springframework.boot:spring-boot-starter-opentelemetry")
     implementation("org.springframework.boot:spring-boot-starter-log4j2")
     modules {
         module("org.springframework.boot:spring-boot-starter-logging") {
@@ -41,6 +43,7 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("io.hypersistence:hypersistence-utils-hibernate-73:3.16.1")
+    testImplementation("io.opentelemetry.proto:opentelemetry-proto:1.12.0-alpha")
     testImplementation("net.ttddyy:datasource-proxy:1.11.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

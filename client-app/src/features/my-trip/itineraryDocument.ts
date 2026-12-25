@@ -45,6 +45,7 @@ import {
 import {
   isAttractionEntry,
   isStayEndpoint,
+  sharesEntryTime,
   transferMinutes,
   transferSteps,
   type ItineraryAlternative,
@@ -532,12 +533,19 @@ function entryLine(
   return tickBoxLine(line, boxId, runs, anchor);
 }
 
-function memberLine(member: GroupedAttraction, boxId: number): Paragraph {
+function memberLine(
+  host: ItineraryEntry,
+  member: GroupedAttraction,
+  boxId: number
+): Paragraph {
   const minutes =
     member.contributionMinutes === 0
       ? "kratko"
       : `${member.contributionMinutes} min`;
-  const facts = `  ${categoryLabels[member.category]} · ${minutes}`;
+  const category = categoryLabels[member.category];
+  const facts = sharesEntryTime(host, member)
+    ? `  ${category}`
+    : `  ${category} · ${minutes}`;
   // Its own indent keeps a wrapped name under the name. If Word drops it when
   // the style changes, the member falls back to the entry layout.
   return tickBoxLine(
@@ -665,7 +673,7 @@ function entryBlock(
   ];
   if (note) block.push(noteBox(note, mm(ENTRY_TEXT)));
   for (const member of members) {
-    block.push(memberLine(member, nextBoxId()));
+    block.push(memberLine(entry, member, nextBoxId()));
     if (member.tripNote) block.push(noteBox(member.tripNote, mm(GROUP_TEXT)));
   }
   if (transfer)

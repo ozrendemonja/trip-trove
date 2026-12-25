@@ -222,7 +222,7 @@ public class ItineraryEntryController {
     }
 
     @PostMapping("/entries/{hostEntryId:\\d+}/grouped-attractions/{attractionId:\\d+}/move-to-entry/{destinationEntryId:\\d+}")
-    @Operation(summary = "Move a grouped attraction between attraction entries or between meals")
+    @Operation(summary = "Move a grouped attraction to another entry with compatible timing")
     @EntryUpdateResponses
     @ApiResponse(responseCode = "409", description = "The attraction is no longer grouped on the requested entry",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))

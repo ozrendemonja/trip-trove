@@ -80,7 +80,7 @@ public interface ItineraryEntryRepo extends JpaRepository<ItineraryEntry, Long> 
                                 AND groupedItem.attraction.id = grouped.attractionId
                             WHERE grouped.hostEntryId = entry.id
                                 AND (groupedItem.attractionGroup <> SECONDARY OR groupedItem.mustVisit)
-                        ) THEN true ELSE false END, alternative),
+                        ) THEN true ELSE false END, alternative, attraction.category),
                 step.id.fromEntryId, step.id.position, step.mode, step.minutes, step.distanceKm)
             FROM ItineraryEntry entry
             JOIN Itinerary itinerary ON itinerary.tripId = entry.tripId

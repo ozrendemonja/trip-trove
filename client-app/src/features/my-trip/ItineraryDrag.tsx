@@ -22,7 +22,7 @@ import {
   entriesOnPath,
   isAttractionEntry,
   isGroupHost,
-  isMealEntry,
+  sharesEntryTime,
   type GroupHost,
   type DayPath,
   type ItineraryAttraction,
@@ -47,7 +47,7 @@ export const canDropMember = (
 ): boolean =>
   host
     ? canMoveMemberTo(item.host, host, item.member)
-    : !isMealEntry(item.host);
+    : !sharesEntryTime(item.host, item.member);
 
 export type DraggedItineraryItem =
   | { kind: "pool"; attraction: Attraction }

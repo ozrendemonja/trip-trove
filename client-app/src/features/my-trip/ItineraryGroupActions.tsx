@@ -31,8 +31,8 @@ import {
   entriesOnRoute,
   canMoveMemberTo,
   isGroupHost,
-  isMealEntry,
-  isIfPassingBy
+  isIfPassingBy,
+  sharesEntryTime
 } from "./itineraryEntries";
 import {
   editKind,
@@ -121,6 +121,7 @@ export function GroupMemberDialog({
   } = choice;
   const { entryId } = host;
   const { attractionId, contributionMinutes, name } = member;
+  const sharesTime = sharesEntryTime(host, member);
   const editingContribution = action === "edit-group-member-contribution";
   const [minutesInput, setMinutesInput] = useState(String(contributionMinutes));
   const extracting = action === "extract-group-member";
@@ -266,7 +267,7 @@ export function GroupMemberDialog({
                 The host keeps its own allocation, start and lock. Correct the
                 source separately in the attraction&apos;s facts.
               </p>
-            ) : isMealEntry(host) ? (
+            ) : sharesTime ? (
               <p>
                 {host.name} keeps its start and planned length. The trip note
                 stays with {name}.
@@ -284,7 +285,7 @@ export function GroupMemberDialog({
                 unlocked.
               </p>
             )}
-            {moving && destination && !isMealEntry(destination.entry) && (
+            {moving && destination && !sharesTime && (
               <p>
                 {destination.entry.name}&apos;s planned length will increase by{" "}
                 {contributionMinutes} min.

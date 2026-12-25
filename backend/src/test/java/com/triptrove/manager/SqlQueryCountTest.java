@@ -1031,6 +1031,67 @@ class SqlQueryCountTest extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(ints = {2, 25})
+    void joiningAnUnscheduledDishToAnEateryOnlyInsertsTheMember(int hostCount) throws Exception {
+        seedItineraryWithGroupedAttractions(hostCount);
+        var host = entryIdAtPosition(hostCount);
+        var dish = 2L * hostCount + 1;
+        entityManager.createNativeQuery("""
+                UPDATE attraction SET category = 'EATERY' WHERE id = :host;
+                UPDATE attraction SET category = 'FOOD' WHERE id = :dish;
+                UPDATE trip_attraction SET visit_duration_min_minutes = NULL, visit_duration_max_minutes = NULL
+                WHERE attraction_id = :dish;
+                """).setParameter("host", hostCount).setParameter("dish", dish).executeUpdate();
+        var join = new JoinItineraryAttractionRequest(dish, null, null, null);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(post(GROUP_MEMBERS, host).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(join)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+        assertSelectCount(2);
+        assertInsertCount(1);
+        assertUpdateCount(0);
+        assertDeleteCount(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 25})
+    void joiningAStandaloneDrinkToAVenueUsesTwoSelectsWithoutUpdatingTheHost(int hostCount) throws Exception {
+        seedItineraryWithGroupedAttractions(hostCount);
+        var host = entryIdAtPosition(hostCount);
+        var drink = 2L * hostCount + 1;
+        entityManager.createNativeQuery("""
+                UPDATE attraction SET category = 'BEVERAGE_SPOT' WHERE id = :host;
+                UPDATE attraction SET category = 'DRINK' WHERE id = :drink;
+                """).setParameter("host", hostCount).setParameter("drink", drink).executeUpdate();
+        var source = (Long) entityManager.createNativeQuery("""
+                INSERT INTO itinerary_entry(trip_id, date, attraction_id, path_position, zone_id,
+                    start_time, planned_minutes, fixed_start)
+                VALUES (1, DATE '2026-09-02', :drink, :position, 'Europe/Belgrade', TIME '23:00', 5, true)
+                RETURNING id
+                """).setParameter("drink", drink).setParameter("position", hostCount + 1).getSingleResult();
+        var join = new JoinItineraryAttractionRequest(drink, source, null, null);
+        resetSqlStatementCounts();
+
+        mockMvc.perform(post(GROUP_MEMBERS, host).header("x-api-version", "1")
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(join)))
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+        assertSelectCount(2);
+        assertInsertCount(1);
+        assertUpdateCount(0);
+        assertDeleteCount(1);
+
+        resetSqlStatementCounts();
+        mockMvc.perform(get("/trips/1/itinerary").header("x-api-version", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[1].entries.length()").value(hostCount))
+                .andExpect(jsonPath("$.days[1].entries[-1].groupedAttractions.length()").value(2));
+        assertReadOnlySelectCount(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 25})
     void movingAMemberBetweenMealsUsesTwoSelectsAndUpdatesBothMealsAndTheMember(int mealCount) throws Exception {
         seedItineraryWithMealGroups(mealCount);
         var source = entryIdAtPosition(1);

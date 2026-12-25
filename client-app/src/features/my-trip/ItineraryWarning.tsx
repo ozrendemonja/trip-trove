@@ -20,6 +20,7 @@ import type {
   AttractionEntry,
   GetItineraryResponse
 } from "../../clients/manager";
+import { isFoodOrDrink } from "../continent/domain/Attraction.types";
 import type { ItineraryTarget } from "./Itinerary";
 import { clockDate } from "./itineraryClocks";
 import { formatItineraryDate } from "./itineraryDateLabel";
@@ -71,7 +72,9 @@ export function scheduledHoursRows(
     alternativeId: entry.alternativeId,
     date: clockDate(entry.timing.start)
   };
-  const hostWarning = checkScheduledHours(entry.workingHours, entry.timing);
+  const hostWarning = isFoodOrDrink(entry.category)
+    ? undefined
+    : checkScheduledHours(entry.workingHours, entry.timing);
   if (hostWarning)
     rows.set(entry.attractionId, {
       ...owner,
@@ -82,6 +85,7 @@ export function scheduledHoursRows(
     });
 
   for (const member of entry.groupedAttractions ?? []) {
+    if (isFoodOrDrink(member.category)) continue;
     const result = checkGroupedHours(
       member.workingHours,
       entry.timing,

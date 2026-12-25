@@ -179,7 +179,7 @@ type CatalogueRead =
 export function AttractionFactsDialog({
   attraction,
   timing,
-  mealMember = false,
+  sharesTime = false,
   importance,
   editing,
   blocked,
@@ -189,7 +189,7 @@ export function AttractionFactsDialog({
 }: {
   attraction: ItineraryAttraction;
   timing?: ItineraryTimingResponse;
-  mealMember?: boolean;
+  sharesTime?: boolean;
   importance: string;
   editing: ItineraryTimingEditing;
   blocked: boolean;
@@ -249,7 +249,10 @@ export function AttractionFactsDialog({
   useSaveShortcut(saveDraft, changed);
   const allocations: Fact[] = [];
   if ("timing" in attraction) {
-    const planned = elapsedMinutes(attraction.timing.start, attraction.timing.end);
+    const planned = elapsedMinutes(
+      attraction.timing.start,
+      attraction.timing.end
+    );
     allocations.push(["Planned length", `${planned} min`]);
     if (attraction.groupedAttractions?.length) {
       const contributions = attraction.groupedAttractions.reduce(
@@ -293,7 +296,7 @@ export function AttractionFactsDialog({
             <FactsSection
               title="Trip data"
               facts={[
-                ...(!mealMember
+                ...(!sharesTime
                   ? attractionHoursFacts(workingHours, timing)
                   : []),
                 ["Importance", importance],
@@ -312,7 +315,7 @@ export function AttractionFactsDialog({
                 )
               }
             >
-              {!mealMember && (
+              {!sharesTime && (
                 <form
                   id={formId}
                   onSubmit={(event) => {
@@ -325,7 +328,9 @@ export function AttractionFactsDialog({
                     hint="An estimate, e.g. 1h 30m-2h. Starts, planned lengths and grouped contributions stay fixed."
                     validationState={invalid ? "error" : undefined}
                     validationMessage={
-                      invalid ? "Enter a whole-minute duration or range, for example 45 min." : undefined
+                      invalid
+                        ? "Enter a whole-minute duration or range, for example 45 min."
+                        : undefined
                     }
                   >
                     <Input
@@ -352,7 +357,7 @@ export function AttractionFactsDialog({
             {allocations.length > 0 && (
               <FactsSection title="Entry data" facts={allocations} />
             )}
-            {!mealMember && "contributionMinutes" in attraction && (
+            {!sharesTime && "contributionMinutes" in attraction && (
               <FactsSection
                 title="Entry data"
                 facts={[
@@ -408,10 +413,13 @@ export function AttractionFactsDialog({
                 Inspect saved itinerary
               </Button>
             ) : (
-              !mealMember && (
+              !sharesTime && (
                 <>
                   {visitDuration && (
-                    <Button disabled={blocked || !!pending} onClick={() => save(null)}>
+                    <Button
+                      disabled={blocked || !!pending}
+                      onClick={() => save(null)}
+                    >
                       Remove visit duration
                     </Button>
                   )}
@@ -420,7 +428,11 @@ export function AttractionFactsDialog({
                     type="submit"
                     disabled={blocked || !!pending || !parsed}
                   >
-                    {pending?.activity ? "Saving..." : parsed ? `Save ${formatVisitDuration(parsed)}` : "Save"}
+                    {pending?.activity
+                      ? "Saving..."
+                      : parsed
+                        ? `Save ${formatVisitDuration(parsed)}`
+                        : "Save"}
                   </Button>
                 </>
               )

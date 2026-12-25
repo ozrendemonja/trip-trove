@@ -716,6 +716,31 @@ test.each([
   }
 );
 
+test("a dish sharing an eatery's time is not a separate brief stop", async () => {
+  const eatery: AttractionEntry = {
+    ...square,
+    name: "Trattoria",
+    category: "EATERY",
+    groupedAttractions: [
+      {
+        attractionId: 23,
+        name: "Ravioli",
+        category: "FOOD",
+        attractionGroup: "PRIMARY",
+        mustVisit: false,
+        infoFrom: "Ana",
+        contributionMinutes: 0,
+        warnings: []
+      }
+    ]
+  };
+  const { xml } = await readDocument({
+    ...itinerary,
+    days: [{ ...itinerary.days[1], entries: [eatery, meal] }]
+  });
+  expect(paragraphWith(xml, ">Ravioli<")).toContain(">  hrana<");
+});
+
 test("keeps a date occupied only by alternative travel without inventing a reunion", async () => {
   const supper: TypedItineraryEntryResponse = {
     ...meal,

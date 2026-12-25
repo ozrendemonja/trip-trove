@@ -99,8 +99,10 @@ entry's local dates and clocks and do not change its timing or block saves.
 
 A grouped attraction is checked independently: its saved contribution must
 fit somewhere inside the host entry in one uninterrupted visit with a valid
-admission. Meal members are not checked. **Go to entry** from **Warnings**
-reveals the host's start day and focuses the affected member.
+admission. Food and Drink do not need working hours, whether scheduled on
+their own or grouped. Eatery and Beverage Spot hours are still checked.
+**Go to entry** from **Warnings** reveals the host's start day and focuses
+the affected member.
 
 On the **Edit** board, use **+ hours**, **+ visit** or the pencil. Pick a
 suggestion to save it in one step. Working-hours suggestions are shortcuts
@@ -202,20 +204,21 @@ from the trip, drag it back into **Unscheduled** and confirm the removal. If
 it is still eligible, its section opens and focus returns to the attraction.
 The **On the entry** picker shows how much time an unscheduled attraction
 will add. Enter a missing estimate when prompted; it saves only when the
-attraction joins. Moving an already scheduled attraction into a group keeps
-its saved allocation, even if its estimate has changed. Grouped attractions
+attraction joins. Unless it shares the host's time, a scheduled attraction
+keeps its saved allocation, even if its estimate has changed. Grouped attractions
 sit on a smaller line under **In this entry**. Hover over a grouped attraction
 or tab to it to reveal its actions. On touchscreens the menu button stays
 visible. Removing a member that returns to the unscheduled list opens its
 section and puts focus back on that attraction.
 To move a scheduled entry without dragging, use **Actions > Move to day...**.
 
-Name a **Meal** after the restaurant if you like. Use **Add food or drink**
-on the meal, or drag a dish or drink onto it. These attractions share the
-meal's time: no separate clock, duration or Brief stop is needed. Returning
-one to **Unscheduled** does not shorten the meal. Food and Drink have no
-working-hours or visit-duration fields on the Edit board; Eatery and
-Beverage Spot keep both. Standalone scheduling still works as before.
+Drag a **Food** or **Drink** card directly onto a **Meal**, **Eatery** or
+**Beverage Spot** to share its time. You can also use **Add food or drink**
+on a meal or **On the entry** at either venue. No separate clock, duration
+or Brief stop is needed. Returning the dish or drink to **Unscheduled**
+does not shorten the entry. Drop into a gap instead to schedule a separate
+stop. Food and Drink have no working-hours or visit-duration fields on the
+Edit board; Eatery and Beverage Spot keep both.
 
 **Plan** keeps the same board layout, filters and collapsed cities as **Edit**.
 A soft green card with a **Day N** tag is in the itinerary. A permanently closed

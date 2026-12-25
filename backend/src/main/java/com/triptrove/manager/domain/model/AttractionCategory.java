@@ -18,4 +18,13 @@ public enum AttractionCategory {
     public boolean isFoodOrDrink() {
         return this == FOOD || this == DRINK;
     }
+
+    public boolean sharesTimeAt(AttractionCategory host) {
+        return isFoodOrDrink() && (host == EATERY || host == BEVERAGE_SPOT);
+    }
+
+    public boolean sharesTimeAt(AttractionCategory host, int savedMinutes) {
+        // Reclassifying a place or a member must not erase a saved allocation.
+        return savedMinutes == 0 && sharesTimeAt(host);
+    }
 }

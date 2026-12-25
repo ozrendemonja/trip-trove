@@ -161,6 +161,23 @@ export const isMealEntry = (entry: ItineraryEntry): entry is MealEntry =>
 export const isGroupHost = (entry: ItineraryEntry): entry is GroupHost =>
   isAttractionEntry(entry) || isMealEntry(entry);
 
+export const willShareEntryTime = (
+  host: ItineraryEntry,
+  attraction: ItineraryAttraction
+): boolean =>
+  isFoodOrDrink(attraction.category) &&
+  (isMealEntry(host) ||
+    (isAttractionEntry(host) &&
+      (host.category === "EATERY" || host.category === "BEVERAGE_SPOT")));
+
+// An existing timed member keeps its allocation after a category change.
+export const sharesEntryTime = (
+  host: ItineraryEntry,
+  member: GroupedAttraction
+): boolean =>
+  isMealEntry(host) ||
+  (member.contributionMinutes === 0 && willShareEntryTime(host, member));
+
 export const canGroupOn = (
   host: GroupHost,
   attraction: ItineraryAttraction
@@ -173,7 +190,9 @@ export const canMoveMemberTo = (
   target: GroupHost,
   member: GroupedAttraction
 ): boolean =>
-  isMealEntry(source) === isMealEntry(target) && canGroupOn(target, member);
+  (source.entryId === target.entryId ||
+    sharesEntryTime(source, member) === willShareEntryTime(target, member)) &&
+  canGroupOn(target, member);
 
 export const scheduledAttractionIds = (entry: ItineraryEntry): number[] => [
   ...(isAttractionEntry(entry) ? [entry.attractionId] : []),
@@ -216,7 +235,7 @@ export function locateAttraction(
       attraction: ItineraryAttraction;
       date?: string;
       timing?: ItineraryTimingResponse;
-      mealMember?: boolean;
+      sharesTime?: boolean;
     }
   | undefined {
   if (!itinerary) return;
@@ -232,7 +251,7 @@ export function locateAttraction(
           attraction: member,
           date: day.date,
           timing: entry.timing,
-          mealMember: isMealEntry(entry)
+          sharesTime: sharesEntryTime(entry, member)
         };
     }
   }

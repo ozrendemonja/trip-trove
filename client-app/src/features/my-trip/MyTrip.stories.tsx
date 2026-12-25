@@ -26,6 +26,7 @@ import type {
   ItineraryRemovalRequest,
   ItineraryStayPreviewResponse,
   ItineraryTransferDto,
+  JoinItineraryAttractionRequest,
   MoveItineraryDayRequest,
   MoveAttractionOnBoardRequest,
   MoveItineraryEntryRequest,
@@ -14453,6 +14454,74 @@ const planStatusUnscheduled: GetItineraryResponse["unscheduledAttractions"] = [
     visitDuration: { minMinutes: 45, maxMinutes: 45 }
   }
 ];
+
+export const FoodAndDrinkAtVenues: Story = {
+  parameters: {
+    savedAttractions: SAVED_ATTRACTIONS,
+    configureTripServer: (server: Server) => {
+      const saved = compositionTimeline();
+      const [first, second] = saved.days[0].entries;
+      const venues: AttractionEntry[] = [
+        { ...first, name: "Bar Roma", category: "BEVERAGE_SPOT" },
+        { ...second, name: "Luna Cafe", category: "EATERY" }
+      ];
+      saved.days[0].entries = venues;
+      const dish: UnscheduledAttraction = {
+        attractionId: 7,
+        name: "Ravioli",
+        category: "FOOD",
+        infoFrom: "City guide",
+        attractionGroup: "PRIMARY",
+        mustVisit: false,
+        place: "Rome"
+      };
+      saved.unscheduledAttractions = [
+        dish,
+        { ...dish, attractionId: 9, name: "Limoncello", category: "DRINK" }
+      ];
+      for (const {
+        attractionId,
+        name,
+        category
+      } of saved.unscheduledAttractions) {
+        server.get(
+          `http://localhost:8080/attractions/${attractionId}`,
+          () => ({
+            ...museumCatalogue,
+            attractionId,
+            attractionName: name,
+            attractionCategory: category
+          }),
+          { timing: 0 }
+        );
+      }
+      server.get(itineraryUrl, () => saved, { timing: 0 });
+      server.post(
+        `${entryUrl}/grouped-attractions`,
+        (_schema, request) => {
+          const join: JoinItineraryAttractionRequest = JSON.parse(
+            request.requestBody
+          );
+          const venue = venues.find(
+            ({ entryId }) => entryId === Number(request.params.entryId)
+          )!;
+          const member = saved.unscheduledAttractions.find(
+            ({ attractionId }) => attractionId === join.attractionId
+          )!;
+          venue.groupedAttractions = [
+            ...(venue.groupedAttractions ?? []),
+            { ...member, contributionMinutes: 0, warnings: [] }
+          ];
+          saved.unscheduledAttractions = saved.unscheduledAttractions.filter(
+            ({ attractionId }) => attractionId !== join.attractionId
+          );
+          return new MirageResponse(204);
+        },
+        { timing: 0 }
+      );
+    }
+  }
+};
 
 export const AddsADishToLunchWithoutSchedulingAnotherStop: Story = {
   parameters: {

@@ -17,7 +17,8 @@ public record JoinItineraryAttractionRequest(
         @Positive
         @Schema(description = "ID of the attraction's own itinerary entry to remove when it joins the host.")
         Long sourceEntryId,
-        @Schema(description = "Optional missing estimate for an unscheduled attraction. Omit for meals and scheduled sources.")
+        @Schema(description = "Optional missing estimate for an unscheduled attraction. Omit for scheduled sources "
+                + "and for Food or Drink joining a Meal, Eatery or Beverage Spot.")
         @JsonInclude(JsonInclude.Include.NON_NULL)
         @JsonDeserialize(using = VisitDurationCorrectionDeserializer.class)
         @Valid VisitDurationDTO visitDuration,

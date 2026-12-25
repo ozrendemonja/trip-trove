@@ -87,7 +87,9 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
         var transfer = entryTransferLink == null ? null : new ItineraryTransferSummary(entryId, entryTransferLink.withSteps(steps));
         var missingTransfer = nextEntryId != null && entryTransferLink == null;
         var groupedAttractions = members.stream()
-                .map(member -> member.toGroupedAttractionSummary(typedItem == null ? member.contributionMinutes : null)).toList();
+                .map(member -> member.toGroupedAttractionSummary(typedItem != null
+                        || member.category.sharesTimeAt(category, member.contributionMinutes)))
+                .toList();
         if (typedItem != null) {
             var stay = stayId == null ? null : ItineraryStayDetails.between(stayId, arrivalDate, checkOutDate, booking);
             return new TypedItineraryEntrySummary(entryId, typedItem, entryFixedStart, entryTiming, transfer,
@@ -101,9 +103,10 @@ public record ItineraryAndBoardRow(Long tripId, String timeZone, Instant lastChe
                 cityId, mainAttractionId, alternativeId, Boolean.TRUE.equals(alternativeOriginator));
     }
 
-    private ItineraryGroupedAttractionSummary toGroupedAttractionSummary(Integer allocatedMinutes) {
+    private ItineraryGroupedAttractionSummary toGroupedAttractionSummary(boolean sharesTime) {
         return new ItineraryGroupedAttractionSummary(attractionId, attractionName, boardColumn, mustVisit, category,
-                infoFrom, contributionMinutes, workingHours, visitDuration, tripNote, warnings(allocatedMinutes, false));
+                infoFrom, contributionMinutes, workingHours, visitDuration, tripNote,
+                warnings(sharesTime ? null : contributionMinutes, false));
     }
 
     private List<EntryWarning> warnings(Integer allocatedMinutes, boolean missingTransfer) {

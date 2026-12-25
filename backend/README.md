@@ -640,14 +640,17 @@ does not retime saved entries.
 
 `POST /trips/{tripId}/itinerary/entries/{hostEntryId}/grouped-attractions` joins a
 trip attraction (`attractionId`) to the host entry (`hostEntryId`).
-For a `MEAL`, only `FOOD` and `DRINK` may join. Omit `visitDuration`: members
-share the meal's interval, contribute zero minutes, and do not produce
-duration warnings. The ordinary source-entry review still applies if the
-dish or drink was already scheduled. Members can be reordered, moved between
-meals or returned to Unscheduled. Remove a member before assigning it a
-separate timed entry or changing its catalogue category to a non-food/drink
-category. For an attraction host, an eligible
-unscheduled attraction contributes its trip visit duration's upper bound, including an
+Only `FOOD` and `DRINK` may join a `MEAL`. When either joins a `MEAL`,
+`EATERY` or `BEVERAGE_SPOT`, omit `visitDuration`: the member shares the
+entry's interval, contributes zero minutes and does not produce duration
+warnings. The ordinary source-entry review still applies if the dish or
+drink was already scheduled. These members can be reordered, moved between
+such entries or returned to Unscheduled. Return a member to Unscheduled
+before giving it separate time. A meal member must also leave the meal
+before its catalogue category can change to something other than Food or Drink.
+
+For all other attraction groupings, an eligible unscheduled attraction
+contributes its trip visit duration's upper bound, including an
 explicit zero for a brief stop. Supply `visitDuration` only when correcting a
 missing estimate for an unscheduled member.
 
@@ -655,9 +658,10 @@ If the attraction already has its own itinerary entry, send that entry's ID
 as `sourceEntryId`. In `transfersToRemoveWithSourceEntry`, confirm only
 the transfers to and from that source entry. Omit
 both fields for an unscheduled attraction. The source entry's separate
-timing and lock are removed, but the attraction contributes its saved planned
-length and keeps its trip note and watched-source baseline. A permanently
-closed standalone entry may move this way and keeps its closure warning.
+timing and lock are removed. It contributes its saved planned length unless
+it shares the host's time, and keeps its trip note and watched-source
+baseline. A permanently closed standalone entry may move this way and keeps
+its closure warning.
 An attraction cannot be scheduled twice, and groups cannot be nested.
 
 The host keeps its start and lock. Its total planned length includes all

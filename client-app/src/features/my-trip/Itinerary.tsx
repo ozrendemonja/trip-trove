@@ -64,8 +64,8 @@ import { DayDateWithWarnings } from "./ItineraryWarning";
 import {
   EntryGrouping,
   JoinAttractionDialog,
-  foodDroppedOnMeal,
-  mealDropCandidate,
+  foodDroppedOnEntry,
+  foodDropCandidate,
   useItineraryGrouping
 } from "./ItineraryGrouping";
 import {
@@ -1106,7 +1106,7 @@ export const ItineraryContent = ({
     }
     const group =
       target &&
-      (dragged.kind === "member" || foodDroppedOnMeal(dragged, target.host));
+      (dragged.kind === "member" || foodDroppedOnEntry(dragged, target.host));
     event.preventDefault();
     event.dataTransfer.dropEffect = dragged.kind === "pool" ? "copy" : "move";
     setHoveredGroup(group ? target.host.entryId : undefined);
@@ -1133,7 +1133,7 @@ export const ItineraryContent = ({
     const joined =
       target &&
       itinerary.saved &&
-      mealDropCandidate(itinerary.saved, dragged, target.host);
+      foodDropCandidate(itinerary.saved, dragged, target.host);
     if (joined && target) {
       grouping.choose(target.host, joined);
     } else if (dragged.kind === "pool") {
@@ -1277,7 +1277,7 @@ export const ItineraryContent = ({
           key={factsAttraction.attractionId}
           attraction={factsAttraction}
           timing={factsLocation.timing}
-          mealMember={factsLocation.mealMember}
+          sharesTime={factsLocation.sharesTime}
           importance={attractionImportance(factsAttraction).label}
           editing={timingEditing}
           blocked={interactionBlocked}

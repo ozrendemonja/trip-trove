@@ -1,4 +1,7 @@
-import type { WorkingHoursDto } from "../../../clients/manager";
+import type {
+  AttractionEntry,
+  WorkingHoursDto
+} from "../../../clients/manager";
 import {
   dailyWorkingHours,
   nightMuseumWorkingHours
@@ -9,6 +12,7 @@ import {
   type ScheduledHoursWarning
 } from "../itineraryHoursCheck";
 import { formatDatedWorkingHours } from "../itineraryWorkingHours";
+import { scheduledHoursRows } from "../ItineraryWarning";
 
 const splitDay = dailyWorkingHours(
   { opens: "09:00", closes: "12:00" },
@@ -26,6 +30,57 @@ const cannotVerify = (...limits: string[]): ScheduledHoursWarning => ({
   reasons: [],
   limits
 });
+
+it.each([
+  { host: "EATERY", member: "FOOD", minutes: 0, warningFor: "EATERY" },
+  {
+    host: "BEVERAGE_SPOT",
+    member: "DRINK",
+    minutes: 0,
+    warningFor: "BEVERAGE_SPOT"
+  },
+  { host: "PARK", member: "FOOD", minutes: 10, warningFor: "PARK" },
+  { host: "FOOD", member: "PARK", minutes: 15, warningFor: "PARK" },
+  { host: "DRINK", member: "EATERY", minutes: 20, warningFor: "EATERY" }
+] as const)(
+  "checks missing hours only for the place when grouping $member on $host",
+  ({ host, member, minutes, warningFor }) => {
+    const entry: AttractionEntry = {
+      entryId: 1,
+      attractionId: 10,
+      name: host,
+      category: host,
+      attractionGroup: "PRIMARY",
+      mustVisit: false,
+      infoFrom: "City guide",
+      fixedStart: false,
+      timing: {
+        start: "2026-12-26T12:00+01:00",
+        end: "2026-12-26T13:00+01:00",
+        zone: "Europe/Rome"
+      },
+      warnings: [],
+      groupedAttractions: [
+        {
+          attractionId: 11,
+          name: member,
+          category: member,
+          attractionGroup: "SECONDARY",
+          mustVisit: false,
+          infoFrom: "City guide",
+          contributionMinutes: minutes,
+          warnings: []
+        }
+      ]
+    };
+    expect([...scheduledHoursRows(entry).values()]).toMatchObject([
+      {
+        subject: warningFor,
+        result: cannotVerify("Working hours not recorded for Sat 26 Dec.")
+      }
+    ]);
+  }
+);
 
 describe("working-hours coverage of a saved attraction entry", () => {
   it.each([

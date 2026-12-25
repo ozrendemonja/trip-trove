@@ -63,6 +63,8 @@ import {
   isAttractionEntry,
   isGroupHost,
   isMealEntry,
+  sharesEntryTime,
+  willShareEntryTime,
   type GroupHost
 } from "./itineraryEntries";
 import type { ItineraryTimingEditing } from "./useItineraryTimingEdit";
@@ -128,11 +130,10 @@ function candidatesFor(
     .sort((left, right) => priority(left) - priority(right));
 }
 
-export function foodDroppedOnMeal(
+export function foodDroppedOnEntry(
   item: DraggedItineraryItem,
-  meal: GroupHost
+  host: GroupHost
 ): UnscheduledAttraction | AttractionEntry | undefined {
-  if (!isMealEntry(meal)) return;
   const attraction =
     item.kind === "pool"
       ? item.attraction
@@ -142,19 +143,23 @@ export function foodDroppedOnMeal(
           item.entry.attractionGroup !== "EXCLUDED"
         ? item.entry
         : undefined;
-  return attraction && canGroupOn(meal, attraction) ? attraction : undefined;
+  return attraction &&
+    willShareEntryTime(host, attraction) &&
+    canGroupOn(host, attraction)
+    ? attraction
+    : undefined;
 }
 
-export function mealDropCandidate(
+export function foodDropCandidate(
   itinerary: GetItineraryResponse,
   item: DraggedItineraryItem,
-  meal: GroupHost
+  host: GroupHost
 ): Candidate | undefined {
-  const attraction = foodDroppedOnMeal(item, meal);
+  const attraction = foodDroppedOnEntry(item, host);
   if (!attraction) return;
   return item.kind === "pool"
     ? { attraction: item.attraction }
-    : candidatesFor(itinerary, meal, "").find(
+    : candidatesFor(itinerary, host, "").find(
         ({ attraction: candidate }) =>
           candidate.attractionId === attraction.attractionId
       );
@@ -189,7 +194,10 @@ interface ItineraryGrouping {
 
 export function useItineraryGrouping(
   editing: ItineraryTimingEditing,
-  onDurationCorrected: (attractionId: number, duration: VisitDurationDto) => void,
+  onDurationCorrected: (
+    attractionId: number,
+    duration: VisitDurationDto
+  ) => void,
   onSaved: (message: string) => void
 ): ItineraryGrouping {
   const [choice, setChoice] = useState<JoinChoice>();
@@ -308,7 +316,7 @@ export function useItineraryGrouping(
         candidate,
         trigger,
         needsDuration:
-          !isMealEntry(host) &&
+          !willShareEntryTime(host, candidate.attraction) &&
           !sourcePosition &&
           candidate.attraction.visitDuration === undefined,
         boundaryRemoval: sourcePosition?.boundaryRemoval,
@@ -377,6 +385,7 @@ function GroupMemberRow({
   const classes = useClasses();
   const menuButton = useRef<HTMLButtonElement>(null);
   const { host, member } = item;
+  const sharesTime = sharesEntryTime(host, member);
   const hoursWarning = scheduledHoursRows(host).get(member.attractionId);
   const { Marker, Star, tone, label } = attractionImportance(member);
   const { interaction, nameButton } = useItineraryCard({
@@ -412,8 +421,7 @@ function GroupMemberRow({
             {nameButton}
             <Caption1 block className={classes.timelineMeta}>
               {readableFactValue(member.category)}
-              {!isMealEntry(host) &&
-                ` \u00b7 ${member.contributionMinutes} min`}
+              {!sharesTime && ` \u00b7 ${member.contributionMinutes} min`}
             </Caption1>
           </div>
         </div>
@@ -438,7 +446,7 @@ function GroupMemberRow({
         </MenuTrigger>
         <MenuPopover>
           <MenuList>
-            {!isMealEntry(host) && (
+            {!sharesTime && (
               <MenuItem
                 disabled={blocked}
                 aria-haspopup="dialog"
@@ -459,7 +467,7 @@ function GroupMemberRow({
             >
               Move down
             </MenuItem>
-            {!isMealEntry(host) && (
+            {!sharesTime && (
               <MenuItem
                 disabled={blocked}
                 onClick={() => choose("extract-group-member")}
@@ -576,7 +584,9 @@ export function EntryGrouping({
               {candidates.map((candidate) => {
                 const { attraction, sourcePosition } = candidate;
                 const allocation =
-                  !meal && !sourcePosition && attraction.visitDuration
+                  !willShareEntryTime(entry, attraction) &&
+                  !sourcePosition &&
+                  attraction.visitDuration
                     ? contributionPreview(attraction.visitDuration)
                     : undefined;
                 return (
@@ -656,8 +666,8 @@ export function JoinAttractionDialog({
                   {candidate.attraction.fixedStart ? " and lock" : ""}
                   {` (Day ${sourcePosition.dayNumber}, ${localClock(candidate.attraction.timing.start)}).`}
                 </p>
-                {isMealEntry(host) ? (
-                  <p>The meal keeps its start and planned length.</p>
+                {willShareEntryTime(host, attraction) ? (
+                  <p>{host.name} keeps its start and planned length.</p>
                 ) : (
                   <p>
                     Its saved{" "}

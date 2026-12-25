@@ -6,6 +6,75 @@ const storyUrl = (story: string): string =>
 const attractionFactsStory =
   "attraction-facts-open-from-details-or-scheduled-names";
 
+for (const { item, venue, end } of [
+  { item: "Ravioli", venue: "Bar Roma", end: "09:30" },
+  { item: "Limoncello", venue: "Luna Cafe", end: "11:30" }
+]) {
+  test(`Dragging ${item} from Unscheduled onto ${venue} shares the venue's time`, async ({
+    page
+  }) => {
+    await page.goto(storyUrl("food-and-drink-at-venues"));
+    await page.getByRole("button", { name: "Itinerary", exact: true }).click();
+    const source = page.getByRole("article", { name: item });
+    const entry = page.getByRole("listitem", { name: venue, exact: true });
+    const target = entry.getByRole("button", { name: venue, exact: true });
+    const gap = page.getByText("1h 30m free");
+    await source.getByText(/^(Food|Drink)$/).hover();
+    await page.mouse.down();
+    // After entering each target, move again to dispatch a native dragover.
+    await gap.hover();
+    await gap.hover();
+    await expect(
+      page.getByRole("listitem", { name: "Drop before Luna Cafe" })
+    ).toBeVisible();
+    await target.hover();
+    await target.hover();
+    await expect(page.getByRole("listitem", { name: /^Drop / })).toHaveCount(0);
+    await page.mouse.up();
+
+    const members = entry.getByRole("list", {
+      name: `Grouped attractions on ${venue}`
+    });
+    await expect(
+      members.getByRole("button", { name: item, exact: true })
+    ).toBeVisible();
+    await expect(source).toHaveCount(0);
+    await expect(members).not.toContainText(/0 min|brief stop|cannot verify/i);
+    await expect(
+      entry.getByRole("textbox", { name: `End clock for ${venue}` })
+    ).toHaveValue(end);
+    await members.getByRole("button", { name: `Actions for ${item}` }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Remove from group" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: /Edit contribution|Extract to day/ })
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await members.getByRole("button", { name: item, exact: true }).click();
+    const facts = page.getByRole("dialog");
+    await expect(facts.getByRole("region", { name: "Trip data" })).toBeVisible();
+    await expect(facts).not.toContainText(
+      /Working hours|Visit duration|Grouped duration contribution/
+    );
+  });
+}
+
+test("Dropping food into a gap still starts a separate visit", async ({
+  page
+}) => {
+  await page.goto(storyUrl("food-and-drink-at-venues"));
+  await page.getByRole("button", { name: "Itinerary", exact: true }).click();
+  await page
+    .getByRole("article", { name: "Ravioli" })
+    .getByText("Food", { exact: true })
+    .dragTo(page.getByText("1h 30m free"));
+
+  const draft = page.getByRole("form", { name: "Add Ravioli" });
+  await expect(draft.getByLabel("Start clock")).toHaveValue("09:30");
+  await expect(draft.getByLabel("Visit duration")).toBeVisible();
+});
+
 test("Reveal the gap add button on hover or keyboard focus without moving the gap", async ({
   page
 }) => {

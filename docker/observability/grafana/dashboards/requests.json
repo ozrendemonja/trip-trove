@@ -1,0 +1,257 @@
+{
+  "uid": "triptrove-requests",
+  "title": "Requests",
+  "description": "Find a completed HTTP request and open its correlated application logs and exceptions.",
+  "tags": ["triptrove", "local"],
+  "schemaVersion": 41,
+  "editable": false,
+  "timezone": "browser",
+  "time": { "from": "now-1h", "to": "now" },
+  "refresh": "5s",
+  "links": [
+    {
+      "type": "link",
+      "title": "Look up X-Request-ID",
+      "tooltip": "Paste the response header to find one request in the last 72 hours",
+      "icon": "search",
+      "url": "/d/triptrove-request/request-details?from=now-72h&to=now&var-request_id=",
+      "includeVars": false,
+      "keepTime": false
+    },
+    {
+      "type": "link",
+      "title": "Explore logs",
+      "tooltip": "Search messages, filter by severity, or write your own LogQL",
+      "icon": "compass",
+      "url": "/explore",
+      "includeVars": false,
+      "keepTime": false
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "outcome",
+        "label": "Outcome",
+        "type": "custom",
+        "skipUrlSync": true,
+        "query": "Unexpected failures : server_error, All outcomes : .+, Successful : success, Rejected : rejected, Review required : review",
+        "current": { "text": "Unexpected failures", "value": "server_error" }
+      },
+      {
+        "name": "method",
+        "label": "Method",
+        "type": "custom",
+        "skipUrlSync": true,
+        "query": "All methods : .+, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, TRACE, CONNECT, OTHER",
+        "current": { "text": "All methods", "value": ".+" }
+      },
+      {
+        "name": "route",
+        "label": "Route (exact)",
+        "description": "Enter a route template such as /trips/{id}, or unmatched. Leave blank for all routes.",
+        "type": "textbox",
+        "skipUrlSync": true,
+        "query": "",
+        "current": { "text": "", "value": "" }
+      },
+      {
+        "name": "status",
+        "label": "HTTP status",
+        "description": "Enter an exact status such as 409. Leave blank for all statuses.",
+        "type": "textbox",
+        "skipUrlSync": true,
+        "query": "",
+        "current": { "text": "", "value": "" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Completed requests",
+      "description": "Newest first, up to 500 matches in the selected time range. Choose All outcomes to include successes, rejections and reviews. Click a request ID to see the full timeline.",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 13 },
+      "datasource": { "type": "loki", "uid": "triptrove-loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "triptrove-loki" },
+          "editorMode": "code",
+          "queryType": "range",
+          "direction": "backward",
+          "maxLines": 500,
+          "expr": "{service_name=\"triptrove-backend\",environment=\"local\"}\n| json event=\"event\", outcome=\"outcome\", method=\"method\", route=\"route\", status=\"status\"\n| __error__=\"\" | event=\"request_complete\"\n| outcome=~${outcome:json} | method=~${method:json}\n# The parse error is empty here, so blank inputs leave route and status unfiltered.\n| (route=${route:json} or __error__=${route:json})\n| (status=${status:json} or __error__=${status:json})"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": { "source": "Line", "format": "json", "replace": true, "keepTime": true }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": { "include": { "pattern": "^(Time|method|route|status|duration_ms|outcome|error_code|request_id)$" } }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "method": 1,
+              "route": 2,
+              "status": 3,
+              "duration_ms": 4,
+              "outcome": 5,
+              "request_id": 6,
+              "error_code": 7
+            },
+            "renameByName": {
+              "Time": "Timestamp",
+              "method": "Method",
+              "route": "Route",
+              "status": "Status",
+              "duration_ms": "Duration (ms)",
+              "outcome": "Outcome",
+              "request_id": "Request ID",
+              "error_code": "Error code"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "noValue": "-" },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Timestamp" },
+            "properties": [
+              { "id": "unit", "value": "time:YYYY-MM-DD HH:mm:ss.SSS" },
+              { "id": "custom.width", "value": 195 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Method" },
+            "properties": [{ "id": "custom.width", "value": 75 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Route" },
+            "properties": [{ "id": "custom.minWidth", "value": 160 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Status" },
+            "properties": [
+              { "id": "custom.width", "value": 68 },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+              { "id": "color", "value": { "mode": "thresholds" } },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "text", "value": null },
+                    { "color": "green", "value": 200 },
+                    { "color": "orange", "value": 400 },
+                    { "color": "red", "value": 500 }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Duration (ms)" },
+            "properties": [
+              { "id": "custom.width", "value": 112 },
+              { "id": "unit", "value": "none" },
+              { "id": "decimals", "value": 0 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Outcome" },
+            "properties": [
+              { "id": "custom.width", "value": 108 },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "server_error": { "text": "Server error", "color": "red" },
+                      "rejected": { "text": "Rejected", "color": "orange" },
+                      "review": { "text": "Review", "color": "blue" },
+                      "success": { "text": "Success", "color": "green" }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Request ID" },
+            "properties": [
+              { "id": "custom.width", "value": 284 },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open request details",
+                    "url": "/d/triptrove-request/request-details?from=now-72h&to=now&var-request_id=${__value.raw}",
+                    "targetBlank": false
+                  }
+                ]
+          },
+          {
+                "matcher": { "id": "byName", "options": "Error code" },
+                "properties": [{ "id": "custom.minWidth", "value": 160 }]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "enablePagination": true,
+        "sortBy": [{ "displayName": "Timestamp", "desc": true }]
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Unexpected failures by route (5-minute count)",
+      "description": "Each point counts completed server_error requests in the preceding five minutes, regardless of the table filters. Expected 409 reviews are excluded. No series means no unexpected failures in the evaluated windows.",
+      "gridPos": { "x": 0, "y": 13, "w": 24, "h": 8 },
+      "datasource": { "type": "loki", "uid": "triptrove-loki" },
+      "interval": "15s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "triptrove-loki" },
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "{{route}}",
+          "expr": "sum by (route) (\n  count_over_time(\n    {service_name=\"triptrove-backend\",environment=\"local\"}\n    | json event=\"event\", outcome=\"outcome\", route=\"route\"\n    | __error__=\"\" | event=\"request_complete\" | outcome=\"server_error\" [5m]\n  )\n)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "red" },
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 65,
+            "lineWidth": 1,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom", "calcs": [] },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      }
+    }
+  ]
+}

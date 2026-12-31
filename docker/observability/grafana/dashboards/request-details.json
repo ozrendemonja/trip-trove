@@ -1,0 +1,213 @@
+{
+  "uid": "triptrove-request",
+  "title": "Request details",
+  "description": "Inspect the completion and chronological logs for a single HTTP attempt.",
+  "tags": ["triptrove", "local"],
+  "schemaVersion": 41,
+  "editable": false,
+  "timezone": "browser",
+  "time": { "from": "now-72h", "to": "now" },
+  "refresh": "",
+  "links": [
+    {
+      "type": "link",
+      "title": "Back to Requests",
+      "icon": "arrow-left",
+      "url": "/d/triptrove-requests/requests",
+      "includeVars": false,
+      "keepTime": false
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "request_id",
+        "label": "X-Request-ID",
+        "description": "Paste the full response header value and press Enter.",
+        "type": "textbox",
+        "query": "",
+        "current": { "text": "", "value": "" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 3 },
+      "options": {
+        "mode": "markdown",
+        "content": "Paste the full **X-Request-ID** from the response headers in DevTools, then press **Enter**.\n\n**No matching events?** Check the ID and time range. History is kept for about 72 hours; new events may take a few seconds to arrive."
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Request completion",
+      "description": "A request with application logs but no completion may still be running, or its completion may not be in the selected range.",
+      "gridPos": { "x": 0, "y": 3, "w": 24, "h": 4 },
+      "datasource": { "type": "loki", "uid": "triptrove-loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "triptrove-loki" },
+          "editorMode": "code",
+          "queryType": "range",
+          "direction": "backward",
+          "maxLines": 1,
+          "expr": "{service_name=\"triptrove-backend\",environment=\"local\"} |= ${request_id:json}\n| json event=\"event\", request_id=\"request_id\"\n| __error__=\"\" | event=\"request_complete\"\n| request_id=${request_id:json}\n| request_id=~\"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\""
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": { "source": "Line", "format": "json", "replace": true, "keepTime": true }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": { "include": { "pattern": "^(Time|method|route|status|duration_ms|outcome|error_code|request_id)$" } }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "method": 1,
+              "route": 2,
+              "status": 3,
+              "duration_ms": 4,
+              "outcome": 5,
+              "request_id": 6,
+              "error_code": 7
+            },
+            "renameByName": {
+              "Time": "Timestamp",
+              "method": "Method",
+              "route": "Route",
+              "status": "Status",
+              "duration_ms": "Duration (ms)",
+              "outcome": "Outcome",
+              "request_id": "Request ID",
+              "error_code": "Error code"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "noValue": "-" },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Timestamp" },
+            "properties": [
+              { "id": "unit", "value": "time:YYYY-MM-DD HH:mm:ss.SSS" },
+              { "id": "custom.width", "value": 195 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Method" },
+            "properties": [{ "id": "custom.width", "value": 75 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Route" },
+            "properties": [{ "id": "custom.minWidth", "value": 160 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Status" },
+            "properties": [
+              { "id": "custom.width", "value": 68 },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+              { "id": "color", "value": { "mode": "thresholds" } },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "text", "value": null },
+                    { "color": "green", "value": 200 },
+                    { "color": "orange", "value": 400 },
+                    { "color": "red", "value": 500 }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Duration (ms)" },
+            "properties": [
+              { "id": "custom.width", "value": 112 },
+              { "id": "unit", "value": "none" },
+              { "id": "decimals", "value": 0 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Outcome" },
+            "properties": [
+              { "id": "custom.width", "value": 108 },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "server_error": { "text": "Server error", "color": "red" },
+                      "rejected": { "text": "Rejected", "color": "orange" },
+                      "review": { "text": "Review", "color": "blue" },
+                      "success": { "text": "Success", "color": "green" }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Request ID" },
+            "properties": [{ "id": "custom.width", "value": 284 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Error code" },
+            "properties": [{ "id": "custom.minWidth", "value": 160 }]
+          }
+        ]
+      },
+      "options": { "showHeader": true, "cellHeight": "sm" }
+    },
+    {
+      "id": 3,
+      "type": "logs",
+      "title": "Request timeline",
+      "description": "Oldest first, across all severities, up to 1,000 events. Expand a line to inspect the full original event, including exception_type when present.",
+      "gridPos": { "x": 0, "y": 7, "w": 24, "h": 18 },
+      "datasource": { "type": "loki", "uid": "triptrove-loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "triptrove-loki" },
+          "editorMode": "code",
+          "queryType": "range",
+          "direction": "forward",
+          "maxLines": 1000,
+          "expr": "{service_name=\"triptrove-backend\",environment=\"local\"} |= ${request_id:json}\n| json event=\"event\", request_id=\"request_id\"\n| __error__=\"\" | event=~\"application|request_complete\"\n| request_id=${request_id:json}\n| request_id=~\"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\"\n| json level=\"level\", logger=\"logger\", message=\"message\", exception_type=\"exception_type\", stack_trace=\"stack_trace\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLevel": true,
+        "timestampResolution": "ms",
+        "showLabels": false,
+        "showCommonLabels": false,
+        "showLogContextToggle": false,
+        "showControls": false,
+        "enableLogDetails": true,
+        "detailsMode": "inline",
+        "displayedFields": ["logger", "message", "stack_trace"],
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none",
+        "sortOrder": "Ascending"
+      }
+    }
+  ]
+}

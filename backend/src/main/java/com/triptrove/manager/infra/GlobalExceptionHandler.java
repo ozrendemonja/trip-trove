@@ -21,6 +21,7 @@ import com.triptrove.manager.domain.model.ItineraryTransferRemovalSummary;
 import com.triptrove.manager.domain.model.ItineraryZonePreview;
 import com.triptrove.manager.domain.model.ItineraryZoneStartChoices;
 import com.triptrove.manager.domain.model.VisitDuration;
+import com.triptrove.manager.infra.logging.RequestLogging;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.beans.TypeMismatchException;
@@ -127,7 +128,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (status.is5xxServerError()) {
             log.error("Request failed with HTTP {}", status.value(), exception);
         }
-        return super.handleExceptionInternal(exception, body, headers, status, request);
+        var response = super.handleExceptionInternal(exception, body, headers, status, request);
+        if (response != null && response.getBody() instanceof ErrorResponse error) {
+            RequestLogging.recordError(request, error.errorCode(), false, exception);
+        }
+        return response;
     }
 
     @Override
@@ -153,7 +158,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(BaseApiException.class)
-    protected ResponseEntity<ErrorResponse> onBaseApiException(BaseApiException exception) {
+    protected ResponseEntity<ErrorResponse> onBaseApiException(BaseApiException exception, WebRequest request) {
         var responseCode = ErrorCodeResponse.from(exception.getErrorCode());
         var userMessage = userMessage(exception);
         var context = exception.getContext();
@@ -211,6 +216,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 && exception.getContext().getLast() instanceof ItineraryItemFit fit) {
             maximumPlannedMinutes = fit.maximumPlannedMinutes();
         }
+        boolean review = schedulingInputs != null || moveStartChoices != null || alternativePreview != null
+                || stayPreview != null || boundaryRemoval != null || zoneStartChoices != null || transfersToRemove != null
+                || (zonePreview != null && zonePreview.approval() != null)
+                || (dayMovePreview != null && !dayMovePreview.blocked());
+        RequestLogging.recordError(request, responseCode, review, exception);
         return ResponseEntity.status(httpStatus(responseCode)).contentType(MediaType.APPLICATION_JSON)
                 .body(new ErrorResponse(responseCode, userMessage, schedulingInputs, moveStartChoices, transfersToRemove,
                         maximumPlannedMinutes, zonePreview, zoneStartChoices, stayPreview, alternativePreview, boundaryRemoval,
@@ -218,11 +228,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    protected ResponseEntity<ErrorResponse> onOtherException(Exception exception) {
+    protected ResponseEntity<ErrorResponse> onOtherException(Exception exception, WebRequest request) {
         if (NestedExceptionUtils.getMostSpecificCause(exception) instanceof BaseApiException domainException) {
-            return onBaseApiException(domainException);
+            return onBaseApiException(domainException, request);
         }
         log.error("Unexpected request failure", exception);
+        RequestLogging.recordError(request, ErrorCodeResponse.INTERNAL_SERVER_ERROR, false, exception);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).contentType(MediaType.APPLICATION_JSON)
                 .body(new ErrorResponse(ErrorCodeResponse.INTERNAL_SERVER_ERROR, DEFAULT_SERVER_ERROR_MESSAGE));
     }

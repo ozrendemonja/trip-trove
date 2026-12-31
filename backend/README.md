@@ -85,6 +85,31 @@ For Prometheus scraping later, add `micrometer-registry-prometheus` and expose
 diagnostic JSON, not a scrape target. Grafana can query Prometheus for metrics
 and Tempo or Zipkin for traces routed through the collector.
 
+### Local request logs
+
+Add `local-logs` to your application profile to enable request IDs and the
+separate structured log. For a local backend with a disposable database:
+
+```sh
+export SPRING_PROFILES_ACTIVE=dev,local-logs
+export TRIPTROVE_LOCAL_LOGS_DIR="$(mktemp -d)"
+./gradlew bootRun
+```
+
+Copy `X-Request-ID` from the HTTP response and search for that `request_id`.
+The backend writes `requests.ndjson` in `TRIPTROVE_LOCAL_LOGS_DIR`; the Docker
+default is `/home/nonroot/observability/events`. It rotates at 10 MiB and keeps
+three archives. The writer is best effort: if the output is unavailable or
+the queue fills, events may be dropped without delaying HTTP requests. The
+existing console reports the drops at a limited rate.
+
+The structured file includes only reviewed application log templates and
+sanitized request completions. The existing console and text log are not
+sanitized by this feature and should not be collected by Alloy. For Docker,
+use the local logs Compose overlay and mount the `request-events` volume at
+`/home/nonroot/observability`. Remove `local-logs` from the active profiles
+and restart the backend to disable the writer and response header.
+
 ## Build and Test
 
 When upgrading an existing checkout, run `./gradlew clean` once so old

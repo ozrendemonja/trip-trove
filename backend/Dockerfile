@@ -22,6 +22,9 @@ RUN --mount=type=bind,source=src/main,target=src/main \
 RUN jdeps --ignore-missing-deps -q --recursive --multi-release 25 \
     --print-module-deps --class-path 'build/docker/lib/*' /out/application/app.jar > deps.info
 
+# Seed the mount root and its events directory when Docker creates the named volume.
+RUN install -d -m 0755 /runtime-home/observability/events
+
 # Only relink Java when the required modules change.
 FROM mcr.microsoft.com/openjdk/jdk:25-ubuntu AS jre-build
 
@@ -43,6 +46,7 @@ ENV PATH="${JAVA_HOME}/bin:${PATH}"
 COPY --from=jre-build /customjre $JAVA_HOME
 
 WORKDIR /home/nonroot
+COPY --chown=nonroot:nonroot --from=gradle-build /runtime-home/ ./
 COPY --chown=nonroot:nonroot --from=libraries /opt/app/build/docker/lib ./lib
 COPY --chown=nonroot:nonroot --from=gradle-build /out/application/app.jar ./
 CMD ["java", "-jar", "app.jar"]

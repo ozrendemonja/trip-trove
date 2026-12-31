@@ -37,6 +37,7 @@ dependencies {
 
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
+    annotationProcessor("org.apache.logging.log4j:log4j-core")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
@@ -50,6 +51,13 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+}
+
+tasks.compileJava {
+    options.compilerArgs.addAll(listOf(
+        "-Alog4j.graalvm.groupId=${project.group}",
+        "-Alog4j.graalvm.artifactId=${project.name}",
+    ))
 }
 
 tasks.register<Sync>("copyDockerLibraries") {

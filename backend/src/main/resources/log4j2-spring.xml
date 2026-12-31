@@ -20,13 +20,29 @@
                 <TimeBasedTriggeringPolicy/>
             </Policies>
         </RollingFile>
+
+        <SpringProfile name="local-logs">
+            <LocalRequestEvents name="LocalRequestEvents"
+                                directory="${spring:TRIPTROVE_LOCAL_LOGS_DIR:-/home/nonroot/observability/events}"/>
+        </SpringProfile>
     </Appenders>
 
     <Loggers>
         <Logger name="com.triptrove" level="DEBUG" additivity="false" includeLocation="true">
             <AppenderRef ref="Console" level="INFO"/>
             <AppenderRef ref="RollingFileAppender" level="DEBUG"/>
+            <SpringProfile name="local-logs">
+                <AppenderRef ref="LocalRequestEvents"/>
+            </SpringProfile>
         </Logger>
+        <SpringProfile name="local-logs">
+            <Logger name="com.triptrove.manager.infra.logging.RequestCompletion" level="INFO" additivity="false">
+                <AppenderRef ref="LocalRequestEvents"/>
+            </Logger>
+            <Logger name="com.triptrove.manager.infra.logging.LocalRequestAppender.delivery" level="WARN" additivity="false">
+                <AppenderRef ref="Console"/>
+            </Logger>
+        </SpringProfile>
         <!--Logger for org.springframework.boot package-->
         <Logger name="org.springframework" level="INFO" additivity="false">
             <AppenderRef ref="Console"/>

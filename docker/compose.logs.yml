@@ -1,0 +1,153 @@
+services:
+  backend:
+    environment:
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-prod},local-logs"
+      TRIPTROVE_LOCAL_LOGS_DIR: /home/nonroot/observability/events
+    volumes:
+      - request-events:/home/nonroot/observability
+
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    networks:
+      - logs-private
+    volumes:
+      - type: bind
+        source: ./observability/loki.yaml
+        target: /etc/loki/local-config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - loki-data:/loki
+
+  alloy:
+    image: grafana/alloy:v1.23.0
+    command:
+      - run
+      - --disable-reporting
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    networks:
+      - logs-private
+    volumes:
+      - type: bind
+        source: ./observability/config.alloy
+        target: /etc/alloy/config.alloy
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: request-events
+        target: /var/log/triptrove
+        read_only: true
+        volume:
+          nocopy: true
+      - alloy-data:/var/lib/alloy/data
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    networks:
+      - logs-private
+      - logs-ui
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SERVER_PROTOCOL: "https"
+      GF_SERVER_MIN_TLS_VERSION: "TLS1.2"
+      GF_SERVER_HTTP_PORT: "3000"
+      GF_SERVER_DOMAIN: "127.0.0.1"
+      GF_SERVER_ENFORCE_DOMAIN: "true"
+      GF_SERVER_ROOT_URL: "https://127.0.0.1:3000/"
+      GF_SERVER_CERT_FILE: "/run/secrets/grafana.pem"
+      GF_SERVER_CERT_KEY: "/run/secrets/grafana-key.pem"
+      GF_SECURITY_ADMIN_USER: "localadmin"
+      GF_SECURITY_ADMIN_PASSWORD__FILE: "/run/secrets/admin-password"
+      GF_SECURITY_SECRET_KEY__FILE: "/run/secrets/secret-key"
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_COOKIE_SAMESITE: "strict"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PUBLIC_DASHBOARDS_ENABLED: "false"
+      GF_SNAPSHOTS_ENABLED: "false"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_CLOUD_MIGRATION_ENABLED: "false"
+    # Check as Grafana's own UID before /run.sh reads the __FILE values.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        for secret in "$$GF_SECURITY_ADMIN_PASSWORD__FILE" "$$GF_SECURITY_SECRET_KEY__FILE" \
+                      "$$GF_SERVER_CERT_FILE" "$$GF_SERVER_CERT_KEY"; do
+          if [ ! -f "$$secret" ] || [ ! -s "$$secret" ] || [ ! -r "$$secret" ]; then
+            printf 'Grafana secret is missing, empty, or unreadable: %s\n' "$$secret" >&2
+            exit 1
+          fi
+        done
+        if ! LC_ALL=C grep -Eq '[^[:space:]].{22}[^[:space:]]' "$$GF_SECURITY_ADMIN_PASSWORD__FILE"; then
+          echo 'Grafana admin-password must contain at least 24 characters.' >&2
+          exit 1
+        fi
+        if ! LC_ALL=C grep -Eq '[^[:space:]]{32}' "$$GF_SECURITY_SECRET_KEY__FILE"; then
+          echo 'Grafana secret-key must be text encoding at least 32 random bytes.' >&2
+          exit 1
+        fi
+        exec /run.sh
+    secrets:
+      - admin-password
+      - secret-key
+      - grafana.pem
+      - grafana-key.pem
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - type: bind
+        source: ./observability/grafana/provisioning
+        target: /etc/grafana/provisioning
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./observability/grafana/dashboards
+        target: /etc/grafana/dashboards
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  # Run observability/check-host.sh before starting this overlay on the browser host.
+  logs-private:
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  logs-ui:
+    driver: bridge
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: nat
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
+
+volumes:
+  request-events:
+  loki-data:
+  alloy-data:
+  grafana-data:
+
+secrets:
+  admin-password:
+    file: "${OBS_SECRETS_DIR:?Set OBS_SECRETS_DIR}/admin-password"
+  secret-key:
+    file: "${OBS_SECRETS_DIR:?Set OBS_SECRETS_DIR}/secret-key"
+  grafana.pem:
+    file: "${OBS_SECRETS_DIR:?Set OBS_SECRETS_DIR}/grafana.pem"
+  grafana-key.pem:
+    file: "${OBS_SECRETS_DIR:?Set OBS_SECRETS_DIR}/grafana-key.pem"

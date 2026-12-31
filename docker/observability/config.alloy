@@ -1,0 +1,55 @@
+logging {
+	level = "info"
+}
+
+loki.source.file "request_events" {
+	targets = [{
+		__path__     = "/var/log/triptrove/events/requests.ndjson",
+		service_name = "triptrove-backend",
+		environment  = "local",
+	}]
+	forward_to    = [loki.process.request_events.receiver]
+	tail_from_end = false
+
+	file_match {
+		enabled     = true
+		sync_period = "2s"
+	}
+}
+
+loki.process "request_events" {
+	forward_to = [loki.write.local.receiver]
+
+	stage.json {
+		expressions = {ts = ""}
+	}
+
+	// Count bad JSON and missing/invalid timestamps without printing their content.
+	stage.template {
+		source   = "invalid_timestamp"
+		template = `{{ if (toDate "2006-01-02T15:04:05.999999999Z07:00" (.ts | default "")).IsZero }}true{{ end }}`
+	}
+
+	stage.drop {
+		source              = "invalid_timestamp"
+		value               = "true"
+		drop_counter_reason = "malformed_request_event"
+	}
+
+	stage.timestamp {
+		source                        = "ts"
+		format                        = "RFC3339Nano"
+		action_on_failure             = "skip"
+		action_on_duplicate_timestamp = "keep"
+	}
+
+	stage.label_drop {
+		values = ["filename"]
+	}
+}
+
+loki.write "local" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

@@ -82,7 +82,7 @@
           "queryType": "range",
           "direction": "backward",
           "maxLines": 500,
-          "expr": "{service_name=\"triptrove-backend\",environment=\"local\"}\n| json event=\"event\", outcome=\"outcome\", method=\"method\", route=\"route\", status=\"status\"\n| __error__=\"\" | event=\"request_complete\"\n| outcome=~${outcome:json} | method=~${method:json}\n# The parse error is empty here, so blank inputs leave route and status unfiltered.\n| (route=${route:json} or __error__=${route:json})\n| (status=${status:json} or __error__=${status:json})"
+          "expr": "{service_name=\"triptrove-backend\",environment=\"local\"}\n| json event=\"event\", outcome=\"outcome\", method=\"method\", route=\"route\", status=\"status\"\n| __error__=\"\" | event=\"request_complete\"\n| outcome=~${outcome:doublequote} | method=~${method:doublequote}\n# The parse error is empty here, so blank inputs leave route and status unfiltered.\n| (route=${route:doublequote} or __error__=${route:doublequote})\n| (status=${status:doublequote} or __error__=${status:doublequote})"
         }
       ],
       "transformations": [
@@ -200,12 +200,12 @@
                     "targetBlank": false
                   }
                 ]
-          },
-          {
-                "matcher": { "id": "byName", "options": "Error code" },
-                "properties": [{ "id": "custom.minWidth", "value": 160 }]
               }
             ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Error code" },
+            "properties": [{ "id": "custom.minWidth", "value": 160 }]
           }
         ]
       },

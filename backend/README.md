@@ -40,6 +40,9 @@ Set `DB_HOST`, `DB_NAME`, `DB_USER` and `DB_PASS` in `.env` for a PostgreSQL
 server reachable from the backend container. The Compose `db` service is
 for SonarQube, which uses `SONAR_DB_USERNAME` and `SONAR_DB_PASS`. Append
 `backend frontend` to the command to run only the two applications.
+To run both applications **with local request logging**, use the
+[combined launcher](#start-and-verify-access) instead. Running the base
+command again replaces the backend's logging configuration.
 
 Docker runs `./gradlew build -x test -x jar` from source. It uses `bootJar`,
 not the plain JAR or an IntelliJ build. Gradle reuses dependency and compiler
@@ -109,6 +112,317 @@ sanitized by this feature and should not be collected by Alloy. For Docker,
 use the local logs Compose overlay and mount the `request-events` volume at
 `/home/nonroot/observability`. Remove `local-logs` from the active profiles
 and restart the backend to disable the writer and response header.
+
+### Local request debugging with Grafana
+
+The opt-in [Compose overlay](../docker/compose.logs.yml) adds `local-logs` to
+the selected backend profile (default `prod`). Spring writes safe NDJSON
+to the `request-events` volume. Alloy reads only the active file, read-only,
+and ships it to Loki on the internal `logs-private` Docker network. Grafana
+queries Loki on that network and serves the dashboards on
+`https://127.0.0.1:3000/`. The backend is not on `logs-private`. Loki and
+Alloy do not publish ports. This protects the browser connection and limits
+network access; it does not encrypt the Docker volumes or protect them from
+administrators of the host or Docker daemon.
+
+**On the developer's host:** Use a released Docker Engine (Moby) 28.0.0 or
+newer, a current Docker Compose plugin with BuildKit (`docker compose`,
+not the legacy `docker-compose`), OpenSSL and curl 7.71+. With Rancher
+Desktop, select **Moby (dockerd)** under **Container Engine**, not
+**containerd**, and use the local
+Rancher Docker context in your host terminal. Check the server version, not
+just the client. The daemon must be able to read the checkout and secret paths
+through any VM file sharing.
+
+```sh
+docker context show
+docker version --format '{{.Server.Version}}'
+docker compose version
+```
+
+**Inside the VS Code dev container:** Use its Docker sidecar for the
+[backend build and tests](#build-and-test), not for deploying this overlay or
+checking host networking. Do not forward port 3000 through VS Code, a tunnel,
+or a reverse proxy. The commands below run on the host. Start with a
+disposable application database and synthetic requests; do not use real
+application logs until all the access checks have passed.
+
+#### Certificates and secrets
+
+Create a private directory outside the checkout and Docker build contexts.
+The host preflight requires OpenSSL and an absolute path readable by Docker.
+For example, from a POSIX host shell:
+
+```sh
+umask 077
+obs="$HOME/.local/share/triptrove/observability"
+mkdir -p "$obs"
+chmod 700 "$obs"
+```
+
+| File in that directory | Content |
+| --- | --- |
+| `grafana.pem` | PEM certificate chain from an approved local CA, with IP SAN `127.0.0.1` |
+| `grafana-key.pem` | Matching PEM private key; never put the CA private key here |
+| `admin-password` | Unique password from a password manager, at least 24 random characters |
+| `secret-key` | Separate persistent Grafana secret; on first setup, for example, `openssl rand -base64 32 > "$obs/secret-key"` |
+
+Use your approved development CA and make sure the **host browser** trusts
+it. If policy permits `mkcert`, the developer can intentionally install its
+local CA on the browser host with `mkcert -install`, then issue the leaf
+with `mkcert -cert-file "$obs/grafana.pem" -key-file "$obs/grafana-key.pem" 127.0.0.1`.
+Do not bypass TLS verification or accept a browser certificate warning.
+
+Start with owner-only files (`0600`) or equivalent restrictive ACLs. Compose
+binds file-backed secrets read-only but does not make them readable by a
+different UID. Grant only the mapped Grafana image user (UID `472` with the
+standard Linux mapping) read access to these four files. On non-remapped
+Linux with POSIX ACL support, for example:
+
+```sh
+chmod 600 "$obs/grafana.pem" "$obs/grafana-key.pem" "$obs/admin-password" "$obs/secret-key"
+setfacl -m u:472:r-- "$obs/grafana.pem" "$obs/grafana-key.pem" "$obs/admin-password" "$obs/secret-key"
+```
+
+With a VM or UID remapping, verify the effective access for that engine.
+Keep the directory private and never make the secrets world-readable to
+work around a mount failure.
+
+**Windows with Rancher Desktop:** Keep both the checkout and secrets on
+Windows. Use a private, user-only folder such as
+`%LOCALAPPDATA%\TripTrove\observability` and issue the certificate on Windows,
+not inside a container. Git for Windows supplies the shell and OpenSSL.
+Use forward slashes and the actual drive path in `docker/.env`, for example
+`OBS_SECRETS_DIR=C:/Users/your-name/AppData/Local/TripTrove/observability`.
+Only the shell preflight converts this path for its file checks. Do not put
+`/c/...` or `/mnt/c/...` in the native Windows Compose configuration.
+
+In the ignored `docker/.env`, set `OBS_SECRETS_DIR` to the absolute directory
+path and configure `DB_HOST`, `DB_NAME`, `DB_USER`, and `DB_PASS` as in the
+[base Compose setup](#docker-compose). The Compose `db` service is not the
+application database. Do not put any Grafana secret contents in `.env`, the
+Compose files, or shell history. Keep `SPRING_PROFILES_ACTIVE` unset or set it
+to the application profile (for example `prod`); the overlay appends
+`local-logs`. Do not add the independent `otlp` profile for this private setup.
+
+#### Start and verify access
+
+After the [one-time setup](#certificates-and-secrets), start Rancher Desktop
+and make sure the application PostgreSQL server is available. From the
+repository root, **one command** starts or updates the backend, frontend,
+Loki, Alloy and Grafana. Use it again after a reboot or if the applications
+are already running without logging. It reuses `.env`, certificates,
+credentials and volumes. It does not start SonarQube or its database.
+
+**Windows PowerShell** (uses Git for Windows, no WSL terminal):
+
+```powershell
+.\docker\start-logs.cmd
+```
+
+**POSIX shell or Git Bash**:
+
+```sh
+sh docker/start-logs.sh
+```
+
+The launcher validates the combined configuration and runs the host
+preflight before `up --build`. It uses a local Docker socket or Windows
+named pipe, not a remote daemon. It checks the published log ports, HTTPS
+on the host, Loki from Grafana, backend health and the frontend. Open
+[Trip Trove](http://localhost:8085/) and
+[Requests](https://127.0.0.1:3000/d/triptrove-requests/requests).
+Select **Outcome > All outcomes** to see successful requests.
+
+For individual checks and service commands below, define `logs_compose`
+once in a POSIX shell or Git Bash from the repository root:
+
+```sh
+cd docker
+logs_compose() {
+    docker compose --env-file .env -f docker-compose.yml -f compose.logs.yml "$@"
+}
+logs_compose port grafana 3000
+logs_compose ps -a backend frontend grafana loki alloy
+```
+
+Keep using the same Docker context and Compose project. Require exactly
+`127.0.0.1:3000` from `port`. `logs_compose ps` must show
+no Loki or Alloy host publications. Check the running containers' bindings
+and network memberships without dumping their environments:
+
+```sh
+docker inspect --format '{{.Name}} {{json .HostConfig.PortBindings}} {{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' \
+    "$(logs_compose ps -q grafana)" "$(logs_compose ps -q loki)" \
+    "$(logs_compose ps -q alloy)" "$(logs_compose ps -q backend)"
+```
+
+Loki and Alloy should be only on the project's internal `logs-private`
+bridge, Grafana on `logs-private` and `logs-ui`, and the backend on neither.
+No log port should be published on `0.0.0.0`, `[::]`, or a LAN address.
+Existing application ports are separate from the log stack.
+
+1. On the host, open `https://127.0.0.1:3000/` in a signed-out browser.
+   There must be no TLS warning, and plain HTTP must not serve the UI.
+   Without a session, both `/api/dashboards/uid/triptrove-requests` and
+   `/api/datasources/proxy/uid/triptrove-loki/loki/api/v1/labels` on the HTTPS
+   origin must deny access, not return data.
+2. While Grafana works on the host, use a **second device on the same LAN**.
+   Try `http://<host-lan-ipv4>:3000/` and `https://<host-lan-ipv4>:3000/`.
+   If the host has a LAN IPv6 address, repeat with
+   `http://[<host-lan-ipv6>]:3000/` and `https://[<host-lan-ipv6>]:3000/`.
+   Each connection must be refused or time out. A login page, redirect,
+   certificate warning, or any HTTP response is a failure.
+3. If any access check fails, run `logs_compose stop grafana alloy loki`.
+   Check for VM port publishing or IDE forwarding and resolve the exposure
+   before restarting. Do not use real logs until the checks pass on the
+   actual host.
+
+Sign in as `localadmin` with `admin-password`. Change an existing password
+from the Grafana account settings; editing the bootstrap file does not reset
+a login in `grafana-data`. Keep `secret-key` separate and stable across
+restarts. When renewing the certificate, update both PEM files, preserve
+permissions, rerun preflight, and use
+`logs_compose up -d --no-deps --force-recreate grafana` to remount them.
+Recheck HTTPS trust with the host browser after renewal.
+
+#### Find a request
+
+Send a synthetic request and read the `X-Request-ID` response header:
+
+```sh
+curl --noproxy '*' -sS -D - -o /dev/null -H 'x-api-version: 1' http://127.0.0.1:8080/trips
+```
+
+In Grafana, open **Dashboards > Trip Trove > Requests**. It starts with
+unexpected failures from the last hour and refreshes every five seconds.
+Choose **All outcomes** to see a success, **Review required** for expected
+reviews, or filter by method, route template (such as `/trips/{id}`), or
+status. Click the row's request ID to open **Request details**. To look up
+an ID manually, copy `X-Request-ID` from DevTools **Network > Headers >
+Response Headers**, then paste it into the **Request ID** field on the
+details dashboard. Both paths should show the same chronological timeline.
+Expand an event to see exception types and sanitized stack frames. The ID
+appears in the dashboard URL; paste only the UUID, never headers, URLs or
+private values. No result can also mean ingestion is delayed or outside the
+selected time range; it does not prove a request never arrived.
+
+In **Explore**, select **Loki**. Find unexpected failures:
+
+```logql
+{service_name="triptrove-backend",environment="local"}
+  | json | __error__="" | event="request_complete" | outcome="server_error"
+```
+
+Find every event for one request (replace the example UUID):
+
+```logql
+{service_name="triptrove-backend",environment="local"}
+  | json request_id="request_id" | __error__=""
+  | request_id="0f51c31a-1735-45bc-bb8a-a39687db198a"
+```
+
+The Requests chart counts only `request_complete` events with
+`outcome="server_error"` in each rolling five-minute window, not exceptions
+or all rows in the selected time range.
+
+#### Windows: Rancher Desktop and Firefox
+
+**Connection reset or timeout.** Rancher Desktop can forward port 3000 to
+Grafana's isolated `logs-private` address instead of `logs-ui`. Run
+`.\docker\start-logs.cmd` again with `rdctl` on PATH. If Grafana is healthy
+inside Docker but the host connection fails, the launcher retries once:
+it restarts only Grafana on `logs-ui`, reconnects it to the project's
+private network, then checks HTTPS and Loki again. Keep the loopback
+binding and isolation. Repeat the host and LAN checks after network changes.
+
+**Firefox `SEC_ERROR_UNKNOWN_ISSUER`.** This is a separate trust issue.
+For a certificate issued by your approved local `mkcert` CA, verify the
+live server with Git for Windows OpenSSL in PowerShell:
+
+```powershell
+$ca = Join-Path (mkcert -CAROOT) 'rootCA.pem'
+$ssl = @("$env:ProgramFiles\Git\usr\bin\openssl.exe", "$env:ProgramFiles\Git\mingw64\bin\openssl.exe") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+'' | & $ssl s_client -brief -connect 127.0.0.1:3000 -verify_ip 127.0.0.1 -verify_return_error -CAfile $ca
+```
+
+Require `Verification: OK`. Restart Firefox. If necessary and permitted,
+use **Settings > Privacy & Security > Certificates > View Certificates >
+Authorities > Import** to import only the public `rootCA.pem` at `$ca`.
+Trusting that CA for websites applies to all sites it signs, not just
+Grafana. Never import a private key or accept a certificate exception.
+
+**Explore finds the ID but Requests shows No data.** Choose **All outcomes**
+after reloading the page. If the table is still empty, check the query in
+**Inspect > Query**. The dashboard filters need quoted LogQL strings, for
+example `outcome=~${outcome:doublequote}` and
+`request_id=${request_id:doublequote}`. In Grafana 13.4.1, `:json` leaves
+single text values unquoted.
+
+The file provider polls every 15 seconds because Windows bind mounts can
+miss file notifications. After changing a dashboard, wait for a poll and
+reload the page. If both files in `/etc/grafana/dashboards` are correct but
+`/api/dashboards/uid/triptrove-requests` still shows the old query, reload
+dashboard provisioning without restarting Grafana. From PowerShell, for
+the default Compose project, run:
+
+```powershell
+docker exec -it docker-grafana-1 curl -q --noproxy '*' --cacert /run/secrets/grafana.pem --user localadmin --max-time 30 -sS -X POST -w '\nHTTP %{http_code}\n' https://127.0.0.1:3000/api/admin/provisioning/dashboards/reload
+```
+
+Authenticate at the local prompt, not on the command line. Expect
+`Dashboards config reloaded` and HTTP 200, then reload the dashboard.
+
+#### Stop, troubleshoot, or clear history
+
+To stop all five services without deleting any data, from PowerShell at
+the repository root:
+
+```powershell
+docker compose --env-file docker/.env -f docker/docker-compose.yml -f docker/compose.logs.yml stop backend frontend grafana alloy loki
+```
+
+Run `logs_compose stop grafana alloy loki` to stop viewing and collection
+but leave the backend writing its bounded file. To turn off request IDs and
+structured file writing as well, remove `local-logs` from any profile
+overrides and recreate the backend with the base file:
+
+```sh
+docker compose --env-file .env -f docker-compose.yml up -d --no-deps --force-recreate backend
+```
+
+If preflight reports a shell syntax error, check
+`git ls-files --eol observability/check-host.sh`: POSIX shells need LF, not
+CRLF. If it reports missing files or Grafana exits, verify the path,
+permissions for UID `472`, SAN, expiration and key/certificate match.
+If `GET /trips` succeeds without `X-Request-ID`, check that the backend
+itself was started with both Compose files. Starting only the three log
+services does not add `local-logs` or mount `request-events` on an existing
+backend. Run `logs_compose up -d --build --no-deps backend` and send a new
+request; earlier requests cannot be recovered from the structured log.
+If the header is present but no results appear, choose the correct time range
+and outcome, check that the backend can write the events volume, and check
+Alloy/Loki startup and delivery. Do not mount or ingest the original text
+logs or print real log content to troubleshoot.
+
+Loki is configured for 72-hour retention with asynchronous deletion, not a
+disk quota. Monitor the `loki-data` volume. The source has a separate 10 MiB
+rotation limit and three archives; Alloy tails only the active file. Queue
+saturation, a full disk, an unwritable volume, rotation while the collector
+is offline, or a long Loki outage can lose events. Persisted Alloy positions
+are not a delivery guarantee.
+
+To clear **only observability history**, first disable local logging as
+above. Verify the Compose project, then remove only its stopped log service
+containers with `logs_compose rm grafana alloy loki` (without `-v`). Use
+`docker volume ls --filter "label=com.docker.compose.project=YOUR_PROJECT"`
+to identify its `request-events`, `loki-data`, and `alloy-data` volumes.
+Manually remove only those three exact volume names with `docker volume rm`
+if you intend to erase their contents. Keeping the source while resetting
+positions can reimport its active file. Keep `grafana-data` to preserve the
+login. Never use `down -v` or volume pruning to clear log history; do not
+remove the application or database volumes.
 
 ## Build and Test
 

@@ -51,6 +51,12 @@ services:
       - logs-private
       - logs-ui
     ports: ["127.0.0.1:3000:3000"]
+    healthcheck:
+      test: ["CMD", "curl", "-q", "--noproxy", "*", "-fsS", "--cacert", "/run/secrets/grafana.pem", "-o", "/dev/null", "https://127.0.0.1:3000/api/health"]
+      start_period: 30s
+      start_interval: 2s
+      interval: 30s
+      timeout: 5s
     environment:
       GF_SERVER_PROTOCOL: "https"
       GF_SERVER_MIN_TLS_VERSION: "TLS1.2"
@@ -108,9 +114,16 @@ services:
       - grafana-key.pem
     volumes:
       - grafana-data:/var/lib/grafana
+      # Keep Grafana's other provisioning directories (plugins, alerting) intact.
       - type: bind
-        source: ./observability/grafana/provisioning
-        target: /etc/grafana/provisioning
+        source: ./observability/grafana/provisioning/datasources
+        target: /etc/grafana/provisioning/datasources
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./observability/grafana/provisioning/dashboards
+        target: /etc/grafana/provisioning/dashboards
         read_only: true
         bind:
           create_host_path: false

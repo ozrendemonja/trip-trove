@@ -6,5 +6,7 @@ providers:
     folder: Trip Trove
     folderUid: triptrove
     allowUiUpdates: false
+    # Above 10s Grafana polls, even when a Windows bind mount misses file events.
+    updateIntervalSeconds: 15
     options:
       path: /etc/grafana/dashboards

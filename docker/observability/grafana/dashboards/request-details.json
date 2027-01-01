@@ -57,7 +57,7 @@
           "queryType": "range",
           "direction": "backward",
           "maxLines": 1,
-          "expr": "{service_name=\"triptrove-backend\",environment=\"local\"} |= ${request_id:json}\n| json event=\"event\", request_id=\"request_id\"\n| __error__=\"\" | event=\"request_complete\"\n| request_id=${request_id:json}\n| request_id=~\"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\""
+          "expr": "{service_name=\"triptrove-backend\",environment=\"local\"} |= ${request_id:doublequote}\n| json event=\"event\", request_id=\"request_id\"\n| __error__=\"\" | event=\"request_complete\"\n| request_id=${request_id:doublequote}\n| request_id=~\"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\""
         }
       ],
       "transformations": [
@@ -189,7 +189,7 @@
           "queryType": "range",
           "direction": "forward",
           "maxLines": 1000,
-          "expr": "{service_name=\"triptrove-backend\",environment=\"local\"} |= ${request_id:json}\n| json event=\"event\", request_id=\"request_id\"\n| __error__=\"\" | event=~\"application|request_complete\"\n| request_id=${request_id:json}\n| request_id=~\"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\"\n| json level=\"level\", logger=\"logger\", message=\"message\", exception_type=\"exception_type\", stack_trace=\"stack_trace\""
+          "expr": "{service_name=\"triptrove-backend\",environment=\"local\"} |= ${request_id:doublequote}\n| json event=\"event\", request_id=\"request_id\"\n| __error__=\"\" | event=~\"application|request_complete\"\n| request_id=${request_id:doublequote}\n| request_id=~\"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\"\n| json level=\"level\", logger=\"logger\", message=\"message\", exception_type=\"exception_type\", stack_trace=\"stack_trace\""
         }
       ],
       "options": {

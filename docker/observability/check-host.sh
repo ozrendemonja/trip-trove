@@ -21,8 +21,10 @@ esac
 
 # Let Compose resolve .env and shell overrides. Only retain the observability directory.
 secrets_dir=$(docker compose --env-file .env -f docker-compose.yml -f compose.logs.yml config --environment \
-    | sed -n 's/^OBS_SECRETS_DIR=//p')
+    | sed -n 's/^OBS_SECRETS_DIR=//p' | tr -d '\r')
 case "$secrets_dir" in
+    # Compose on Windows needs C:/..., but Git Bash checks the files via /c/...
+    [A-Za-z]:/*) secrets_dir=$(cygpath -u "$secrets_dir") || fail 'Invalid Windows secrets path.' ;;
     /*) ;;
     *) fail 'Set OBS_SECRETS_DIR to an absolute directory outside the checkout.' ;;
 esac
@@ -32,8 +34,8 @@ case "$secrets_dir/" in
 esac
 for name in grafana.pem grafana-key.pem admin-password secret-key; do
     file="$secrets_dir/$name"
-    if [ ! -f "$file" ] || [ -L "$file" ] || [ ! -s "$file" ]; then
-        fail "$name must be a nonempty regular file, not a symlink."
+    if [ ! -f "$file" ] || [ -L "$file" ] || [ ! -s "$file" ] || [ ! -r "$file" ]; then
+        fail "$name must be a readable, nonempty regular file, not a symlink."
     fi
 done
 
@@ -45,3 +47,7 @@ openssl x509 -in "$certificate" -noout -checkend 0 >/dev/null 2>&1 \
 LC_ALL=C openssl x509 -in "$certificate" -noout -checkip 127.0.0.1 2>/dev/null \
     | grep -Fxq 'IP 127.0.0.1 does match certificate' \
     || fail 'grafana.pem must include IP SAN 127.0.0.1.'
+
+if [ "${1:-}" = --print-cert-path ]; then
+    printf '%s\n' "$certificate"
+fi
